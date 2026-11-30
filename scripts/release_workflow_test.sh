@@ -79,6 +79,7 @@ check 'release does not require a version-named milestone' lacks "$RELEASE" 'che
 check 'release verifies the tagged source' contains "$RELEASE" 'go test -race -coverprofile=coverage\.out ./\.\.\.'
 check 'release verifies integration tests' contains "$RELEASE" 'go test -tags=integration -race -count=1 ./\.\.\.'
 check 'release builds with goreleaser, which edits no release' job_has "$RELEASE" publish-assets 'args: release --clean --skip=publish$'
+check 'goreleaser stays on its second major version' job_has "$RELEASE" publish-assets "^          version: ['\"]~> v2['\"]$"
 check 'release files wait for the guards' job_needs "$RELEASE" publish-assets docker-image
 check 'release files are uploaded by the tested script' job_has "$RELEASE" publish-assets 'release-artifacts\.sh" upload'
 check 'the draft is published after the upload' job_has "$RELEASE" publish-assets 'release-artifacts\.sh" publish'
