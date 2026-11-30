@@ -7,8 +7,8 @@ name: release-build
 # galaxio-sdlc-backlog under the maintainer's account (never by an agent or a stage):
 #
 #   prepare  vX.Y.0: release/X.Y.0 cut from main when it does not exist; a patch needs the branch.
-#            The checks of the repository (the `# lint` and `# test` lines of AGENTS.md) run on its
-#            head; no tag, main untouched
+#            The checks of the repository (the `# lint`, `# test` and `# release-check` lines of
+#            AGENTS.md; none named is red) run on its head; no tag, main untouched
 #   publish  after a green prepare of that very head: the tag `version` on it and the GitHub Release;
 #            the branch stays, main untouched
 #
@@ -50,6 +50,19 @@ jobs:
           fetch-tags: true
           # The phases push the release branch, its mark and the tag with this token.
           persist-credentials: true
+
+      # The checks of prepare (the `# lint`, `# test` and `# release-check` lines of AGENTS.md) need these tools.
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+      - name: Set up the JDK the etalon runs on
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Fetch the t-digest jars the etalon runs
+        uses: ./.github/actions/tdigest-jars
 
       - name: release-phase
         # Inputs reach the script as environment, never inside the command: the script checks them

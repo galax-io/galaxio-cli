@@ -11,7 +11,8 @@
 # fix of `main` cherry-picked onto the branch.
 #
 # The script is run in the clone as: release-phase.sh <phase> --release <id> --version vX.Y.Z [--result <file>];
-# the checks of the repository are the command in $RELEASE_CHECKS.
+# the checks of the repository are the command in $RELEASE_CHECKS, or, when it is empty, the lines of
+# AGENTS.md the cases of BCKLG-1089 write.
 
 set -uo pipefail
 
@@ -64,7 +65,7 @@ phase() { # phase, then the arguments; sets $out and $rc; the checks are $CHECKS
   shift
   out="$(
     cd "$work" && git checkout -q main 2>/dev/null
-    PATH="$bin:$PATH" RELEASE_CHECKS="${CHECKS:-true}" bash "$script" "$p" --result "$work/../result$n.json" "$@" 2>&1
+    PATH="$bin:$PATH" RELEASE_CHECKS="${CHECKS-true}" bash "$script" "$p" --result "$work/../result$n.json" "$@" 2>&1
   )"
   rc=$?
 }
@@ -161,6 +162,29 @@ phase publish --release m1 --version v1.3.1
 check "SC-002: the patch is tagged on the release branch" "$([ "$rc" -eq 0 ] && [ "$(ref 'refs/tags/v1.3.1^{commit}')" = "$(ref refs/heads/release/1.3.0)" ] && echo 0 || echo 1)" "rc=$rc out=$out"
 check "SC-002: main gets no commit of the branch and is not touched" "$([ "$(ref refs/heads/main)" = "$main_before" ] && ! git --git-dir="$origin" merge-base --is-ancestor refs/heads/release/1.3.0 refs/heads/main && echo 0 || echo 1)" ""
 check "SC-002: the feature after the fix is not in the patch" "$(! git --git-dir="$origin" log --format=%s refs/tags/v1.3.1 | grep -qF 'feat: next (#61)' && echo 0 || echo 1)" ""
+
+# BCKLG-1089 — without RELEASE_CHECKS the checks are the repository's own, read from AGENTS.md; each line
+# of them runs, other lines do not, and a repository that names none is red.
+agents_on_main() { main_commit AGENTS.md "$(printf '## Commands\n\n```bash\n%b\n```\n' "$1")" "docs: commands (#70)"; }
+
+new_repo
+agents_on_main '# lint          echo lint >>ran\n# test    echo test >>ran\n# release-check echo extra-one >>ran\n# release-check echo extra-two >>ran\n# integration echo other >>ran'
+CHECKS='' phase prepare --release m1 --version v1.3.0
+check "BCKLG-1089: the lint, test and release-check lines of AGENTS.md all run, in file order, and no other" "$([ "$rc" -eq 0 ] && [ "$(tr '\n' ' ' <"$work/ran")" = "lint test extra-one extra-two " ] && echo 0 || echo 1)" "rc=$rc out=$out ran=$(cat "$work/ran" 2>&1)"
+
+new_repo
+agents_on_main '# test    true\n# release-check false'
+CHECKS='' phase prepare --release m1 --version v1.3.0
+check "BCKLG-1089: a red check read from AGENTS.md stops prepare and is named" "$([ "$rc" -ne 0 ] && [ "$(result .ci)" = "red: release-check" ] && ! has_ref refs/release-prepared/1.3.0 && echo 0 || echo 1)" "rc=$rc $(cat "$tmp/result$n.json" 2>&1)"
+
+new_repo
+agents_on_main '# verify  true\n# build/test true'
+CHECKS='' phase prepare --release m1 --version v1.3.0
+check "BCKLG-1089: AGENTS.md that names no check is red, the reason is said, nothing is marked" "$([ "$rc" -eq 1 ] && [ "$(result .status)" = red ] && grep -q 'no check' <<<"$out" && ! has_ref refs/release-prepared/1.3.0 && echo 0 || echo 1)" "rc=$rc out=$out $(cat "$tmp/result$n.json" 2>&1)"
+
+new_repo
+CHECKS='' phase prepare --release m1 --version v1.3.0
+check "BCKLG-1089: a repository without AGENTS.md is red" "$([ "$rc" -eq 1 ] && [ "$(result .status)" = red ] && ! has_ref refs/release-prepared/1.3.0 && echo 0 || echo 1)" "rc=$rc out=$out"
 
 printf '\n%d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]

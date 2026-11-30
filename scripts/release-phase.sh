@@ -18,8 +18,10 @@
 # --release  ^[a-z0-9.]+$, the id of the backlog's release (for the result)
 # --version  ^v[0-9]+\.[0-9]+\.[0-9]+$, required by every phase: it names the branch release/X.Y.0
 # --result   where the JSON result is written (default release-result.json)
-# RELEASE_CHECKS  the checks to run on the branch; default: the `# lint` and `# test` lines of the
-#                 Commands block of AGENTS.md.
+# RELEASE_CHECKS  the checks to run on the branch; default: the `# lint`, `# test` and `# release-check`
+#                 lines of AGENTS.md, in file order. `# release-check` lines may repeat: checks only the
+#                 release runs (the engine reads `# lint` and `# test` only). Naming no check is red
+#                 (BCKLG-1089).
 #
 # The input is checked before anything is written. Only the maintainer starts the workflow that runs it.
 # Exit: 0 done | 1 the phase did not complete (red checks, refused) | 2 wrong usage.
@@ -114,10 +116,17 @@ case "$phase" in
     if [ -n "${RELEASE_CHECKS:-}" ]; then
       checks+=("checks=${RELEASE_CHECKS}")
     elif [ -f AGENTS.md ]; then
-      while IFS= read -r line; do checks+=("$line"); done < <(sed -n 's/^# \(lint\|test\)  *\(.*\)$/\1=\2/p' AGENTS.md)
+      # -E: the alternation of a basic expression is GNU only, and BSD sed would select nothing.
+      while IFS= read -r line; do checks+=("$line"); done < <(sed -n -E 's/^# (lint|test|release-check)[[:space:]]+(.*)$/\1=\2/p' AGENTS.md)
+    fi
+    if [ "${#checks[@]}" -eq 0 ]; then
+      ci='"red: no checks"'
+      write_result red
+      echo "release-phase: no check is named: AGENTS.md has no '# lint', '# test' or '# release-check' line" >&2
+      exit 1
     fi
     failed=""
-    for entry in "${checks[@]+"${checks[@]}"}"; do
+    for entry in "${checks[@]}"; do
       name="${entry%%=*}"
       cmd="${entry#*=}"
       if ! bash -c "$cmd"; then
