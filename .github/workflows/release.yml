@@ -1,8 +1,33 @@
 name: release
 
+# Publishes a version that is tagged and has a GitHub Release: its files, then its Docker image (BCKLG-1095).
+# release-build.yml calls it after the phase `publish`; the maintainer starts it by hand for a tag whose
+# publication did not finish. The workflow and scripts/release-artifacts.sh are those of the caller's commit,
+# the sources are those of the tag. A second run replaces no attached file and finishes what the first
+# left. A tag without a GitHub Release is not published here: run the phase `publish` again.
 on:
-  push:
-    tags: ['v*.*.*']
+  workflow_call:
+    inputs:
+      tag:
+        description: "Existing vX.Y.Z tag to publish"
+        type: string
+        required: true
+    secrets:
+      DOCKER_USERNAME:
+        required: true
+      DOCKER_PASSWORD:
+        required: true
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Existing vX.Y.Z tag to publish"
+        type: string
+        required: true
+
+# One publication at a time: `latest` is chosen from what is published at that moment.
+concurrency:
+  group: release-artifacts
+  cancel-in-progress: false
 
 permissions:
   contents: read
@@ -12,52 +37,44 @@ jobs:
     name: release guard
     runs-on: ubuntu-latest
     timeout-minutes: 5
-    permissions:
-      contents: read
-      issues: read
-      pull-requests: read
     outputs:
       version: ${{ steps.version.outputs.version }}
+      sha: ${{ steps.version.outputs.sha }}
     steps:
+      # Checked before any ref of it is fetched: a dispatch input may hold anything.
+      - name: Validate the tag name
+        env:
+          TAG: ${{ inputs.tag }}
+        run: |
+          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] \
+            || { echo "::error::the tag is not shaped like vX.Y.Z"; exit 1; }
+
       - name: Checkout tag and branches
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: refs/tags/${{ inputs.tag }}
           fetch-depth: 0
+          persist-credentials: false
 
-      - name: Validate tag placement
-        env:
-          TAG: ${{ github.ref_name }}
-          SHA: ${{ github.sha }}
-        run: |
-          set -euo pipefail
-          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] \
-            || { echo "refusing non-semantic release tag: $TAG" >&2; exit 1; }
-          version="${TAG#v}"
-          release_branch="origin/release/${version%.*}.0"
-          branches="$(git branch -r --contains "$SHA" | sed 's/^[ *]*//' | grep -v '^origin/HEAD' || true)"
-          printf 'the tagged commit is contained in:\n%s\n' "$branches"
-          if grep -qx 'origin/main' <<<"$branches" || grep -qx "$release_branch" <<<"$branches"; then
-            exit 0
-          fi
-          echo "refusing $TAG: tag must be on main or $release_branch" >&2
-          exit 1
-
-      - name: Refuse an existing GitHub Release
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          TAG: ${{ github.ref_name }}
-        run: |
-          set -euo pipefail
-          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            echo "refusing $TAG: GitHub Release already exists" >&2
-            exit 1
-          fi
-
-      - name: Expose release version
+      - name: Validate tag placement and expose the version
         id: version
         env:
-          TAG: ${{ github.ref_name }}
-        run: echo "version=${TAG#v}" >> "$GITHUB_OUTPUT"
+          TAG: ${{ inputs.tag }}
+        run: |
+          set -euo pipefail
+          version="${TAG#v}"
+          sha="$(git rev-parse "refs/tags/$TAG^{commit}")"
+          release_branch="origin/release/${version%.*}.0"
+          branches="$(git branch -r --contains "$sha" | sed 's/^[ *]*//' | grep -v '^origin/HEAD' || true)"
+          printf 'the tagged commit is contained in:\n%s\n' "$branches"
+          if ! grep -qxF 'origin/main' <<<"$branches" && ! grep -qxF "$release_branch" <<<"$branches"; then
+            echo "refusing $TAG: tag must be on main or $release_branch" >&2
+            exit 1
+          fi
+          {
+            echo "version=$version"
+            echo "sha=$sha"
+          } >> "$GITHUB_OUTPUT"
 
   verify:
     name: release verification
@@ -68,7 +85,9 @@ jobs:
       - name: Checkout tag
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ needs.guard.outputs.sha }}
           fetch-depth: 0
+          persist-credentials: false
 
       - name: Set up Go
         uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
@@ -126,6 +145,9 @@ jobs:
     steps:
       - name: Checkout tag
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.guard.outputs.sha }}
+          persist-credentials: false
 
       - name: Run every shell suite
         shell: bash
@@ -151,17 +173,19 @@ jobs:
       - name: Checkout tag
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ needs.guard.outputs.sha }}
           fetch-depth: 0
+          persist-credentials: false
 
       - name: Build and validate image
         uses: ./.github/actions/docker-build-validate
         with:
           image_name: galaxioteam/galaxio
           version: ${{ needs.guard.outputs.version }}
-          image_tag: galaxioteam/galaxio:verify-${{ github.sha }}
+          image_tag: galaxioteam/galaxio:verify-${{ needs.guard.outputs.sha }}
 
-  publish-release:
-    name: publish GitHub Release
+  publish-assets:
+    name: publish release files
     runs-on: ubuntu-latest
     needs:
       - guard
@@ -171,50 +195,75 @@ jobs:
     timeout-minutes: 15
     permissions:
       contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      TAG: ${{ inputs.tag }}
     steps:
       - name: Checkout tag
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ needs.guard.outputs.sha }}
           fetch-depth: 0
+          persist-credentials: false
+
+      # The script of the caller's commit, outside the sources: a tag cut before it has none, and
+      # goreleaser refuses a dirty tree.
+      - name: Take the publication script
+        env:
+          TOOLING_SHA: ${{ github.sha }}
+        run: git show "$TOOLING_SHA:scripts/release-artifacts.sh" > "$RUNNER_TEMP/release-artifacts.sh"
+
+      - name: See which files the release has
+        id: assets
+        run: bash "$RUNNER_TEMP/release-artifacts.sh" assets "$TAG"
 
       - name: Set up Go
+        if: ${{ steps.assets.outputs.build == 'true' }}
         uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
           cache: true
 
-      - name: Refuse a GitHub Release created during verification
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          TAG: ${{ github.ref_name }}
-        run: |
-          set -euo pipefail
-          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            echo "refusing $TAG: GitHub Release already exists" >&2
-            exit 1
-          fi
-
+      # Builds dist/ only: `goreleaser release` would rewrite the release and move `latest`.
       - name: Run GoReleaser
+        if: ${{ steps.assets.outputs.build == 'true' }}
         uses: goreleaser/goreleaser-action@a4f02ab5355a589de60d917a659ce617ed19b3de # v7.3.0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GORELEASER_CURRENT_TAG: ${{ inputs.tag }}
         with:
           distribution: goreleaser
           version: latest
-          args: release --clean
+          args: release --clean --skip=publish
+
+      - name: Upload the files
+        if: ${{ steps.assets.outputs.build == 'true' }}
+        run: bash "$RUNNER_TEMP/release-artifacts.sh" upload "$TAG" dist
+
+      - name: Publish the draft
+        run: bash "$RUNNER_TEMP/release-artifacts.sh" publish "$TAG"
 
   publish-image:
     name: publish image
     runs-on: ubuntu-latest
     needs:
       - guard
-      - publish-release
+      - publish-assets
     timeout-minutes: 15
     steps:
       - name: Checkout tag
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ needs.guard.outputs.sha }}
           fetch-depth: 0
+          persist-credentials: false
+
+      # The script of the caller's commit: a tag cut before it has none.
+      - name: Take the publication script
+        env:
+          TOOLING_SHA: ${{ github.sha }}
+        run: git show "$TOOLING_SHA:scripts/release-artifacts.sh" > "$RUNNER_TEMP/release-artifacts.sh"
 
       - name: Set up QEMU
         uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
@@ -228,34 +277,37 @@ jobs:
           username: ${{ secrets.DOCKER_USERNAME }}
           password: ${{ secrets.DOCKER_PASSWORD }}
 
+      - name: Choose the image tags
+        id: image
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ inputs.tag }}
+        run: bash "$RUNNER_TEMP/release-artifacts.sh" image "$TAG" galaxioteam/galaxio
+
       - name: Prepare image metadata
         id: buildmeta
+        if: ${{ steps.image.outputs.push == 'true' }}
         env:
           VERSION: ${{ needs.guard.outputs.version }}
         run: |
           set -euo pipefail
           commit="$(git rev-parse --short=12 HEAD)"
           date="$(git log -1 --format=%cI HEAD)"
-          minor="${VERSION%.*}"
           {
             echo "build_args<<EOF"
             printf 'VERSION=%s\nCOMMIT=%s\nDATE=%s\n' "$VERSION" "$commit" "$date"
             echo "EOF"
-            echo "tags<<EOF"
-            printf '%s\n' \
-              "galaxioteam/galaxio:${VERSION}" \
-              "galaxioteam/galaxio:${minor}" \
-              'galaxioteam/galaxio:latest'
-            echo "EOF"
           } >> "$GITHUB_OUTPUT"
 
       - name: Build and push image
+        if: ${{ steps.image.outputs.push == 'true' }}
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
           file: ./Dockerfile
           push: true
-          tags: ${{ steps.buildmeta.outputs.tags }}
+          tags: ${{ steps.image.outputs.tags }}
           build-args: ${{ steps.buildmeta.outputs.build_args }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
