@@ -16,8 +16,8 @@ if [[ -z "$module_go" || -z "$image_go" ]]; then
   exit 1
 fi
 
-IFS=. read -r module_major module_minor module_patch <<< "$module_go"
-IFS=. read -r image_major image_minor image_patch <<< "$image_go"
+IFS=. read -r module_major module_minor module_patch <<<"$module_go"
+IFS=. read -r image_major image_minor image_patch <<<"$image_go"
 if [[ "$module_major" != "$image_major" || "$module_minor" != "$image_minor" ]] ||
   ((image_patch < module_patch)); then
   printf 'FAIL Docker builder %s must stay on Go %s.%s and be at least %s\n' \

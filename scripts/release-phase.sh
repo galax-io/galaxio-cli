@@ -26,36 +26,64 @@
 
 set -uo pipefail
 
-phase="${1:-}"; [ $# -gt 0 ] && shift
-release=""; version=""; result="release-result.json"
+phase="${1:-}"
+[ $# -gt 0 ] && shift
+release=""
+version=""
+result="release-result.json"
 while [ $# -gt 0 ]; do
   case "$1" in
-    --release) release="${2:-}"; shift 2 ;;
-    --version) version="${2:-}"; shift 2 ;;
-    --result) result="${2:-}"; shift 2 ;;
-    *) echo "release-phase: unknown argument '$1'" >&2; exit 2 ;;
+    --release)
+      release="${2:-}"
+      shift 2
+      ;;
+    --version)
+      version="${2:-}"
+      shift 2
+      ;;
+    --result)
+      result="${2:-}"
+      shift 2
+      ;;
+    *)
+      echo "release-phase: unknown argument '$1'" >&2
+      exit 2
+      ;;
   esac
 done
 
-case "$phase" in prepare|publish) ;; *) echo "release-phase: the phase is prepare or publish" >&2; exit 2 ;; esac
-[[ "$release" =~ ^[a-z0-9.]+$ ]] || { echo "release-phase: --release must match ^[a-z0-9.]+\$" >&2; exit 2; }
+case "$phase" in prepare | publish) ;; *)
+  echo "release-phase: the phase is prepare or publish" >&2
+  exit 2
+  ;;
+esac
+[[ "$release" =~ ^[a-z0-9.]+$ ]] || {
+  echo "release-phase: --release must match ^[a-z0-9.]+\$" >&2
+  exit 2
+}
 if [[ ! "$version" =~ ^v([0-9]+)\.([0-9]+)\.([0-9]+)$ ]]; then
-  echo "release-phase: --version vX.Y.Z is required; it names the branch release/X.Y.0" >&2; exit 2
+  echo "release-phase: --version vX.Y.Z is required; it names the branch release/X.Y.0" >&2
+  exit 2
 fi
 patch="${BASH_REMATCH[3]}"
 branch="release/${BASH_REMATCH[1]}.${BASH_REMATCH[2]}.0"
 mark="refs/release-prepared/${version#v}"
 repo="${GITHUB_REPOSITORY:-$(basename "$(git remote get-url origin 2>/dev/null || echo unknown)" .git)}"
 
-included='[]'; ci='null'; tag='null'
+included='[]'
+ci='null'
+tag='null'
 
 write_result() { # status
   jq -n --arg repo "$repo" --arg release "$release" --arg version "$version" --arg branch "$branch" \
     --arg phase "$phase" --arg status "$1" --argjson included "$included" --argjson ci "$ci" --argjson tag "$tag" \
     '{repo:$repo, release:$release, version:$version, branch:$branch,
-      phase:$phase, status:$status, included:$included, ci:$ci, tag:$tag}' > "$result"
+      phase:$phase, status:$status, included:$included, ci:$ci, tag:$tag}' >"$result"
 }
-refuse() { echo "release-phase: $*" >&2; exit 1; }
+refuse() {
+  echo "release-phase: $*" >&2
+  exit 1
+}
 
 git config user.name >/dev/null 2>&1 || git config user.name "github-actions[bot]"
 git config user.email >/dev/null 2>&1 || git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
@@ -90,8 +118,12 @@ case "$phase" in
     fi
     failed=""
     for entry in "${checks[@]+"${checks[@]}"}"; do
-      name="${entry%%=*}"; cmd="${entry#*=}"
-      if ! bash -c "$cmd"; then failed="$name"; break; fi
+      name="${entry%%=*}"
+      cmd="${entry#*=}"
+      if ! bash -c "$cmd"; then
+        failed="$name"
+        break
+      fi
     done
     if [ -n "$failed" ]; then
       ci="$(jq -n --arg f "$failed" '"red: " + $f')"
@@ -109,9 +141,10 @@ case "$phase" in
       # the version is tagged: published already when its commit is on the branch
       git rev-parse -q --verify "refs/tags/$version^{commit}" >/dev/null || refuse "cannot read the tag $version"
       if has_branch && git merge-base --is-ancestor "refs/tags/$version^{commit}" "refs/remotes/origin/$branch"; then
-        gh release view "$version" >/dev/null 2>&1 \
-          || gh release create "$version" --verify-tag --title "$version" --generate-notes || refuse "cannot make the release $version"
-        tag="$(jq -n --arg t "$version" '$t')"; write_result published
+        gh release view "$version" >/dev/null 2>&1 ||
+          gh release create "$version" --verify-tag --title "$version" --generate-notes || refuse "cannot make the release $version"
+        tag="$(jq -n --arg t "$version" '$t')"
+        write_result published
         echo "release-phase: $version is published already, nothing to do"
         exit 0
       fi
