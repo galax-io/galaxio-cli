@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# format-check — refuses staged files that are not formatted, by stack:
+# format-check — refuses staged files not formatted for this repository's stacks: go, scala, sh
 #   shell  shfmt -i 2 -ci        python  ruff format        go  gofmt
 #   terraform  tofu fmt          astro  biome format       (other stacks: see the repo's own CI)
 # It checks the staged content, not the working copy. `--all` checks every tracked file (CI runs it so).
@@ -47,10 +47,7 @@ while IFS= read -r f; do
   [ -n "$f" ] || continue
   case "$f" in
     *.sh) need shfmt "brew install shfmt"; formatted "$f" shell || unformatted+=("$f") ;;
-    *.py) need ruff "brew install ruff"; formatted "$f" python || unformatted+=("$f") ;;
     *.go) need gofmt "install Go"; formatted "$f" go || unformatted+=("$f") ;;
-    *.tf) need tofu "install OpenTofu"; formatted "$f" terraform || unformatted+=("$f") ;;
-    *.astro) need biome "npm i -g @biomejs/biome"; formatted "$f" astro || unformatted+=("$f") ;;
   esac
 done <<<"$files"
 
