@@ -42,7 +42,7 @@ while IFS= read -r line; do
     echo "FAIL: curl call at line $lineno does not use \$curl_opts" >&2
     errors=$((errors + 1))
   fi
-done <<< "$curl_calls"
+done <<<"$curl_calls"
 
 if [ "$count_total" -ne 3 ]; then
   echo "FAIL: expected 3 curl calls in install.sh, found $count_total" >&2

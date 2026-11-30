@@ -6,7 +6,7 @@
 # identities when applying dependency-bot linkage rules.
 is_dependabot_author() {
   case "$1" in
-    app/dependabot|"dependabot[bot]") return 0 ;;
+    app/dependabot | "dependabot[bot]") return 0 ;;
     *) return 1 ;;
   esac
 }

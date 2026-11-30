@@ -28,7 +28,10 @@ arch="$(uname -m)"
 case "$arch" in
   x86_64 | amd64) arch="amd64" ;;
   arm64 | aarch64) arch="arm64" ;;
-  *) echo "unsupported arch: $arch" >&2; exit 1 ;;
+  *)
+    echo "unsupported arch: $arch" >&2
+    exit 1
+    ;;
 esac
 
 api="https://api.github.com/repos/$repo/releases/latest"
@@ -62,8 +65,14 @@ curl -fsSL $curl_opts --max-time 30 "$checksums_url" -o "$tmp_dir/checksums.txt"
 
 mkdir -p "$bin_dir"
 case "$asset" in
-  *.zip) unzip -p "$tmp_dir/$asset" galaxio.exe > "$bin_dir/galaxio.exe"; chmod +x "$bin_dir/galaxio.exe" ;;
-  *) tar -xzf "$tmp_dir/$asset" -C "$tmp_dir" galaxio; install -m 0755 "$tmp_dir/galaxio" "$bin_dir/galaxio" ;;
+  *.zip)
+    unzip -p "$tmp_dir/$asset" galaxio.exe >"$bin_dir/galaxio.exe"
+    chmod +x "$bin_dir/galaxio.exe"
+    ;;
+  *)
+    tar -xzf "$tmp_dir/$asset" -C "$tmp_dir" galaxio
+    install -m 0755 "$tmp_dir/galaxio" "$bin_dir/galaxio"
+    ;;
 esac
 
 echo "installed galaxio $version to $bin_dir"
