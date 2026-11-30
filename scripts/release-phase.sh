@@ -9,6 +9,8 @@
 #            branch must exist. An existing branch is never moved. The checks of the repository run on
 #            its head; a green head is marked in refs/release-prepared/X.Y.Z. No tag, main is not touched.
 #            A version that is tagged already is refused.
+#   notes    where the repository has a cliff.toml the notes of the GitHub Release are git-cliff's, from the
+#            Conventional Commits since the last version, written before the tag; else GitHub's (BCKLG-1090).
 #   publish  only when that mark is the head of the branch: the version is tagged on that head and a
 #            GitHub Release is made; the mark is deleted, the branch stays, main is not touched. A version
 #            that is tagged on the branch already changes nothing.
@@ -104,6 +106,21 @@ pr_numbers() { # the PRs of a head: (#N) of the subjects of its commits after th
   git log --format=%s "$range" | grep -o '(#[0-9]*)' | tr -d '(#)' | sort -un | jq -R 'tonumber' | jq -s .
 }
 
+# The notes of the release, as arguments of `gh release create`, in $notes. With a cliff.toml they are
+# git-cliff's, of the commits after the last version before this one up to the commit given.
+notes_dir="$(mktemp -d)"
+trap 'rm -rf "$notes_dir"' EXIT
+notes=(--generate-notes)
+write_notes() { # commit
+  local since range="$1"
+  [ -f cliff.toml ] || return 0
+  since="$(git describe --tags --abbrev=0 --match 'v[0-9]*.[0-9]*.[0-9]*' --exclude "$version" "$1" 2>/dev/null)" && range="$since..$1"
+  # --offline: the history is enough, and a call of the GitHub API would need a token and could fail the release.
+  git-cliff --offline --config cliff.toml --tag "$version" --strip header -o "$notes_dir/notes.md" "$range" || return 1
+  [ -s "$notes_dir/notes.md" ] || return 1
+  notes=(--notes-file "$notes_dir/notes.md")
+}
+
 case "$phase" in
   prepare)
     [ -z "$(remote_sha "refs/tags/$version")" ] || refuse "$version is tagged already; prepare the next version"
@@ -154,8 +171,10 @@ case "$phase" in
       # the version is tagged: published already when its commit is on the branch
       git rev-parse -q --verify "refs/tags/$version^{commit}" >/dev/null || refuse "cannot read the tag $version"
       if has_branch && git merge-base --is-ancestor "refs/tags/$version^{commit}" "refs/remotes/origin/$branch"; then
-        gh release view "$version" >/dev/null 2>&1 ||
-          gh release create "$version" ${draft[@]+"${draft[@]}"} --verify-tag --title "$version" --generate-notes || refuse "cannot make the release $version"
+        if ! gh release view "$version" >/dev/null 2>&1; then
+          write_notes "$(git rev-parse "refs/tags/$version^{commit}")" || refuse "git-cliff did not write the notes of $version; the release is not made"
+          gh release create "$version" ${draft[@]+"${draft[@]}"} --verify-tag --title "$version" "${notes[@]}" || refuse "cannot make the release $version"
+        fi
         tag="$(jq -n --arg t "$version" '$t')"
         write_result published
         echo "release-phase: $version is published already, nothing to do"
@@ -168,9 +187,11 @@ case "$phase" in
     head="$(git rev-parse "refs/remotes/origin/$branch")"
     [ "$(remote_sha "$mark")" = "$head" ] || refuse "no green prepare of the head of $branch ($head); run prepare"
     included="$(pr_numbers "$head")"
+    # Written before the tag: a version is never tagged and left without its notes.
+    write_notes "$head" || refuse "git-cliff did not write the notes of $version; nothing is tagged"
     git tag "$version" "$head" && git push -q origin "refs/tags/$version" || refuse "cannot tag $version"
     git push -q origin ":$mark" || refuse "the tag $version is set, the mark $mark is not deleted"
-    gh release create "$version" ${draft[@]+"${draft[@]}"} --verify-tag --title "$version" --generate-notes || refuse "the tag $version is set, the release is not made; run publish again"
+    gh release create "$version" ${draft[@]+"${draft[@]}"} --verify-tag --title "$version" "${notes[@]}" || refuse "the tag $version is set, the release is not made; run publish again"
     tag="$(jq -n --arg t "$version" '$t')"
     write_result published
     ;;
