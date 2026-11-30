@@ -234,7 +234,7 @@ jobs:
           GORELEASER_CURRENT_TAG: ${{ inputs.tag }}
         with:
           distribution: goreleaser
-          version: latest
+          version: "~> v2"
           args: release --clean --skip=publish
 
       - name: Upload the files
