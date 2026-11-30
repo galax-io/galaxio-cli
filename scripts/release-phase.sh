@@ -22,6 +22,8 @@
 #                 lines of AGENTS.md, in file order. `# release-check` lines may repeat: checks only the
 #                 release runs (the engine reads `# lint` and `# test` only). Naming no check is red
 #                 (BCKLG-1089).
+# RELEASE_DRAFT   `true` makes the GitHub Release a draft: a workflow that adds its files publishes it
+#                 (BCKLG-1095). Anything else publishes it at once.
 #
 # The input is checked before anything is written. Only the maintainer starts the workflow that runs it.
 # Exit: 0 done | 1 the phase did not complete (red checks, refused) | 2 wrong usage.
@@ -75,6 +77,8 @@ repo="${GITHUB_REPOSITORY:-$(basename "$(git remote get-url origin 2>/dev/null |
 included='[]'
 ci='null'
 tag='null'
+draft=()
+[ "${RELEASE_DRAFT:-}" != true ] || draft=(--draft)
 
 write_result() { # status
   jq -n --arg repo "$repo" --arg release "$release" --arg version "$version" --arg branch "$branch" \
@@ -151,7 +155,7 @@ case "$phase" in
       git rev-parse -q --verify "refs/tags/$version^{commit}" >/dev/null || refuse "cannot read the tag $version"
       if has_branch && git merge-base --is-ancestor "refs/tags/$version^{commit}" "refs/remotes/origin/$branch"; then
         gh release view "$version" >/dev/null 2>&1 ||
-          gh release create "$version" --verify-tag --title "$version" --generate-notes || refuse "cannot make the release $version"
+          gh release create "$version" ${draft[@]+"${draft[@]}"} --verify-tag --title "$version" --generate-notes || refuse "cannot make the release $version"
         tag="$(jq -n --arg t "$version" '$t')"
         write_result published
         echo "release-phase: $version is published already, nothing to do"
@@ -166,7 +170,7 @@ case "$phase" in
     included="$(pr_numbers "$head")"
     git tag "$version" "$head" && git push -q origin "refs/tags/$version" || refuse "cannot tag $version"
     git push -q origin ":$mark" || refuse "the tag $version is set, the mark $mark is not deleted"
-    gh release create "$version" --verify-tag --title "$version" --generate-notes || refuse "the tag $version is set, the release is not made; run publish again"
+    gh release create "$version" ${draft[@]+"${draft[@]}"} --verify-tag --title "$version" --generate-notes || refuse "the tag $version is set, the release is not made; run publish again"
     tag="$(jq -n --arg t "$version" '$t')"
     write_result published
     ;;

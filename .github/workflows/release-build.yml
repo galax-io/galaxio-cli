@@ -10,7 +10,8 @@ name: release-build
 #            The checks of the repository (the `# lint`, `# test` and `# release-check` lines of
 #            AGENTS.md; none named is red) run on its head; no tag, main untouched
 #   publish  after a green prepare of that very head: the tag `version` on it and the GitHub Release;
-#            the branch stays, main untouched
+#            the branch stays, main untouched. The release is a draft until release.yml, called next, has
+#            built its files, attached them and published it; then it pushes the Docker image (BCKLG-1095)
 #
 # The outcome is the artifact `release-result` (JSON). A repository whose checks need a toolchain
 # installs it in a step of its own before `release-phase`.
@@ -76,6 +77,8 @@ jobs:
           RELEASE: ${{ inputs.release }}
           VERSION: ${{ inputs.version }}
           GH_TOKEN: ${{ github.token }}
+          # release.yml publishes the draft once its files are attached.
+          RELEASE_DRAFT: 'true'
 
       - name: release-result
         if: ${{ always() }}
@@ -84,3 +87,16 @@ jobs:
           name: release-result
           path: ${{ runner.temp }}/release-result.json
           if-no-files-found: ignore
+
+  # The tag the phase pushed with GITHUB_TOKEN starts no workflow, so the publication is called here.
+  artifacts:
+    needs: release
+    if: ${{ inputs.phase == 'publish' }}
+    permissions:
+      contents: write
+    uses: ./.github/workflows/release.yml
+    with:
+      tag: ${{ inputs.version }}
+    secrets:
+      DOCKER_USERNAME: ${{ secrets.DOCKER_USERNAME }}
+      DOCKER_PASSWORD: ${{ secrets.DOCKER_PASSWORD }}

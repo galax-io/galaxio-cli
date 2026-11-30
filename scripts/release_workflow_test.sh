@@ -5,6 +5,7 @@ set -euo pipefail
 ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 CI="$ROOT/.github/workflows/ci.yml"
 RELEASE="$ROOT/.github/workflows/release.yml"
+BUILD="$ROOT/.github/workflows/release-build.yml"
 
 pass=0
 fail=0
@@ -45,15 +46,45 @@ job_needs() {
   ' "$file"
 }
 
+job_has() {
+  local file=$1
+  local job=$2
+  local pattern=$3
+  awk -v job="$job" '
+    $0 == "  " job ":" { in_job = 1; next }
+    in_job && /^  [[:alnum:]-]+:$/ { exit }
+    in_job { print }
+  ' "$file" | grep -Eq -- "$pattern"
+}
+
 check 'CI does not create releases' lacks "$CI" 'goreleaser|git tag|git push origin.*refs/tags|^[[:space:]]*release:'
-check 'tag workflow exists' test -f "$RELEASE"
-check 'release workflow is triggered by semantic version tags' contains "$RELEASE" "tags:[[:space:]]*\[['\"]v\*\.\*\.\*['\"]\]"
+check 'release workflow exists' test -f "$RELEASE"
+# BCKLG-1095: the tag is pushed with GITHUB_TOKEN, which starts no workflow, so the publish phase calls it.
+check 'release workflow can be called' contains "$RELEASE" '^  workflow_call:'
+check 'release workflow can be started for an existing tag' contains "$RELEASE" '^  workflow_dispatch:'
+check 'release workflow does not wait for a tag push' lacks "$RELEASE" '^  push:'
+# Two versions published at once could each take itself for the latest: one publication at a time.
+check 'publications of different versions do not run at once' contains "$RELEASE" '^  group: release-artifacts$'
+check 'the release branch is compared as text, not as a pattern' contains "$RELEASE" 'grep -qxF "\$release_branch"'
+check 'release workflow takes the version from its input, not from the ref' lacks "$RELEASE" 'github\.ref_name'
+check 'release workflow asks for no permission its caller does not grant' lacks "$RELEASE" '^[[:space:]]+(issues|pull-requests|packages|id-token|actions):'
+check 'release-build calls the release workflow' job_has "$BUILD" artifacts '^    uses: \./\.github/workflows/release\.yml$'
+check 'the call waits for the phase' job_has "$BUILD" artifacts '^    needs: release$'
+check 'the call happens on publish only' job_has "$BUILD" artifacts "^    if: .*inputs\.phase == 'publish'"
+check 'the call passes the version as the tag' job_has "$BUILD" artifacts '^      tag: \$\{\{ inputs\.version \}\}$'
+check 'the call may write the release' job_has "$BUILD" artifacts '^      contents: write$'
+check 'the call passes the Docker Hub secrets' job_has "$BUILD" artifacts 'DOCKER_PASSWORD: \$\{\{ secrets\.DOCKER_PASSWORD \}\}'
+check 'the phase makes the release a draft' job_has "$BUILD" release "RELEASE_DRAFT: ['\"]true['\"]"
 check 'release does not require a version-named milestone' lacks "$RELEASE" 'check-linkage\.sh --for-tag'
 check 'release verifies the tagged source' contains "$RELEASE" 'go test -race -coverprofile=coverage\.out ./\.\.\.'
 check 'release verifies integration tests' contains "$RELEASE" 'go test -tags=integration -race -count=1 ./\.\.\.'
-check 'release publishes GitHub assets after the guards' contains "$RELEASE" 'goreleaser/goreleaser-action'
+check 'release builds with goreleaser, which edits no release' job_has "$RELEASE" publish-assets 'args: release --clean --skip=publish$'
+check 'release files wait for the guards' job_needs "$RELEASE" publish-assets docker-image
+check 'release files are uploaded by the tested script' job_has "$RELEASE" publish-assets 'release-artifacts\.sh" upload'
+check 'the draft is published after the upload' job_has "$RELEASE" publish-assets 'release-artifacts\.sh" publish'
+check 'the image tags come from the tested script' job_has "$RELEASE" publish-image 'release-artifacts\.sh" image'
 check 'release publishes the Docker image after the GitHub release' contains "$RELEASE" 'docker/login-action'
-check 'Docker publication waits for the GitHub Release' job_needs "$RELEASE" publish-image publish-release
+check 'Docker publication waits for the GitHub Release' job_needs "$RELEASE" publish-image publish-assets
 
 printf '%s passed, %s failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]

@@ -186,5 +186,23 @@ new_repo
 CHECKS='' phase prepare --release m1 --version v1.3.0
 check "BCKLG-1089: a repository without AGENTS.md is red" "$([ "$rc" -eq 1 ] && [ "$(result .status)" = red ] && ! has_ref refs/release-prepared/1.3.0 && echo 0 || echo 1)" "rc=$rc out=$out"
 
+# BCKLG-1095 — a repository whose release.yml adds files asks for a draft: the release is published only
+# with its files. Without RELEASE_DRAFT the release is published at once.
+new_repo
+phase prepare --release m1 --version v1.3.0
+RELEASE_DRAFT=true phase publish --release m1 --version v1.3.0
+check "BCKLG-1095: with RELEASE_DRAFT the release is made a draft" "$([ "$rc" -eq 0 ] && grep -q 'release create v1.3.0 .*--draft' "$GH_LOG" && echo 0 || echo 1)" "rc=$rc out=$out $(cat "$GH_LOG")"
+new_repo
+phase prepare --release m1 --version v1.3.0
+phase publish --release m1 --version v1.3.0
+check "BCKLG-1095: without RELEASE_DRAFT the release is not a draft" "$([ "$rc" -eq 0 ] && grep -q 'release create v1.3.0' "$GH_LOG" && ! grep -q -- '--draft' "$GH_LOG" && echo 0 || echo 1)" "$(cat "$GH_LOG")"
+new_repo
+phase prepare --release m1 --version v1.3.0
+phase publish --release m1 --version v1.3.0
+printf '#!/usr/bin/env bash\necho "gh $*" >> "$GH_LOG"\n[ "$1 $2" != "release view" ]\n' >"$bin/gh"
+: >"$GH_LOG"
+RELEASE_DRAFT=true phase publish --release m1 --version v1.3.0
+check "BCKLG-1095: a second publish that has to make the missing release makes a draft too" "$([ "$rc" -eq 0 ] && grep -q 'release create v1.3.0 .*--draft' "$GH_LOG" && echo 0 || echo 1)" "rc=$rc out=$out $(cat "$GH_LOG")"
+
 printf '\n%d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]
