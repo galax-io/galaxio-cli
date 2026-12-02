@@ -37,6 +37,9 @@ check() { # a check passes only when the script exists: a negative assertion pro
 
 export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@example.test GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@example.test
 export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null
+# This suite is one of the checks `prepare` runs, and the release-phase step exports RELEASE_DRAFT=true to
+# them: a case that tests the phase without the variable must not inherit it.
+unset RELEASE_DRAFT
 
 bin="$tmp/bin"
 mkdir -p "$bin"
