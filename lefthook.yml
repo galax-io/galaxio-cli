@@ -1,0 +1,17 @@
+# Formats what a commit stages and stages it again. CI runs the same formatters as checks.
+# Run by .githooks/pre-commit; enable it with scripts/install-hooks.sh.
+pre-commit:
+  # generated elsewhere and kept byte for byte
+  exclude:
+    - ".specify/**"
+    - ".claude/skills/**"
+    - ".agents/skills/**"
+  jobs:
+    - name: shell
+      glob: "*.sh"
+      run: shfmt -i 2 -ci -w {staged_files}
+      stage_fixed: true
+    - name: go
+      glob: "*.go"
+      run: gofmt -w {staged_files}
+      stage_fixed: true
