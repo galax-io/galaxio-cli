@@ -17,6 +17,7 @@ Go 1.27, spf13/cobra, pb33f/libopenapi, gopkg.in/yaml.v3; standard-library testi
 ## Commands
 
 ```bash
+# format  scripts/install-hooks.sh once per clone (brew install lefthook shfmt); the hook runs lefthook.yml, CI checks the same
 # format        gofmt -w .
 # lint          test -z "$(gofmt -l .)" && go vet ./...
 # test          go test ./...
