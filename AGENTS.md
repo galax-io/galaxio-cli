@@ -56,7 +56,7 @@ Standard-library testing, no assertion library; table-driven subtests; golden fi
 
 **Ask first:** new deps or upgrades, changing public API signatures / observable behavior / serialized formats, editing another repo, release/publish workflow changes.
 
-**Never:** force-push or commit to `main`, merge commits in PR branches (rebase only), commit broken code, opportunistic refactors outside scope, mock external systems where a real integration path exists. The ban on force-push and merge commits binds the PR branches and `main`; a release branch `release/X.Y.0` is rewritten with `--force-with-lease` by the `prepare` phase of the release workflow, and by nothing else.
+**Never:** force-push or commit to `main`, merge commits in PR branches (rebase only), commit broken code, opportunistic refactors outside scope, mock external systems where a real integration path exists. The ban on force-push binds `main` and every release branch `release/X.Y.0`, with no exception, and neither takes merge commits; only a PR branch is updated, after a rebase, with `--force-with-lease`.
 
 ## Milestones (ALWAYS)
 
