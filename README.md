@@ -583,9 +583,9 @@ go test ./...
 
 ## Contributing
 
-A pull request of a feature goes into the release branch of its release, `release/<id>`; a change with no
-feature goes into `main` (`AGENTS.md`, "Feature milestones"). Release tags are set only by the release workflow,
-`release-build.yml`, which the backlog's release build starts.
+Every pull request goes into `main` from a short-lived branch; the one of a feature says so in its description
+(`AGENTS.md`, "Feature milestones"). Release tags are set only by the release workflow, `release-build.yml`,
+which the backlog's release build starts.
 
 ## License
 
