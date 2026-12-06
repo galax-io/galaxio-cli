@@ -1,6 +1,17 @@
 <!--
 Sync Impact Report
 ==================
+Version change: 3.3.0 → 3.3.1
+Bump rationale: PATCH. Clarify Principle III green-only refactoring wording so it remains
+consistent with single-task/single-commit rules ("one commit per task", tests land with the
+change).
+
+Principles modified: Principle III (clarified green-only refactoring rule); Principle VI (added Documentation-only comments rule).
+Modified sections: §Governance (version).
+Added sections: none. Removed sections: none.
+
+Previous report (3.2.0 → 3.3.0):
+==================
 Version change: 3.2.0 → 3.3.0
 Bump rationale: MINOR. Principle III ("Tests Land With The Change") is materially expanded
 to formalize canonical red-green-refactor TDD discipline (`specs/<feature>/tdd/cycle-log.md`,
@@ -165,19 +176,20 @@ a failing test, is not a figure anyone can write a threshold against.
 - The race detector is always on: `go test -race ./...` is the CI command and the local
   verify step. Coverage is gated at 80% for the module and enforced in CI; a change that
   takes the module below the floor MUST NOT merge.
-- A bug fix MUST include a regression test that fails without the fix. Test tasks are never
-  optional in a spec, plan or task list.
-- Every behavior change is driven by a test that failed first: a test exists and has been
-  observed failing, for the right reason, before the code that makes it pass; failure
-  output is recorded in `specs/<feature>/tdd/cycle-log.md`. `tasks.md` places each
-  behavior's test task before its implementation task, and the implementation task is not
-  started until the test is red.
+- A bug fix MUST include a regression test that fails without the fix.
+- Every behavior change is driven by a test that failed first, run via the verified commands in
+  `.specify/memory/tdd-profile.md`: a test exists and has been observed failing, for the right
+  reason, before the code that makes it pass; failure output is recorded in
+  `specs/<feature>/tdd/cycle-log.md`.
+- Test tasks are not optional: `tasks.md` places each behavior's test task before its
+  implementation task, and the implementation task is not started until the test is red.
 - Tests are never weakened, skipped, deleted, or filtered out to reach green. When a test
-  and the code disagree, `spec.md` decides which is wrong. Every acceptance criterion in
-  `spec.md` has at least one acceptance test exercising the real entry point.
-- Refactoring happens only on a green suite, and never changes a test in the same commit
-  as a behavior change. Test strength is verified, not assumed: mutation testing on changed
-  files where a mutation tool exists, and a deliberate-mutant spot check where it does not.
+  and the code disagree, `spec.md` decides which is wrong.
+- Every acceptance criterion in `spec.md` has at least one acceptance test that exercises the
+  real entry point.
+- Refactoring happens only on a green suite while keeping behavior tests intact.
+- Test strength is verified, not assumed: mutation testing on the changed files where a
+  mutation tool exists, and a deliberate-mutant spot check where it does not.
 - Generated code (Scala from swagger, HAR and Postman) is tested against golden output, and
   a template or generator change that alters what a user receives MUST update the golden
   file in the same commit.
@@ -236,6 +248,7 @@ repository can see. A renamed flag breaks them long after the release that cause
 - Follow the conventions already in the codebase before adding a new one; a new convention
   is named in the plan and applied consistently in the PR that introduces it.
 - Comments say why, not what. A comment that restates the identifier is deleted.
+- **Documentation-only comments:** Code comments MUST be used strictly for documentation (public API docs, docstrings, generated or contract documentation). Comments MUST NEVER be used to explain hacks, workarounds, or unclear code — fix the underlying code or design instead.
 
 Rationale: a CLI is read by every contributor who adds a command and by every user who
 debugs one; predictable Go keeps both fast.
@@ -411,4 +424,4 @@ contradict.
   justification. At every minor release the maintainer re-reads Principles I–VI against the
   milestone's merged PRs and files an issue for each gap in the next milestone.
 
-**Version**: 3.3.0 | **Ratified**: 2026-09-02 | **Last Amended**: 2026-12-06
+**Version**: 3.3.1 | **Ratified**: 2026-09-02 | **Last Amended**: 2026-12-06
