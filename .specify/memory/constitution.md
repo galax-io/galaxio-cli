@@ -1,16 +1,19 @@
 <!--
 Sync Impact Report
 ==================
-Version change: 3.1.0 → 3.2.0
-Bump rationale: MINOR. The Quality Gates & Tooling section's Image gate moves from a
-per-pull-request CI job to the release workflow alone; no Core Principle changes, and every
-suite that satisfied v3.1.0's Principles I–VI satisfies v3.2.0's.
+Version change: 3.2.0 → 3.3.0
+Bump rationale: MINOR. Principle III ("Tests Land With The Change") is materially expanded
+to formalize canonical red-green-refactor TDD discipline (`specs/<feature>/tdd/cycle-log.md`,
+mandatory test-before-implementation task ordering, no weakening/skipping/filtering tests,
+entry-point acceptance tests per acceptance criterion, green-only refactoring, and test-strength
+verification) matching `.specify/memory/tdd-profile.md`. All existing stdlib testing,
+`runCLI`/`execute()`, `testdata/` golden output, `-race`, and 80% coverage rules are preserved.
 
-Principles modified: none. Quality Gates & Tooling amended (Image gate).
+Principles modified: Principle III (expanded with TDD red-green-refactor rules). Quality Gates & Tooling unchanged; Governance updated (version and Last Amended date).
 
 Added sections: none. Removed sections: none.
 
-Why now (galaxio-cli#119, maintainer, 2026-09-18):
+Previous rationale (galaxio-cli#119, maintainer, 2026-09-18), retained for v3.1.0 → v3.2.0:
 - `ci.yml`'s `docker-image` job built and validated the Docker image on every pull request
   and every push to `main`, pulling `golang:…-bookworm` and
   `gcr.io/distroless/static-debian12:nonroot` each time. GitHub-hosted runners share a pool
@@ -164,6 +167,17 @@ a failing test, is not a figure anyone can write a threshold against.
   takes the module below the floor MUST NOT merge.
 - A bug fix MUST include a regression test that fails without the fix. Test tasks are never
   optional in a spec, plan or task list.
+- Every behavior change is driven by a test that failed first: a test exists and has been
+  observed failing, for the right reason, before the code that makes it pass; failure
+  output is recorded in `specs/<feature>/tdd/cycle-log.md`. `tasks.md` places each
+  behavior's test task before its implementation task, and the implementation task is not
+  started until the test is red.
+- Tests are never weakened, skipped, deleted, or filtered out to reach green. When a test
+  and the code disagree, `spec.md` decides which is wrong. Every acceptance criterion in
+  `spec.md` has at least one acceptance test exercising the real entry point.
+- Refactoring happens only on a green suite, and never changes a test in the same commit
+  as a behavior change. Test strength is verified, not assumed: mutation testing on changed
+  files where a mutation tool exists, and a deliberate-mutant spot check where it does not.
 - Generated code (Scala from swagger, HAR and Postman) is tested against golden output, and
   a template or generator change that alters what a user receives MUST update the golden
   file in the same commit.
@@ -397,4 +411,4 @@ contradict.
   justification. At every minor release the maintainer re-reads Principles I–VI against the
   milestone's merged PRs and files an issue for each gap in the next milestone.
 
-**Version**: 3.2.0 | **Ratified**: 2026-09-02 | **Last Amended**: 2026-09-18
+**Version**: 3.3.0 | **Ratified**: 2026-09-02 | **Last Amended**: 2026-12-06
