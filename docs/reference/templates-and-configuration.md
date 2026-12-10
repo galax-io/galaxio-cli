@@ -27,7 +27,7 @@ template:
 
 ## Template Cache
 
-- **Default directory**: `<user cache directory>/galaxio/templates`
+- **Default directory**: `galaxio/templates` under the OS cache directory (`~/Library/Caches` on macOS, `$XDG_CACHE_HOME` or `~/.cache` on Linux, `%LocalAppData%` on Windows).
 - **Override**: `GALAXIO_CACHE_DIR` (templates stored under `<GALAXIO_CACHE_DIR>/templates`).
 - **Archive storage**: Remote GitHub sources are extracted under `<cacheDir>/sources/<sha256(source)>` with a `.ready` marker file.
 - **Download limit**: 256 MiB per HTTP response.
@@ -189,7 +189,7 @@ examples/templates/
 
 - `cases/` and `scenarios/` map to `src/test/scala/<PackagePath>/<NameWord>/cases/` and `.../scenarios/`.
 - `resources/` maps to `src/test/resources/`.
-- Derived template inputs injected automatically: `Name` (defaults to the base directory name of `--dest` if unset), `NameWord` (defaults to a lowercase alphanumeric token derived from `Name`, or `generated` if empty, if unset), `Package` (`--package`), and `PackagePath` (`--package` with `.` replaced by `/`).
+- Derived template inputs injected automatically: `Name` (defaults to the base directory name of `--dest` if unset), `NameWord` (when unset, defaults to the lowercased concatenation of the words of `Name`, or `generated` if empty), `Package` (`--package`), and `PackagePath` (`--package` with `.` replaced by `/`).
 - Rendered Scala package when `--init` is active: `<--package>.<NameWord>`.
 - If `--dest` is non-empty when `--init` is passed, `--if-exists` must be explicitly specified on the command line; otherwise the command fails with exit `1`.
 

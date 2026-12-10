@@ -34,6 +34,8 @@ Without `-o`, `galaxio report gatling` writes no files and prints two blocks to 
 
 ### Example Output
 
+The output below is an illustrative example (the `log` path reflects a typical local `target/gatling/...` layout):
+
 ```text
 run         io.galaxio.parsec.corpus.CorpusSimulation
 id          io.galaxio.parsec.corpus.CorpusSimulation

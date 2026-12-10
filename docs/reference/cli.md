@@ -61,7 +61,7 @@ Every command inherits these flags:
 #### `GALAXIO_CACHE_DIR`
 
 - **Parameters / Values**: Directory path for cached remote template sources.
-- **Default**: `<user cache directory>/galaxio/templates` (templates are stored under `<GALAXIO_CACHE_DIR>/templates` when the variable is set).
+- **Default**: `galaxio/templates` under the OS cache directory (`~/Library/Caches` on macOS, `$XDG_CACHE_HOME` or `~/.cache` on Linux, `%LocalAppData%` on Windows); templates are stored under `<GALAXIO_CACHE_DIR>/templates` when the variable is set.
 - **Behavior**: Overrides the template archive cache root used by `galaxio template init`, `galaxio generate --init`, and `galaxio template clear-cache`.
 
 #### `NO_COLOR`
@@ -113,7 +113,7 @@ Positional arguments are not accepted.
 
 **Defaults / Limits**
 
-- Release builds embed version, commit, and build date metadata at compile time; local builds fall back to Go VCS build metadata when present, or `dev` / `none` / `unknown`. Leading `v` is stripped from `version`.
+- Release builds embed version, commit, and build date metadata at compile time; local builds fall back to Go build metadata (module version, VCS revision/time) when present, or `dev` / `none` / `unknown`. Leading `v` is stripped from `version`.
 
 **Example**
 
