@@ -9,18 +9,18 @@
 [![Utility Size](https://shieldcn.dev/badge/utility%20size-5.8%20MB.png)](https://github.com/galax-io/galaxio-cli/releases/latest)
 [![Image Size](https://shieldcn.dev/docker/size/galaxioteam/galaxio.png)](https://hub.docker.com/r/galaxioteam/galaxio)
 
-`galaxio` is a CLI for Gatling performance testing workflows. It scaffolds load-test projects from templates, generates Gatling Scala/sbt scripts from API specifications and traffic recordings, and summarizes finished Gatling runs.
+`galaxio` is a CLI for Gatling performance testing workflows. It scaffolds load testing projects from templates, generates Gatling Scala/sbt scripts from API specifications and traffic recordings, and summarizes finished Gatling runs.
 
 ## Documentation
 
-Browse the full documentation under [docs/](docs/README.md):
+Read the full documentation in [docs/](docs/README.md):
 
-- **[Tutorials](docs/tutorials/README.md)** — Step-by-step lessons that walk through building `galaxio`, rendering a local template, generating Gatling scripts, and inspecting a run using bundled repository fixtures.
-- **[How-to guides](docs/how-to/README.md)** — Goal-oriented recipes for installation, custom registries, API code generation, and CI reporting.
-- **[Reference](docs/reference/README.md)** — Authoritative specifications for every CLI command, flag, exit code, manifest schema, and report output format.
-- **[Explanation](docs/explanation/README.md)** — Architectural boundaries (`parsec` vs `galaxio-cli`), single-pass streaming design, and why percentile estimates match Gatling 3.11 rather than 3.13+.
+- [Tutorials](docs/tutorials/README.md): Guided lessons for building `galaxio`, rendering a local template, generating Gatling scripts, and summarizing a recorded run using bundled files.
+- [How-to guides](docs/how-to/README.md): Instructions for installing `galaxio`, using custom registries, generating API tests, and reporting results in CI.
+- [Reference](docs/reference/README.md): Specifications for CLI commands, flags, exit codes, manifest schemas, and report output formats.
+- [Explanation](docs/explanation/README.md): Design notes on how `galaxio` works with `parsec`, reads logs in one pass, and matches Gatling 3.11 percentiles instead of 3.13+.
 
-## Quick Install
+## Quick install
 
 Install the latest release on macOS or Linux:
 
@@ -42,9 +42,9 @@ docker run --rm -v "$PWD":/work -w /work galaxioteam/galaxio:latest --help
 
 See [How to install and update galaxio](docs/how-to/install-and-update.md) for `PATH` setup, Windows archives, checksum verification, shell completions, and troubleshooting.
 
-## Commands and Flags Overview
+## Commands and flags overview
 
-Global flags apply to every command: `--no-color` (or `NO_COLOR`), `-v`/`--verbose`, `-q`/`--quiet` (mutually exclusive with `--verbose`), `-h`/`--help`, and `--version` on the root command.
+Every command accepts the global flags `--no-color` (or `NO_COLOR`), `-v`/`--verbose`, `-q`/`--quiet` (cannot be used with `--verbose`), and `-h`/`--help`. The root command also accepts `--version`.
 
 | Command | Purpose | Key flags | Reference |
 | --- | --- | --- | --- |
@@ -62,27 +62,27 @@ Global flags apply to every command: `--no-color` (or `NO_COLOR`), `-v`/`--verbo
 | `galaxio version` | Print binary version, commit, and build date | `-o text\|json` | [CLI Reference](docs/reference/cli.md#galaxio-version) |
 | `galaxio completion <shell>` | Generate completion script (`bash`, `zsh`, `fish`, `powershell`) | `--no-descriptions` | [CLI Reference](docs/reference/cli.md#galaxio-completion) |
 
-## Reporting Ecosystem and Estimates
+## Reporting and percentile estimates
 
-Galaxio separates low-level log parsing from CLI reporting:
+Galaxio separates log parsing from CLI reporting:
 
-- [`parsec`](https://github.com/galax-io/parsec) (`MIT`) is the result-primitives library that reads Gatling text (`3.11.5`–`3.12.0`) and binary (`3.13.1`–`3.15.1`) `simulation.log` files by content; `3.13.0` and older versions are refused.
-- `galaxio report gatling` reads a log in one bounded-memory pass, prints exact counts, min, max, mean, and population standard deviation, and estimates percentiles deterministically using `github.com/caio/go-tdigest/v5` (compression `100`, matching Gatling `3.11.x`–`3.12.x`).
+- [`parsec`](https://github.com/galax-io/parsec) (`MIT`) reads Gatling text (`3.11.5` to `3.12.0`) and binary (`3.13.1` to `3.15.1`) `simulation.log` files by inspecting their content, and it refuses `3.13.0` and versions older than `3.11.5`.
+- `galaxio report gatling` reads a log in one pass using fixed memory. It prints exact counts, min, max, mean, and population standard deviation, and it estimates percentiles deterministically with `github.com/caio/go-tdigest/v5` (compression `100`, matching Gatling `3.11.x` and `3.12.x`).
 
-**Percentile notes:**
+### Percentile notes
 
-- Gatling `3.13.0+` differs due to [tdunning/t-digest#230](https://github.com/tdunning/t-digest/issues/230) (on the committed `3.13.1` corpus run, Gatling printed `1072` ms for p95 where Gatling 3.11's digest and `galaxio` give `1427` ms).
-- Because the quantile interpolates between centroids, a percentile can fall between recorded values (`1427` ms when no request took `8`–`1501` ms and the rank sample took `1502` ms; see [caio/go-tdigest#42](https://github.com/caio/go-tdigest/pull/42)).
-- Across boundaries of equal response times or between `arm64` and `amd64` builds, rare `1` ms differences can occur (`5` ms vs `6` ms on one live `3.11.5` failed-request p75).
+- Gatling `3.13.0+` differs because of [tdunning/t-digest#230](https://github.com/tdunning/t-digest/issues/230). For example, on the committed `3.13.1` corpus run, Gatling printed `1072` ms for p95 where Gatling 3.11's digest and `galaxio` both give `1427` ms.
+- Because the quantile interpolates between centroids, a percentile can fall between recorded values, such as `1427` ms when no request took `8` to `1501` ms and the sample at that rank took `1502` ms. See [caio/go-tdigest#42](https://github.com/caio/go-tdigest/pull/42).
+- Across boundaries of equal response times or between `arm64` and `amd64` builds, `1` ms differences can occur, such as `5` ms instead of `6` ms for p75 of failed requests on one live `3.11.5` run.
 
-See [About reporting, percentiles, and Gatling compatibility](docs/explanation/reporting-and-percentiles.md) and the [Report Output Reference](docs/reference/report-output.md) for full details.
+For details, see [About reporting, percentiles, and Gatling compatibility](docs/explanation/reporting-and-percentiles.md) and the [Report output reference](docs/reference/report-output.md).
 
-## Environment Variables and Exit Codes
+## Environment variables and exit codes
 
-- **Environment variables**: `GALAXIO_CONFIG` (default `~/.galaxio/config.yaml`), `GALAXIO_CACHE_DIR` (default `<os.UserCacheDir()>/galaxio/templates`), `NO_COLOR`.
-- **Exit codes**: `0` success, `1` runtime failure (`RuntimeError`), `2` usage error (`UsageError` for invalid flags, arguments, or commands).
+- Environment variables: `GALAXIO_CONFIG` (default `~/.galaxio/config.yaml`), `GALAXIO_CACHE_DIR` (default `<os.UserCacheDir()>/galaxio/templates`), `NO_COLOR`.
+- Exit codes: `0` success, `1` runtime failure (`RuntimeError`), `2` usage error (`UsageError` for invalid flags, arguments, or commands).
 
-## Build From Source
+## Build from source
 
 ```sh
 git clone https://github.com/galax-io/galaxio-cli.git
@@ -91,12 +91,12 @@ go build -o bin/galaxio ./cmd/galaxio
 go test ./...
 ```
 
-## Releases and Contributing
+## Releases and contributing
 
-Release notes are published on [GitHub Releases](https://github.com/galax-io/galaxio-cli/releases); there is no `CHANGELOG.md` in this repository. Every pull request targets `main` from a short-lived branch (`AGENTS.md`, "Feature milestones").
+Release notes are published on [GitHub Releases](https://github.com/galax-io/galaxio-cli/releases), and this repository does not keep a `CHANGELOG.md` file. Every pull request targets `main` from a short-lived branch (`AGENTS.md`, "Feature milestones").
 
 ## License
 
-`galaxio-cli` is licensed under the GNU General Public License, version 2 only (`GPL-2.0-only`); see [LICENSE](LICENSE).
+`galaxio-cli` is licensed under the GNU General Public License, version 2 only (`GPL-2.0-only`). See [LICENSE](LICENSE).
 
-The [`parsec`](https://github.com/galax-io/parsec) result-primitives library is separately licensed under `MIT`. See [the naming and licence decision record](specs/003-define-naming-licence/research.md) for the compatibility rationale.
+The [`parsec`](https://github.com/galax-io/parsec) library is separately licensed under `MIT`. See [the naming and licence decision record](specs/003-define-naming-licence/research.md) for the compatibility rationale.

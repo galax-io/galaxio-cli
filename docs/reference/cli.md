@@ -1,12 +1,12 @@
-# CLI Reference
+# CLI reference
 
-This reference describes the `galaxio` command tree, flags, output encodings, environment variables, and exit codes.
+The `galaxio` CLI reference specifies commands, flags, output formats, environment variables, and exit codes.
 
-For task-oriented workflows, see the [how-to guides](../how-to/README.md). For design rationale, see the [explanation guides](../explanation/README.md).
+For step-by-step tasks, see the [how-to guides](../how-to/README.md). For design details, see the [explanation guides](../explanation/README.md).
 
-## Global Contract
+## Global contract
 
-### Invocation and Streams
+### Invocation and streams
 
 **Signature**
 
@@ -20,7 +20,7 @@ galaxio [flags] [command]
 - Errors, warnings, `[verbose]` diagnostic lines, and the `report` progress block are written to `stderr`.
 - Machine-readable `-o json` output is a single JSON document terminated by a single newline (`\n`).
 
-### Exit Codes
+### Exit codes
 
 | Exit code | Meaning |
 | --- | --- |
@@ -28,47 +28,47 @@ galaxio [flags] [command]
 | `1` | Runtime failure (`RuntimeError`) while executing a valid command. |
 | `2` | Usage error (`UsageError`): invalid flag, invalid argument, unknown command, or invalid option combination. |
 
-### Global Flags
+### Global flags
 
-Every command inherits these flags:
+Every command inherits the following flags:
 
 | Flag | Short | Type | Default | Behavior |
 | --- | --- | --- | --- | --- |
 | `--help` | `-h` | `bool` | `false` | Print command help to `stdout` and exit `0`. |
-| `--no-color` | — | `bool` | `false` | Disable ANSI colour sequences in output. Also enabled when `NO_COLOR` is non-empty. |
+| `--no-color` | - | `bool` | `false` | Disable ANSI color sequences in output. Also enabled when `NO_COLOR` is non-empty. |
 | `--quiet` | `-q` | `bool` | `false` | Suppress non-essential `stdout` output (and the `report` progress block). Cannot be combined with `--verbose`. |
 | `--verbose` | `-v` | `bool` | `false` | Write `[verbose] ...` diagnostics to `stderr`. Cannot be combined with `--quiet`. |
 
-**Root-only flag**
+Root-only flag:
 
 | Flag | Type | Default | Behavior |
 | --- | --- | --- | --- |
 | `--version` | `bool` | `false` | Print the clean version string and exit `0`. |
 
-**Validation**
+Validation:
 
 - Passing `--verbose` and `--quiet` together exits `2` (`--verbose and --quiet cannot be used together`).
 - Passing positional arguments to `galaxio` alone exits `2`.
 
-### Environment Variables
+### Environment variables
 
 #### `GALAXIO_CONFIG`
 
-- **Parameters / Values**: File path to the CLI YAML configuration file.
-- **Default**: `~/.galaxio/config.yaml` (resolved via `os.UserHomeDir()`).
-- **Behavior**: Overrides the path read and written by `galaxio template configure`, `galaxio template list`, `galaxio template init`, `galaxio generate --init`, and `galaxio doctor`.
+- Value: File path to the CLI YAML configuration file.
+- Default: `~/.galaxio/config.yaml` (resolved via `os.UserHomeDir()`).
+- Behavior: Overrides the path read and written by `galaxio template configure`, `galaxio template list`, `galaxio template init`, `galaxio generate --init`, and `galaxio doctor`.
 
 #### `GALAXIO_CACHE_DIR`
 
-- **Parameters / Values**: Directory path for cached remote template sources.
-- **Default**: `<os.UserCacheDir()>/galaxio/templates` (templates are stored under `<GALAXIO_CACHE_DIR>/templates` when the variable is set).
-- **Behavior**: Overrides the template archive cache root used by `galaxio template init`, `galaxio generate --init`, and `galaxio template clear-cache`.
+- Value: Directory path for cached remote template sources.
+- Default: `<os.UserCacheDir()>/galaxio/templates` (templates are stored under `<GALAXIO_CACHE_DIR>/templates` when the variable is set).
+- Behavior: Overrides the template archive cache root used by `galaxio template init`, `galaxio generate --init`, and `galaxio template clear-cache`.
 
 #### `NO_COLOR`
 
-- **Parameters / Values**: Any non-empty string.
-- **Default**: Unset (`""`).
-- **Behavior**: Equivalent to passing `--no-color`.
+- Value: Any non-empty string.
+- Default: Unset (`""`).
+- Behavior: Equivalent to passing `--no-color`.
 
 ---
 
@@ -137,7 +137,7 @@ galaxio doctor [flags]
 
 | Flag | Short | Type | Default | Accepted values |
 | --- | --- | --- | --- | --- |
-| `--registry` | — | `string` | `""` | Registry source (`github:owner/repo[#ref]`, `local:path`, `http(s)://...`, or filesystem path). |
+| `--registry` | - | `string` | `""` | Registry source (`github:owner/repo[#ref]`, `local:path`, `http(s)://...`, or filesystem path). |
 | `--output` | `-o` | `string` | `text` | `text`, `json` |
 
 Positional arguments are not accepted.
@@ -190,9 +190,9 @@ galaxio update [flags]
 
 | Flag | Short | Type | Default | Accepted values |
 | --- | --- | --- | --- | --- |
-| `--repo` | — | `string` | `galax-io/galaxio-cli` | GitHub `owner/repo`. |
-| `--version` | — | `string` | `""` | Target release version (with or without leading `v`); empty selects `/releases/latest`. |
-| `--dry-run` | — | `bool` | `false` | Check for an update and resolve asset metadata without installing. |
+| `--repo` | - | `string` | `galax-io/galaxio-cli` | GitHub `owner/repo`. |
+| `--version` | - | `string` | `""` | Target release version (with or without leading `v`); empty selects `/releases/latest`. |
+| `--dry-run` | - | `bool` | `false` | Check for an update and resolve asset metadata without installing. |
 | `--output` | `-o` | `string` | `text` | `text`, `json` |
 
 Positional arguments are not accepted.
@@ -252,7 +252,7 @@ galaxio template list [flags]
 
 | Flag | Short | Type | Default | Accepted values |
 | --- | --- | --- | --- | --- |
-| `--registry` | — | `string` | `""` | Registry source override. |
+| `--registry` | - | `string` | `""` | Registry source override. |
 | `--output` | `-o` | `string` | `text` | `text`, `json` |
 
 Positional arguments are not accepted.
@@ -303,11 +303,11 @@ galaxio template init <template> [flags]
 
 | Argument / Flag | Short | Type | Default | Accepted values / Behavior |
 | --- | --- | --- | --- | --- |
-| `<template>` | — | positional | required (1 arg) | Template identifier `<pack>/<template>`. |
+| `<template>` | - | positional | required (1 arg) | Template identifier `<pack>/<template>`. |
 | `--destination` | `-d` | `string` | `.` | Target directory to render files into. |
-| `--registry` | — | `string` | `""` | Registry source override. |
-| `--values` | — | `string` | `""` | Path to a YAML file mapping input keys to values. |
-| `--set` | — | `[]string` | `nil` | Inline `Key=Value` override (repeatable; overrides `--values`). |
+| `--registry` | - | `string` | `""` | Registry source override. |
+| `--values` | - | `string` | `""` | Path to a YAML file mapping input keys to values. |
+| `--set` | - | `[]string` | `nil` | Inline `Key=Value` override (repeatable; overrides `--values`). |
 | `--output` | `-o` | `string` | `text` | `text`, `json` |
 
 **Output**
@@ -367,7 +367,7 @@ galaxio template configure [flags]
 | `--registry` | `string` | `""` | Persist `template.registry` to the config file and print effective config. |
 | `--show` | `bool` | `false` | Print config file path and resolved registry. |
 
-Positional arguments are not accepted. There is no `-o` flag on this command.
+Positional arguments and `-o` are not supported.
 
 **Output**
 
@@ -390,7 +390,7 @@ galaxio template configure --registry local:examples/templates/registry
 
 #### `galaxio template validate`
 
-Validate a template pack and all non-placeholder template manifests it declares.
+Validate a template pack and all template manifests it declares (excluding placeholders).
 
 **Signature**
 
@@ -402,7 +402,7 @@ galaxio template validate <source> [flags]
 
 | Argument / Flag | Short | Type | Default | Accepted values |
 | --- | --- | --- | --- | --- |
-| `<source>` | — | positional | required (1 arg) | Pack source (`local:path`, `github:owner/repo[#ref]`, `http(s)://...`, or directory path). |
+| `<source>` | - | positional | required (1 arg) | Pack source (`local:path`, `github:owner/repo[#ref]`, `http(s)://...`, or directory path). |
 | `--output` | `-o` | `string` | `text` | `text`, `json` |
 
 **Output**
@@ -440,7 +440,7 @@ galaxio template clear-cache [flags]
 
 **Parameters**
 
-Accepts only global flags; no positional arguments and no `-o` flag.
+Accepts only global flags. Positional arguments and `-o` are not supported.
 
 **Output**
 
@@ -464,13 +464,13 @@ galaxio template clear-cache
 
 Namespace parent for generating Gatling Scala/sbt source files from API specifications. Invoking `galaxio generate` with no subcommand prints help and exits `0`. Positional arguments to the parent exit `2`.
 
-#### Shared `generate` Persistent Flags
+#### Shared `generate` persistent flags
 
-All `generate` subcommands (`swagger`, `har`, `postman`) inherit these flags:
+All `generate` subcommands (`swagger`, `har`, `postman`) inherit the following flags:
 
 | Flag | Type | Default | Behavior |
 | --- | --- | --- | --- |
-| `--from` | `string` | `""` | **Required.** Path to the input file. |
+| `--from` | `string` | `""` | Required. Path to the input file. |
 | `--template` | `string` | `scala-sbt` | Target Gatling DSL template pack. Only `scala-sbt` is accepted. |
 | `--dest` | `string` | `.` | Output directory. |
 | `--package` | `string` | `com.example.perf` | Base JVM/Scala package for generated files. |
@@ -557,7 +557,7 @@ Inherits all shared `generate` flags plus:
 
 | Flag | Short | Type | Default | Accepted values / Behavior |
 | --- | --- | --- | --- | --- |
-| `--include-static` | — | `bool` | `false` | Include static assets (images, CSS, JS, fonts) from the recording. |
+| `--include-static` | - | `bool` | `false` | Include static assets (images, CSS, JS, fonts) from the recording. |
 | `--output` | `-o` | `string` | `text` | `text`, `json` |
 
 Positional arguments are not accepted.
@@ -628,18 +628,18 @@ Invoking `galaxio report` with no positional arguments and without `-o` or `--ov
 
 | Argument / Flag | Short | Type | Default | Accepted values / Behavior |
 | --- | --- | --- | --- | --- |
-| `<tool>` | — | positional | required when executing | Load-test tool name. Accepted value: `gatling`. |
-| `[PATH]` | — | positional | `""` (omitted) | Run directory, `simulation.log`, or results root. Omitted searches `target/gatling`. Passing an explicit empty string `""` exits `2`. |
+| `<tool>` | - | positional | required when executing | Load-test tool name. Accepted value: `gatling`. |
+| `[PATH]` | - | positional | `""` (omitted) | Run directory, `simulation.log`, or results root. Omitted searches `target/gatling`. Passing an explicit empty string `""` exits `2`. |
 | `--output` | `-o` | `formats` | `""` | Comma-separated export products: `stats`, `global_stats` (`yml` is reserved and exits `2`). No `-o text` or `-o json` exists. |
-| `--overwrite` | — | `bool` | `false` | Replace existing selected export files; requires `-o`. |
-| `--percentiles` | — | `ranks` | `50,75,95,99` | Comma-separated percentile ranks, each `> 0` and `<= 100`. Export (`-o`) requires four distinct ranks after sorting/deduplication. |
-| `--bounds` | — | `low,high` | `800,1200` | Two non-negative whole-millisecond boundaries with `high > low`. |
+| `--overwrite` | - | `bool` | `false` | Replace existing selected export files; requires `-o`. |
+| `--percentiles` | - | `ranks` | `50,75,95,99` | Comma-separated percentile ranks, each `> 0` and `<= 100`. Export (`-o`) requires four distinct ranks after sorting/deduplication. |
+| `--bounds` | - | `low,high` | `800,1200` | Two non-negative whole-millisecond boundaries with `high > low`. |
 
 `--output`, `--percentiles`, and `--bounds` are validated during flag parsing before `--help` or run discovery.
 
 **Output / Errors / Defaults**
 
-For full field definitions, supported Gatling versions, run discovery rules, JSON export schemas, terminal color/progress behavior, and exit code rules, see [Report Output Reference](report-output.md).
+For full field definitions, supported Gatling versions, run discovery rules, JSON export schemas, terminal color and progress behavior, and exit code rules, see [Report output reference](report-output.md).
 
 **Example**
 
@@ -666,7 +666,7 @@ galaxio completion <shell>
 - `fish`
 - `powershell`
 
-Each subcommand accepts `--no-descriptions` (where supported by Cobra) and global flags; extra positional arguments exit `2`.
+Each subcommand accepts `--no-descriptions` (where supported by Cobra) and global flags. Extra positional arguments exit `2`.
 
 **Example**
 

@@ -1,16 +1,16 @@
-# Templates, Configuration, and Codegen Reference
+# Templates, configuration, and codegen reference
 
-This reference documents CLI configuration, template source formats, YAML manifests, JSON schema validation, and generated Scala/sbt project layouts.
+`galaxio` uses YAML configuration and manifests for templates and generates Scala/sbt project layouts. The sections below specify the configuration file, template cache, source schemes, manifest schemas, and code generation outputs.
 
-For step-by-step usage, see [How to scaffold and manage templates](../how-to/scaffold-and-manage-templates.md) and [How to generate Gatling scripts](../how-to/generate-gatling-scripts.md).
+For usage instructions, see [How to scaffold a load-test project from a template](../how-to/scaffold-and-manage-templates.md) and [How to generate Gatling scripts from an API specification or recording](../how-to/generate-gatling-scripts.md).
 
-## CLI Configuration File
+## CLI configuration file
 
 ### Location
 
-- **Default path**: `~/.galaxio/config.yaml`
-- **Override**: `GALAXIO_CONFIG` environment variable (`configEnv` in `cmd/galaxio/config.go`).
-- **Behavior**: If the file does not exist, `galaxio` treats the configuration as empty and falls back to defaults.
+- Default path: `~/.galaxio/config.yaml`
+- Override: `GALAXIO_CONFIG` environment variable (`configEnv` in `cmd/galaxio/config.go`).
+- Behavior: If the file does not exist, `galaxio` treats the configuration as empty and falls back to defaults.
 
 ### Schema
 
@@ -25,20 +25,20 @@ template:
 
 ---
 
-## Template Cache
+## Template cache
 
-- **Default directory**: `<os.UserCacheDir()>/galaxio/templates`
-- **Override**: `GALAXIO_CACHE_DIR` (templates stored under `<GALAXIO_CACHE_DIR>/templates`).
-- **Archive storage**: Remote GitHub sources are extracted under `<cacheDir>/sources/<sha256(source)>` with a `.ready` marker file.
-- **Download limit**: 256 MiB per HTTP response.
+- Default directory: `<os.UserCacheDir()>/galaxio/templates`
+- Override: `GALAXIO_CACHE_DIR` (templates stored under `<GALAXIO_CACHE_DIR>/templates`).
+- Archive storage: Remote GitHub sources are extracted under `<cacheDir>/sources/<sha256(source)>` with a `.ready` marker file.
+- Download limit: 256 MiB per HTTP response.
 
 ---
 
-## Source Formats
+## Source formats
 
 Registry, pack, and validation commands accept the following source schemes:
 
-| Scheme | Syntax | Manifest reading | Materialization (`template init`) |
+| Scheme | Syntax | Manifest reading | Rendering (`template init`) |
 | --- | --- | --- | --- |
 | `github:` | `github:<owner>/<repo>[/<subpath>][#<ref>]` | `raw.githubusercontent.com/<owner>/<repo>/<ref>/<subpath>/<manifest>` (`ref` defaults to `main`). | Downloads `codeload.github.com/<owner>/<repo>/zip/...` into cache. Pack templates resolve to tag `v<packVersion>` unless `packVersion` is empty. |
 | `local:` | `local:<path>` | Reads `<path>/<manifest>` resolved relative to current working directory. | Reads directly from `<path>` without caching. |
@@ -47,7 +47,7 @@ Registry, pack, and validation commands accept the following source schemes:
 
 ---
 
-## Manifest Formats
+## Manifest formats
 
 ### Registry (`galaxio-registry.yaml`)
 
@@ -62,7 +62,7 @@ packs:
     description: Local example templates for custom packs
 ```
 
-**Validation rules** (`ValidateRegistry` and JSON schema):
+Validation rules (`ValidateRegistry` and JSON schema):
 
 | Field | Required | Type / Constraint |
 | --- | --- | --- |
@@ -88,7 +88,7 @@ templates:
     description: Minimal service skeleton rendered from local files
 ```
 
-**Validation rules** (`ValidatePack`):
+Validation rules (`ValidatePack`):
 
 | Field | Required | Type / Constraint |
 | --- | --- | --- |
@@ -99,7 +99,7 @@ templates:
 | `description` | No | String description. |
 | `templates` | No | List of templates in the pack. |
 | `templates[].name` | Yes | Non-empty string. Exposed as `<pack.name>/<template.name>`. |
-| `templates[].version` | No | String. If empty on a non-placeholder template, `template list` displays `pack.version`. |
+| `templates[].version` | No | String. If empty on a template with a path, `template list` displays `pack.version`. |
 | `templates[].path` | No | Relative path to template directory inside the pack. Must not contain `..`. An empty `path` marks a placeholder (`coming soon`) template. |
 | `templates[].description` | No | String description. |
 
@@ -128,7 +128,7 @@ files:
     if: '{{ .MetricsEnabled }}'
 ```
 
-**Validation rules** (`ValidateTemplate`):
+Validation rules (`ValidateTemplate`):
 
 | Field | Required | Type / Constraint |
 | --- | --- | --- |
@@ -142,14 +142,14 @@ files:
 | `inputs` | Yes | Non-empty map of input name → `{type, default, description}`. |
 | `files` | Yes | Non-empty list of `{from, to, if}` mappings. |
 
-**Template rendering rules**:
+Template rendering rules:
 
-- Inputs resolve as: manifest `inputs.<key>.default` → `--values` YAML file (values stringified via `fmt.Sprint`) → `--set Key=Value`.
+- Inputs resolve in order: manifest `inputs.<key>.default`, then `--values` YAML file (values stringified via `fmt.Sprint`), then `--set Key=Value`.
 - All path segments (`files[].to`, relative file paths) and file contents are evaluated with Go `text/template` using `Option("missingkey=error")`.
-- Paths are checked with `safeJoin`; any rendered path escaping the destination directory fails with an error.
-- `files[].if` is optional. When non-empty, it is rendered as a `go-template` expression: `""`, `"0"`, `"false"`, `"no"`, and `"off"` (case-insensitive, trimmed) evaluate to false (skip mapping); any other value evaluates to true.
+- Paths are checked with `safeJoin`, and any rendered path outside the destination directory fails with an error.
+- `files[].if` is optional. When non-empty, it is evaluated as a `go-template` expression. `""`, `"0"`, `"false"`, `"no"`, and `"off"` (case-insensitive, trimmed) evaluate to false and skip the mapping, and any other value evaluates to true.
 
-### Local Example Assets
+### Local example assets
 
 The repository includes an example registry and pack under [examples/templates/](../../examples/templates/registry/galaxio-registry.yaml):
 
@@ -164,9 +164,9 @@ examples/templates/
 
 ---
 
-## Code Generation (`galaxio generate`) Output and Conflicts
+## Code generation (`galaxio generate`) output and conflicts
 
-### Supported Input Specifications
+### Supported input specifications
 
 | Subcommand | Input format | Parser library / mechanism |
 | --- | --- | --- |
@@ -174,9 +174,9 @@ examples/templates/
 | `generate har` | HAR 1.2 (JSON, requires non-empty `log.entries`) | `encoding/json` (`HARParser`); skips static assets unless `--include-static` |
 | `generate postman` | Postman Collection v2.1 (JSON, `info.schema` containing `v2.1.0`, non-empty `item`) | `encoding/json` (`PostmanParser`) |
 
-### Output Directory Layout
+### Output directory layout
 
-**Without `--init`** (under `--dest`):
+Without `--init` (under `--dest`):
 
 | Generated artifact | Path | Condition |
 | --- | --- | --- |
@@ -185,15 +185,15 @@ examples/templates/
 | Group scenarios | `scenarios/<Group>Scenario.scala` | One per request group |
 | Request body templates | `resources/bodies/<request>.json` | Per request with a body schema/payload |
 
-**With `--init`** (overlaid onto rendered `gatling/scala-sbt` template under `--dest`):
+With `--init` (overlaid onto rendered `gatling/scala-sbt` template under `--dest`):
 
 - `cases/` and `scenarios/` map to `src/test/scala/<PackagePath>/<NameWord>/cases/` and `.../scenarios/`.
 - `resources/` maps to `src/test/resources/`.
 - Derived template inputs injected automatically: `Name` (defaults to `filepath.Base(dest)` if unset), `NameWord` (`DeriveNameWord(Name)` if unset), `Package` (`--package`), and `PackagePath` (`--package` with `.` replaced by `/`).
 - Rendered Scala package when `--init` is active: `<--package>.<NameWord>`.
-- If `--dest` is non-empty when `--init` is passed, `--if-exists` must be explicitly specified on the command line; otherwise the command fails with exit `1`.
+- If `--dest` is non-empty when `--init` is passed, you must pass `--if-exists` on the command line, or the command fails with exit `1`.
 
-### Conflict Resolution Strategies (`--if-exists`)
+### Conflict resolution strategies (`--if-exists`)
 
 | Strategy | Behavior when target file exists | Reported status counter |
 | --- | --- | --- |

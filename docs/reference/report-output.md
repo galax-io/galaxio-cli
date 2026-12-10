@@ -1,10 +1,10 @@
-# Report Output Reference
+# Report output reference
 
-This reference specifies the inputs, run discovery, summary arithmetic, terminal formatting, legacy JSON exports, and exit codes of `galaxio report`.
+`galaxio report` reads finished load-test logs, prints summaries, and exports legacy JSON files. The sections below specify supported inputs, run discovery rules, summary calculations, terminal formatting, export schemas, and exit codes.
 
-For usage recipes, see [How to report on Gatling runs](../how-to/report-gatling-runs.md). For the percentile estimator rationale and Gatling version differences, see [Reporting and percentiles](../explanation/reporting-and-percentiles.md).
+For usage examples, see [How to summarize and export Gatling test results in CI](../how-to/report-gatling-runs.md). For percentile estimator details and Gatling version differences, see [About reporting, percentiles, and Gatling compatibility](../explanation/reporting-and-percentiles.md).
 
-## Supported Tools and Log Formats
+## Supported tools and log formats
 
 | Tool | Format | Supported Gatling versions | Detection |
 | --- | --- | --- | --- |
@@ -16,7 +16,7 @@ For usage recipes, see [How to report on Gatling runs](../how-to/report-gatling-
 
 ---
 
-## Run Discovery (`[PATH]`)
+## Run discovery ([PATH])
 
 | `[PATH]` argument | Resolution behavior |
 | --- | --- |
@@ -28,11 +28,11 @@ For usage recipes, see [How to report on Gatling runs](../how-to/report-gatling-
 
 ---
 
-## Human Output (Default, without `-o`)
+## Human output (default, without `-o`)
 
-Without `-o`, `galaxio report gatling` writes no files and prints two blocks to `stdout` (suppressed by `--quiet`): a run description block and a run-wide summary block.
+Without `-o`, `galaxio report gatling` writes no files and prints a run description block and a summary block to `stdout` (suppressed by `--quiet`).
 
-### Example Output
+### Example output
 
 ```text
 run         io.galaxio.parsec.corpus.CorpusSimulation
@@ -63,7 +63,7 @@ all                       0     89    353      1      1   1427   1502   1503
 times in ms · percentiles are galaxio's t-digest estimates, interpolated
 ```
 
-### Run Description Fields
+### Run description fields
 
 Keys are left-aligned in an 11-character column. Log-supplied text that contains invalid UTF-8 or control characters is quoted with Go `strconv.Quote`.
 
@@ -85,9 +85,9 @@ Keys are left-aligned in an 11-character column. Log-supplied text that contains
 | `other` | `Tally.Other > 0` | `<n> record(s) of a kind this release does not know`. |
 | `absent` | `--verbose` and absent capabilities exist | Comma-separated capabilities the source cannot record (e.g. response codes). |
 
-### Summary Statistics and Arithmetic
+### Summary statistics and arithmetic
 
-Successful (`ok`) and failed (`failed`) samples are accumulated separately; failed samples never contribute to `ok` metrics. Samples without a recorded end duration are counted in request totals and excluded from timing statistics (emitting a `report: warning: ...` line on `stderr`).
+Successful (`ok`) and failed (`failed`) samples are accumulated separately. Failed samples never contribute to `ok` metrics. Samples without a recorded end duration are counted in request totals and excluded from timing statistics (emitting a `report: warning: ...` line on `stderr`).
 
 | Metric | Definition | Absent value |
 | --- | --- | --- |
@@ -100,32 +100,32 @@ Successful (`ok`) and failed (`failed`) samples are accumulated separately; fail
 | `p<rank>` | Deterministic t-digest estimate (`github.com/caio/go-tdigest/v5`, compression `100`), interpolated as `AVLTreeDigest(100)` of t-digest 3.1 and rounded half up (`Math.round`). | `-` when no timed request |
 | Response-time bands | Four counts: `ok` with `t < LOW`, `LOW <= t < HIGH`, `t >= HIGH`, and all `failed` requests. Default `LOW=800`, `HIGH=1200`. | Bar length `0` when count is `0` |
 
-**Bar fill rule**: 20 cells total. Filled cells equal `round_half_up(20 * count / total)`, clamped to `[1, 19]` whenever `0 < count < total`, `0` when `count == 0`, and `20` when `count == total`.
+Bar fill rule: 20 cells total. Filled cells equal `round_half_up(20 * count / total)`, clamped to `[1, 19]` whenever `0 < count < total`, `0` when `count == 0`, and `20` when `count == total`.
 
-**Percentile options (`--percentiles`)**: Accepts comma-separated floats `> 0` and `<= 100`. Ranks are sorted and deduplicated. Default: `50,75,95,99`.
+Percentile options (`--percentiles`): Accepts comma-separated floats `> 0` and `<= 100`. Ranks are sorted and deduplicated. Default: `50,75,95,99`.
 
-**Band options (`--bounds`)**: Accepts `LOW,HIGH` where `LOW >= 0` and `HIGH > LOW` in whole milliseconds. Default: `800,1200`.
+Band options (`--bounds`): Accepts `LOW,HIGH` where `LOW >= 0` and `HIGH > LOW` in whole milliseconds. Default: `800,1200`.
 
-### Terminal Colour and Progress Block
+### Terminal color and progress block
 
-- **Colour**: Enabled on `stdout` when `stdout` is an ANSI-capable terminal and `--no-color` / `NO_COLOR` are unset. On Linux/macOS, `TERM` must be non-empty and not `dumb`; on Windows, console `ENABLE_VIRTUAL_TERMINAL_PROCESSING` (`0x0004`) must be active and `TERM != "dumb"`.
-- **Progress block**: Drawn to `stderr` when `stderr` is an ANSI-capable terminal and `--quiet` is not set. Appears after `500 ms` of reading, redraws at most every `200 ms`, displays 6 lines (capped at `79` columns) including `min`, `mean`, `p50`, `p95`, `p99`, `max`, and erases itself before output or errors are written.
+- Color: Enabled on `stdout` when `stdout` is an ANSI-capable terminal and `--no-color` and `NO_COLOR` are unset. On Linux and macOS, `TERM` must be non-empty and not `dumb`. On Windows, console `ENABLE_VIRTUAL_TERMINAL_PROCESSING` (`0x0004`) must be active and `TERM != "dumb"`.
+- Progress block: Drawn to `stderr` when `stderr` is an ANSI-capable terminal and `--quiet` is not set. Appears after `500 ms` of reading, redraws at most every `200 ms`, displays 6 lines (capped at `79` columns) including `min`, `mean`, `p50`, `p95`, `p99`, `max`, and erases itself before output or errors are written.
 
 ---
 
-## Legacy JSON Export (`-o stats,global_stats`)
+## Legacy JSON export (`-o stats,global_stats`)
 
 When `-o` is specified, no human description or explanatory text is printed to `stdout`, and no progress block is drawn to `stderr`. Selected files are written under `<selected-run-dir>/js/` as UTF-8 JSON with 4-space indentation and a trailing newline.
 
-### Flag Contract
+### Flag contract
 
 | Parameter | Values | Validation |
 | --- | --- | --- |
 | `-o`, `--output` | `stats`, `global_stats`, or `stats,global_stats` | Duplicate valid names are deduplicated. Empty entries, unknown names, and `yml` exit `2` during flag parsing. (`yml` is reserved for future OpenNFR output.) |
 | `--overwrite` | `bool` | Requires `-o`. Replaces existing regular files atomically via temp file + rename. Refuses symlinks and directories with exit `1`. |
-| `--percentiles` | 4 distinct ranks | Export requires **exactly 4** distinct percentile ranks after sorting/deduplication; otherwise exits `2`. |
+| `--percentiles` | 4 distinct ranks | Export requires exactly 4 distinct percentile ranks after sorting/deduplication; otherwise exits `2`. |
 
-### `global_stats.json` Structure
+### `global_stats.json` structure
 
 Top-level JSON object (`statistics`):
 
@@ -137,11 +137,11 @@ Top-level JSON object (`statistics`):
 | `maxResponseTime` | `{total, ok, ko}` (`int64`) | Maximum response time in ms (`0` when `Count == 0`). |
 | `meanResponseTime` | `{total, ok, ko}` (`int64`) | Mean response time in ms (`0` when `Count == 0`). |
 | `standardDeviation` | `{total, ok, ko}` (`int64`) | Population standard deviation in ms (`0` when `Count == 0`). |
-| `percentiles1`..`percentiles4` | `{total, ok, ko}` (`int64`) | 1st–4th sorted percentile estimates in ms. |
+| `percentiles1`..`percentiles4` | `{total, ok, ko}` (`int64`) | 1st to 4th sorted percentile estimates in ms. |
 | `group1`..`group4` | `{name, htmlName, count, percentage}` | Response-time bands (`t < LOW ms`, `LOW ms <= t < HIGH ms`, `t >= HIGH ms`, `failed`). |
 | `meanNumberOfRequestsPerSecond` | `{total, ok, ko}` (`float64`) | Request rates over whole-run span in rounded-up seconds. |
 
-### `stats.json` Structure
+### `stats.json` structure
 
 Top-level JSON object (`treeNode`):
 
@@ -154,11 +154,11 @@ Top-level JSON object (`treeNode`):
 | `stats` | `statistics` | Statistics object (same schema as `global_stats.json`). |
 | `contents` | `map<string, treeNode>` | Child nodes keyed by unique identifier (`omitempty`; omitted on `REQUEST` nodes). |
 
-**Export preconditions**: Fails with exit `1` if `Tally.Unknown > 0`, if any populated column has requests lacking recorded end times, or if a populated column lacks a usable positive whole-run span for rate calculation.
+Export preconditions: Fails with exit `1` if `Tally.Unknown > 0`, if any populated column has requests lacking recorded end times, or if a populated column lacks a usable positive whole-run span for rate calculation.
 
 ---
 
-## Exit Codes (`galaxio report`)
+## Exit codes (`galaxio report`)
 
 | Code | Conditions |
 | --- | --- |

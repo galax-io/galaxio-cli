@@ -2,7 +2,7 @@
 
 Choose an installation method for your environment, add the binary to your `PATH` if needed, and keep your installation up to date.
 
-For full flag and environment variable details, see the [CLI Reference](../reference/cli.md).
+For full flag and environment variable details, see the [CLI reference](../reference/cli.md).
 
 ## Install on macOS or Linux
 
@@ -29,15 +29,15 @@ go install github.com/galax-io/galaxio-cli/cmd/galaxio@latest
 
 ## Install on Windows
 
-Windows does not provide a POSIX shell for `scripts/install.sh`. Choose one of these options:
+Windows does not provide a POSIX shell for `scripts/install.sh`. Choose one of the following options:
 
-- **With Go 1.27.1+**:
+- With Go 1.27.1+:
 
   ```powershell
   go install github.com/galax-io/galaxio-cli/cmd/galaxio@latest
   ```
 
-- **Without Go**: download `galaxio_<version>_windows_<arch>.zip` and `checksums.txt` from [GitHub Releases](https://github.com/galax-io/galaxio-cli/releases), verify the SHA-256 checksum, extract `galaxio.exe`, and place it in a directory on your `Path` (for example `C:\Users\<you>\bin`).
+- Without Go: download `galaxio_<version>_windows_<arch>.zip` and `checksums.txt` from [GitHub Releases](https://github.com/galax-io/galaxio-cli/releases), verify the SHA-256 checksum, extract `galaxio.exe`, and place it in a directory on your `Path` (for example `C:\Users\<you>\bin`).
 
 ## Install manually from a release archive
 
@@ -67,20 +67,20 @@ galaxio --version
 
 If `galaxio` is not found, add the install directory to your shell configuration and open a new terminal:
 
-- **macOS / Linux (`scripts/install.sh` default)**:
+- macOS / Linux (`scripts/install.sh` default):
   ```sh
   export PATH="$HOME/.local/bin:$PATH"
   ```
-- **macOS / Linux (`go install` default)**:
+- macOS / Linux (`go install` default):
   ```sh
   export PATH="$(go env GOPATH)/bin:$PATH"
   ```
-- **Windows (`go install` or custom `bin` directory)**:
+- Windows (`go install` or custom `bin` directory):
   ```cmd
   setx Path "%Path%;%USERPROFILE%\go\bin"
   ```
 
-To enable shell autocompletion (for example in Zsh):
+To enable shell autocompletion in Zsh, run:
 
 ```sh
 mkdir -p ~/.zsh/completion
@@ -91,9 +91,9 @@ Substitute `bash`, `fish`, or `powershell` if you use another shell.
 
 ## Resolve common installation failures
 
-- **Unsupported architecture in `scripts/install.sh`**: `scripts/install.sh` accepts `amd64`/`x86_64` and `arm64`/`aarch64`. On other architectures, install with `go install`.
-- **Checksum verification fails**: `scripts/install.sh` verifies checksums in a temporary directory and removes it on exit without modifying `$HOME/.local/bin`; re-run the installer or download manually.
-- **GitHub API 403 rate limit**: wait for the unauthenticated rate-limit window to reset or download the release archive manually.
+- Unsupported architecture in `scripts/install.sh`: `scripts/install.sh` accepts `amd64`/`x86_64` and `arm64`/`aarch64`. On other architectures, install with `go install`.
+- Checksum verification fails: `scripts/install.sh` verifies checksums in a temporary directory and removes it on exit without modifying `$HOME/.local/bin`. Re-run the installer or download the release archive manually.
+- GitHub API 403 rate limit: wait for the unauthenticated rate-limit window to reset or download the release archive manually.
 
 ## Update an existing binary
 
@@ -109,4 +109,4 @@ Apply the latest release (or pin `--version <version>`):
 galaxio update
 ```
 
-If you installed `galaxio` via `go install` or a package directory without write permissions for your user, either run with appropriate permissions or repeat `go install`.
+If you installed `galaxio` with `go install`, or in a directory where your user lacks write permissions, run `update` with write permissions or repeat `go install`.
