@@ -79,8 +79,8 @@ See [About reporting, percentiles, and Gatling compatibility](docs/explanation/r
 
 ## Environment Variables and Exit Codes
 
-- **Environment variables**: `GALAXIO_CONFIG` (default `~/.galaxio/config.yaml`), `GALAXIO_CACHE_DIR` (default `<os.UserCacheDir()>/galaxio/templates`), `NO_COLOR`.
-- **Exit codes**: `0` success, `1` runtime failure (`RuntimeError`), `2` usage error (`UsageError` for invalid flags, arguments, or commands).
+- **Environment variables**: `GALAXIO_CONFIG` (default `~/.galaxio/config.yaml`), `GALAXIO_CACHE_DIR` (default `<user cache directory>/galaxio/templates`), `NO_COLOR`.
+- **Exit codes**: `0` success, `1` runtime failure while executing a valid command, `2` usage error (invalid flags, arguments, or commands).
 
 ## Build From Source
 
@@ -93,10 +93,10 @@ go test ./...
 
 ## Releases and Contributing
 
-Release notes are published on [GitHub Releases](https://github.com/galax-io/galaxio-cli/releases); there is no `CHANGELOG.md` in this repository. Every pull request targets `main` from a short-lived branch (`AGENTS.md`, "Feature milestones").
+Release notes are published on [GitHub Releases](https://github.com/galax-io/galaxio-cli/releases); there is no `CHANGELOG.md` in this repository. Pull requests target `main` from short-lived branches.
 
 ## License
 
 `galaxio-cli` is licensed under the GNU General Public License, version 2 only (`GPL-2.0-only`); see [LICENSE](LICENSE).
 
-The [`parsec`](https://github.com/galax-io/parsec) result-primitives library is separately licensed under `MIT`. See [the naming and licence decision record](specs/003-define-naming-licence/research.md) for the compatibility rationale.
+The [`parsec`](https://github.com/galax-io/parsec) result-primitives library is separately licensed under `MIT`, which is compatible with `GPL-2.0-only`.
