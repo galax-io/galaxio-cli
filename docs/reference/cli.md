@@ -328,7 +328,7 @@ galaxio template init <template> [flags]
     ```
 - Placeholder template (pack entry with empty `path`):
   - `-o text` (suppressed by `--quiet`): `Template <template> is coming soon`
-  - `-o json`: `RenderResult` with `"status": "coming_soon"` and omitted `destination`/`files` (`files: 0`, `destination: ""`).
+  - `-o json`: `RenderResult` with `"status": "coming_soon"` and zero-valued `destination`/`files` (`files: 0`, `destination: ""`).
 
 **Errors / Exit codes**
 

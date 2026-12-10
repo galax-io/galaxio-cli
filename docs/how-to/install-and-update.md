@@ -92,7 +92,7 @@ Substitute `bash`, `fish`, or `powershell` if you use another shell.
 ## Resolve common installation failures
 
 - **Unsupported architecture in `scripts/install.sh`**: `scripts/install.sh` accepts `amd64`/`x86_64` and `arm64`/`aarch64`. On other architectures, install with `go install`.
-- **Checksum verification fails**: remove the partial binary (`rm -f ~/.local/bin/galaxio`) and re-run the installer or download manually.
+- **Checksum verification fails**: `scripts/install.sh` verifies checksums in a temporary directory and removes it on exit without modifying `$HOME/.local/bin`; re-run the installer or download manually.
 - **GitHub API 403 rate limit**: wait for the unauthenticated rate-limit window to reset or download the release archive manually.
 
 ## Update an existing binary
