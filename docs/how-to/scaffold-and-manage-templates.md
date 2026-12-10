@@ -1,0 +1,83 @@
+# How to scaffold a load-test project from a template
+
+Use `galaxio template` to discover templates, scaffold a Gatling project with custom inputs, point the CLI at a private or local registry, and validate your own template packs.
+
+For manifest schemas and flag definitions, see the [Templates, Configuration, and Codegen Reference](../reference/templates-and-configuration.md) and [CLI Reference](../reference/cli.md).
+
+## Discover and render a template
+
+1. List templates in the active registry to find the `<pack>/<template>` identifier:
+
+   ```sh
+   galaxio template list
+   ```
+
+2. Render the template into a target directory:
+
+   ```sh
+   galaxio template init gatling/scala-sbt -d ./perf-tests
+   ```
+
+If you want to customize project metadata or optional protocol plugins (such as Kafka, JDBC, or AMQP in Gatling packs), pass `--set Key=Value` flags or a YAML values file:
+
+```sh
+galaxio template init gatling/scala-sbt \
+  --set Name=orders-api \
+  --set Package=org.example.perf \
+  --set PackagePath=org/example/perf \
+  --set KafkaPluginEnabled=true \
+  -d ./perf-tests
+```
+
+If you maintain standard team defaults across projects, put them in a YAML file and override individual keys with `--set`:
+
+```sh
+galaxio template init gatling/scala-sbt --values ./values.yaml --set Name=orders-api -d ./perf-tests
+```
+
+## Use a private or local registry
+
+If you want to override the registry for a single command without modifying your saved configuration, pass `--registry`:
+
+```sh
+galaxio template list --registry local:examples/templates/registry
+galaxio template init examples/service --registry local:examples/templates/registry -d ./tmp/example-service
+```
+
+If your team uses an internal registry permanently, persist it in `~/.galaxio/config.yaml` (or the file in `GALAXIO_CONFIG`):
+
+```sh
+galaxio template configure --registry github:my-org/my-registry
+galaxio template configure --show
+```
+
+Verify that your configured registry and all declared packs are reachable and valid:
+
+```sh
+galaxio doctor
+```
+
+## Force a fresh download of cached templates
+
+Remote GitHub templates are cached locally. If a source changed or a local cache needs to be purged, clear the cache before running `template init`:
+
+```sh
+galaxio template clear-cache
+```
+
+## Create and validate a custom template pack
+
+When authoring your own pack, start from the layout in [examples/templates](../../examples/templates/registry/galaxio-registry.yaml):
+
+1. Define `galaxio-pack.yaml` at the pack root and `galaxio-template.yaml` in each template subdirectory.
+2. Validate the pack locally before publishing a GitHub release tag:
+
+   ```sh
+   galaxio template validate local:./my-pack
+   ```
+
+3. If you publish the pack on GitHub, create a release tag matching `v<pack.version>` and verify it remotely:
+
+   ```sh
+   galaxio template validate github:my-org/my-templates
+   ```
