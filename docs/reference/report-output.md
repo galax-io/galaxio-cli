@@ -115,7 +115,7 @@ Successful (`ok`) and failed (`failed`) samples are accumulated separately; fail
 
 ## Legacy JSON Export (`-o stats,global_stats`)
 
-When `-o` is specified, no human description, progress block, or explanatory text is printed to `stdout`. Selected files are written under `<selected-run-dir>/js/` as UTF-8 JSON with 4-space indentation and a trailing newline.
+When `-o` is specified, no human description or explanatory text is printed to `stdout`, and no progress block is drawn to `stderr`. Selected files are written under `<selected-run-dir>/js/` as UTF-8 JSON with 4-space indentation and a trailing newline.
 
 ### Flag Contract
 

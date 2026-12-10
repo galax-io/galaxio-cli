@@ -22,9 +22,9 @@ Because `galaxio` deploys as a single executable unit (either directly on a work
 
 ## Why the CLI layer stays thin
 
-Every operational command in `cmd/galaxio/` is structured as a thin Cobra wrapper around a `runX(ctx, opts)` function. Cobra handles flag parsing, positional argument counts, and help rendering, while `runX` owns the actual execution and returns typed `UsageError` or `RuntimeError` values.
+Operational commands in `cmd/galaxio/` are structured as thin Cobra wrappers: `generate` and `report` delegate to `runX(ctx, opts)` functions (`runGenerateSwagger`, `runGenerateHAR`, `runGeneratePostman`, `runReport`), while `doctor`, `template`, `update`, and `version` call `internal/` packages directly from `RunE`. Cobra handles flag parsing, positional argument counts, and help rendering, while command execution returns typed `UsageError` or `RuntimeError` values.
 
-This split exists because CI scripts and shell wrappers depend on predictable exit codes (`0` for success, `1` for runtime failure, `2` for usage errors) and clean separation between `stdout` (data and machine-readable `-o json`) and `stderr` (errors, warnings, `[verbose]` logs, and live progress). Routing logic through `runX` lets the test suite drive commands end-to-end through `execute()` without spawning subprocesses or requiring an interactive terminal.
+This split exists because CI scripts and shell wrappers depend on predictable exit codes (`0` for success, `1` for runtime failure, `2` for usage errors) and clean separation between `stdout` (data and machine-readable `-o json`) and `stderr` (errors, warnings, `[verbose]` logs, and live progress). Routing CLI invocation through `execute()` lets the test suite drive commands end-to-end without spawning subprocesses or requiring an interactive terminal.
 
 Two details follow from that contract. First, `galaxio report` validates `-o`, `--percentiles`, and `--bounds` inside custom flag setters rather than inside Cobra's `RunE`. Cobra answers `--help` before reaching `RunE`, so validating during flag parsing ensures an invalid flag value is rejected with exit `2` even when `--help` is also present. Second, Cobra's built-in `completion` and `help` subcommands are materialized during root command setup so their argument validators can be wrapped in `UsageError` consistently.
 
