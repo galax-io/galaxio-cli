@@ -4,7 +4,7 @@ These guides step back from individual commands to examine the architectural bou
 
 ## Architecture and ecosystem boundaries
 
-Understand how `galaxio` separates Cobra command wiring from internal packages, embeds `parsec` across a licence boundary, and compiles into a static distroless container.
+Understand how `galaxio` separates command parsing from core workflows, embeds `parsec` across a licence boundary, and compiles into a static distroless container.
 
 - [About the architecture](architecture.md)
 

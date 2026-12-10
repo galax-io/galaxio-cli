@@ -25,8 +25,8 @@ galaxio [flags] [command]
 | Exit code | Meaning |
 | --- | --- |
 | `0` | Command completed successfully. |
-| `1` | Runtime failure (`RuntimeError`) while executing a valid command. |
-| `2` | Usage error (`UsageError`): invalid flag, invalid argument, unknown command, or invalid option combination. |
+| `1` | Runtime failure while executing a valid command. |
+| `2` | Usage error: invalid flag, invalid argument, unknown command, or invalid option combination. |
 
 ### Global Flags
 
@@ -55,13 +55,13 @@ Every command inherits these flags:
 #### `GALAXIO_CONFIG`
 
 - **Parameters / Values**: File path to the CLI YAML configuration file.
-- **Default**: `~/.galaxio/config.yaml` (resolved via `os.UserHomeDir()`).
+- **Default**: `~/.galaxio/config.yaml` (under the current user's home directory).
 - **Behavior**: Overrides the path read and written by `galaxio template configure`, `galaxio template list`, `galaxio template init`, `galaxio generate --init`, and `galaxio doctor`.
 
 #### `GALAXIO_CACHE_DIR`
 
 - **Parameters / Values**: Directory path for cached remote template sources.
-- **Default**: `<os.UserCacheDir()>/galaxio/templates` (templates are stored under `<GALAXIO_CACHE_DIR>/templates` when the variable is set).
+- **Default**: `<user cache directory>/galaxio/templates` (templates are stored under `<GALAXIO_CACHE_DIR>/templates` when the variable is set).
 - **Behavior**: Overrides the template archive cache root used by `galaxio template init`, `galaxio generate --init`, and `galaxio template clear-cache`.
 
 #### `NO_COLOR`
@@ -113,7 +113,7 @@ Positional arguments are not accepted.
 
 **Defaults / Limits**
 
-- Release builds embed `Version`, `Commit`, and `Date` via `-ldflags`; local builds fall back to `runtime/debug.ReadBuildInfo` VCS settings when present, or `dev` / `none` / `unknown`. Leading `v` is stripped from `version`.
+- Release builds embed version, commit, and build date metadata at compile time; local builds fall back to Go VCS build metadata when present, or `dev` / `none` / `unknown`. Leading `v` is stripped from `version`.
 
 **Example**
 
@@ -260,7 +260,7 @@ Positional arguments are not accepted.
 **Output**
 
 - `-o text`: Grouped by pack with `Pack`, `Pack version`, `Source`, and a tab-aligned table (`Template`, `Version`, `Description`). Placeholder templates display `coming soon` under `Version`.
-- `-o json`: JSON array of `TemplateRef` objects:
+- `-o json`: JSON array of template objects:
   ```json
   [
     {
@@ -275,7 +275,7 @@ Positional arguments are not accepted.
     }
   ]
   ```
-  (`version` and `description` use `omitempty`.)
+  (`version` and `description` are omitted when empty.)
 
 **Errors / Exit codes**
 
@@ -328,18 +328,18 @@ galaxio template init <template> [flags]
     ```
 - Placeholder template (pack entry with empty `path`):
   - `-o text` (suppressed by `--quiet`): `Template <template> is coming soon`
-  - `-o json`: `RenderResult` with `"status": "coming_soon"` and zero-valued `destination`/`files` (`files: 0`, `destination: ""`).
+  - `-o json`: JSON object with `"status": "coming_soon"`, `"destination": ""`, and `"files": 0`.
 
 **Errors / Exit codes**
 
 - `0` on success (including placeholder templates).
-- `2` when `<template>` is missing or extra positional args are passed, `--values` file cannot be read or decoded, a `--set` entry lacks `Key=Value` or has an empty key, `-o` is invalid, or the template is not found (`ErrTemplateNotFound`).
+- `2` when `<template>` is missing or extra positional args are passed, `--values` file cannot be read or decoded, a `--set` entry lacks `Key=Value` or has an empty key, `-o` is invalid, or the template is not found.
 - `1` on registry/pack/template fetch, validation, or rendering errors.
 
 **Defaults / Limits**
 
 - GitHub-backed packs are rendered from tag `v<packVersion>` (`#v<packVersion>`).
-- Templates use Go's `text/template` with `missingkey=error`.
+- Templates use Go's `text/template` syntax and fail on missing input keys.
 
 **Example**
 
@@ -527,7 +527,7 @@ Positional arguments are not accepted.
     "filesOverwritten": 0
   }
   ```
-  (`warnings` uses `omitempty`.)
+  (`warnings` is omitted when empty.)
 
 **Errors / Exit codes**
 
@@ -651,7 +651,7 @@ galaxio report gatling target/gatling/mysim-20260906044741110
 
 ### `galaxio completion`
 
-Generate shell autocompletion scripts using Cobra's built-in completion generator.
+Generate shell autocompletion scripts for supported shells.
 
 **Signature**
 
@@ -666,7 +666,7 @@ galaxio completion <shell>
 - `fish`
 - `powershell`
 
-Each subcommand accepts `--no-descriptions` (where supported by Cobra) and global flags; extra positional arguments exit `2`.
+Each subcommand accepts `--no-descriptions` and global flags; extra positional arguments exit `2`.
 
 **Example**
 

@@ -9,7 +9,7 @@ For step-by-step usage, see [How to scaffold and manage templates](../how-to/sca
 ### Location
 
 - **Default path**: `~/.galaxio/config.yaml`
-- **Override**: `GALAXIO_CONFIG` environment variable (`configEnv` in `cmd/galaxio/config.go`).
+- **Override**: `GALAXIO_CONFIG` environment variable.
 - **Behavior**: If the file does not exist, `galaxio` treats the configuration as empty and falls back to defaults.
 
 ### Schema
@@ -27,7 +27,7 @@ template:
 
 ## Template Cache
 
-- **Default directory**: `<os.UserCacheDir()>/galaxio/templates`
+- **Default directory**: `<user cache directory>/galaxio/templates`
 - **Override**: `GALAXIO_CACHE_DIR` (templates stored under `<GALAXIO_CACHE_DIR>/templates`).
 - **Archive storage**: Remote GitHub sources are extracted under `<cacheDir>/sources/<sha256(source)>` with a `.ready` marker file.
 - **Download limit**: 256 MiB per HTTP response.
@@ -62,7 +62,7 @@ packs:
     description: Local example templates for custom packs
 ```
 
-**Validation rules** (`ValidateRegistry` and JSON schema):
+**Validation rules** (enforced by CLI validation and JSON schema):
 
 | Field | Required | Type / Constraint |
 | --- | --- | --- |
@@ -88,7 +88,7 @@ templates:
     description: Minimal service skeleton rendered from local files
 ```
 
-**Validation rules** (`ValidatePack`):
+**Validation rules**:
 
 | Field | Required | Type / Constraint |
 | --- | --- | --- |
@@ -128,7 +128,7 @@ files:
     if: '{{ .MetricsEnabled }}'
 ```
 
-**Validation rules** (`ValidateTemplate`):
+**Validation rules**:
 
 | Field | Required | Type / Constraint |
 | --- | --- | --- |
@@ -144,9 +144,9 @@ files:
 
 **Template rendering rules**:
 
-- Inputs resolve as: manifest `inputs.<key>.default` → `--values` YAML file (values stringified via `fmt.Sprint`) → `--set Key=Value`.
-- All path segments (`files[].to`, relative file paths) and file contents are evaluated with Go `text/template` using `Option("missingkey=error")`.
-- Paths are checked with `safeJoin`; any rendered path escaping the destination directory fails with an error.
+- Inputs resolve as: manifest `inputs.<key>.default` → `--values` YAML file (non-string values converted to strings) → `--set Key=Value`.
+- All path segments (`files[].to`, relative file paths) and file contents are evaluated with Go `text/template` and fail if a referenced input key is missing.
+- Rendered output paths are validated against the destination directory; any path escaping the destination directory fails with an error.
 - `files[].if` is optional. When non-empty, it is rendered as a `go-template` expression: `""`, `"0"`, `"false"`, `"no"`, and `"off"` (case-insensitive, trimmed) evaluate to false (skip mapping); any other value evaluates to true.
 
 ### Local Example Assets
@@ -168,11 +168,11 @@ examples/templates/
 
 ### Supported Input Specifications
 
-| Subcommand | Input format | Parser library / mechanism |
+| Subcommand | Input format | Parsing behavior |
 | --- | --- | --- |
-| `generate swagger` | Swagger 2.0, OpenAPI 3.0, OpenAPI 3.1 (YAML or JSON) | `github.com/pb33f/libopenapi` |
-| `generate har` | HAR 1.2 (JSON, requires non-empty `log.entries`) | `encoding/json` (`HARParser`); skips static assets unless `--include-static` |
-| `generate postman` | Postman Collection v2.1 (JSON, `info.schema` containing `v2.1.0`, non-empty `item`) | `encoding/json` (`PostmanParser`) |
+| `generate swagger` | Swagger 2.0, OpenAPI 3.0, OpenAPI 3.1 (YAML or JSON) | Parses OpenAPI/Swagger specifications into Gatling actions, scenarios, and JSON bodies. |
+| `generate har` | HAR 1.2 (JSON, requires non-empty `log.entries`) | Parses JSON recordings; skips static assets unless `--include-static` is passed. |
+| `generate postman` | Postman Collection v2.1 (JSON, `info.schema` containing `v2.1.0`, non-empty `item`) | Parses JSON collections (`info.schema` must contain `v2.1.0`; `info.name` and `item` must be non-empty). |
 
 ### Output Directory Layout
 
@@ -189,7 +189,7 @@ examples/templates/
 
 - `cases/` and `scenarios/` map to `src/test/scala/<PackagePath>/<NameWord>/cases/` and `.../scenarios/`.
 - `resources/` maps to `src/test/resources/`.
-- Derived template inputs injected automatically: `Name` (defaults to `filepath.Base(dest)` if unset), `NameWord` (`DeriveNameWord(Name)` if unset), `Package` (`--package`), and `PackagePath` (`--package` with `.` replaced by `/`).
+- Derived template inputs injected automatically: `Name` (defaults to the base directory name of `--dest` if unset), `NameWord` (defaults to a lowercase alphanumeric token derived from `Name`, or `generated` if empty, if unset), `Package` (`--package`), and `PackagePath` (`--package` with `.` replaced by `/`).
 - Rendered Scala package when `--init` is active: `<--package>.<NameWord>`.
 - If `--dest` is non-empty when `--init` is passed, `--if-exists` must be explicitly specified on the command line; otherwise the command fails with exit `1`.
 

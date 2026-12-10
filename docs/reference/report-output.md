@@ -39,7 +39,7 @@ run         io.galaxio.parsec.corpus.CorpusSimulation
 id          io.galaxio.parsec.corpus.CorpusSimulation
 started     2026-09-06T04:47:41.110Z
 tool        gatling 3.13.1
-log         binary, internal/report/testdata/corpus/gatling/3.13.1/simulation.log
+log         binary, target/gatling/mysim-20260906044741110/simulation.log
 found by    path
 span        2026-09-06T04:47:41.603Z .. 2026-09-06T04:47:44.829Z (3.226s)
 requests    102 (84 ok, 18 failed)
@@ -65,24 +65,24 @@ times in ms · percentiles are galaxio's t-digest estimates, interpolated
 
 ### Run Description Fields
 
-Keys are left-aligned in an 11-character column. Log-supplied text that contains invalid UTF-8 or control characters is quoted with Go `strconv.Quote`.
+Keys are left-aligned in an 11-character column. Log-supplied text that contains invalid UTF-8 or control characters is double-quoted using Go-style escapes.
 
 | Key | Presence condition | Value |
 | --- | --- | --- |
-| `run` | `Run.Name != ""` | Simulation name recorded in the log. |
-| `id` | `Run.ID != ""` | Run identifier recorded in the log. |
-| `started` | `!Run.Start.IsZero()` | UTC timestamp formatted as `2006-01-02T15:04:05.000Z07:00`. |
+| `run` | Simulation name is non-empty | Simulation name recorded in the log. |
+| `id` | Run identifier is non-empty | Run identifier recorded in the log. |
+| `started` | Start timestamp is present | UTC timestamp in RFC 3339 millisecond format (`YYYY-MM-DDTHH:MM:SS.sssZ`). |
 | `tool` | Always | `<tool> <toolVersion>`. |
 | `log` | Always | `<format>, <logPath>` (`text` or `binary`). |
 | `found by` | Always | Discovery rule (`path`, `lastRun.txt`, etc. from `parsec`). |
 | `span` | Start and end bounds both present | `<start> .. <end> (<duration>)`. |
 | `requests` | Always | `<total> (<ok> ok, <failed> failed)`. |
-| `unknown` | `Tally.Unknown > 0` | `<n> request(s) whose outcome the source lost`. |
+| `unknown` | Requests with lost outcomes > 0 | `<n> request(s) whose outcome the source lost`. |
 | `groups` | Always | `<n> traversal(s)`. |
 | `users` | Always | `<n> event(s)` (virtual-user start and end events). |
 | `errors` | Always | Count of error records. |
-| `assertions` | `declared > 0` | `<n> payload(s) the run declared`. |
-| `other` | `Tally.Other > 0` | `<n> record(s) of a kind this release does not know`. |
+| `assertions` | Declared assertion payloads > 0 | `<n> payload(s) the run declared`. |
+| `other` | Unrecognized record count > 0 | `<n> record(s) of a kind this release does not know`. |
 | `absent` | `--verbose` and absent capabilities exist | Comma-separated capabilities the source cannot record (e.g. response codes). |
 
 ### Summary Statistics and Arithmetic
@@ -92,7 +92,7 @@ Successful (`ok`) and failed (`failed`) samples are accumulated separately; fail
 | Metric | Definition | Absent value |
 | --- | --- | --- |
 | `count` | Requests of that outcome. | `0` |
-| `share` | `float64(count) / float64(total) * 100`, up to 2 decimals. | `-` when `total == 0` |
+| `share` | `count / total * 100`, up to 2 decimals (trailing zeros trimmed). | `-` when `total == 0` |
 | `rate` | `count / ceil_seconds(span)`. | `-` when span is unknown or `<= 0` |
 | `min`, `max` | Exact minimum/maximum over timed requests in whole ms. | `-` when no timed request |
 | `mean` | Exact arithmetic mean over timed requests, rounded half up to whole ms. | `-` when no timed request |
@@ -127,23 +127,23 @@ When `-o` is specified, no human description or explanatory text is printed to `
 
 ### `global_stats.json` Structure
 
-Top-level JSON object (`statistics`):
+Top-level JSON object:
 
 | Field | Type | Description |
 | --- | --- | --- |
 | `name` | `string` | `"All Requests"` for global root; node display name inside `stats.json`. |
 | `numberOfRequests` | `{total, ok, ko}` (`int64`) | Request counts. |
-| `minResponseTime` | `{total, ok, ko}` (`int64`) | Minimum response time in ms (`0` when `Count == 0`). |
-| `maxResponseTime` | `{total, ok, ko}` (`int64`) | Maximum response time in ms (`0` when `Count == 0`). |
-| `meanResponseTime` | `{total, ok, ko}` (`int64`) | Mean response time in ms (`0` when `Count == 0`). |
-| `standardDeviation` | `{total, ok, ko}` (`int64`) | Population standard deviation in ms (`0` when `Count == 0`). |
+| `minResponseTime` | `{total, ok, ko}` (`int64`) | Minimum response time in ms (`0` when request count is `0`). |
+| `maxResponseTime` | `{total, ok, ko}` (`int64`) | Maximum response time in ms (`0` when request count is `0`). |
+| `meanResponseTime` | `{total, ok, ko}` (`int64`) | Mean response time in ms (`0` when request count is `0`). |
+| `standardDeviation` | `{total, ok, ko}` (`int64`) | Population standard deviation in ms (`0` when request count is `0`). |
 | `percentiles1`..`percentiles4` | `{total, ok, ko}` (`int64`) | 1st–4th sorted percentile estimates in ms. |
 | `group1`..`group4` | `{name, htmlName, count, percentage}` | Response-time bands (`t < LOW ms`, `LOW ms <= t < HIGH ms`, `t >= HIGH ms`, `failed`). |
 | `meanNumberOfRequestsPerSecond` | `{total, ok, ko}` (`float64`) | Request rates over whole-run span in rounded-up seconds. |
 
 ### `stats.json` Structure
 
-Top-level JSON object (`treeNode`):
+Top-level JSON object:
 
 | Field | Type | Description |
 | --- | --- | --- |
@@ -151,10 +151,10 @@ Top-level JSON object (`treeNode`):
 | `name` | `string` | Display name (`"All Requests"` at root; original log name preserved with standard JSON escaping). |
 | `path` | `string` | `" / "`-joined path from root (`""` at root). |
 | `pathFormatted` | `string` | Deterministic identifier (`group_<slug>-<hash>` or `req_<slug>-<hash>`). |
-| `stats` | `statistics` | Statistics object (same schema as `global_stats.json`). |
-| `contents` | `map<string, treeNode>` | Child nodes keyed by unique identifier (`omitempty`; omitted on `REQUEST` nodes). |
+| `stats` | `object` | Statistics object (same schema as `global_stats.json`). |
+| `contents` | `map<string, object>` | Child nodes keyed by unique identifier (omitted on `REQUEST` nodes). |
 
-**Export preconditions**: Fails with exit `1` if `Tally.Unknown > 0`, if any populated column has requests lacking recorded end times, or if a populated column lacks a usable positive whole-run span for rate calculation.
+**Export preconditions**: Fails with exit `1` if any request has a lost outcome, if any populated column has requests lacking recorded end times, or if a populated column lacks a usable positive whole-run span for rate calculation.
 
 ---
 
@@ -163,5 +163,5 @@ Top-level JSON object (`treeNode`):
 | Code | Conditions |
 | --- | --- |
 | `0` | Help requested without export flags, or run read and summarized/exported completely without fatal conditions. (A run with `0` requests exits `0`.) |
-| `1` | Run not found, unreadable path, invalid/unsupported Gatling version (`< 3.11.5`, `3.13.0`, non-release), truncated log (partial report is still printed to `stdout`), damaged log (nothing printed), cancelled context, run with requests and `span == 0` (summary printed with `-` rates), lost sample outcomes (`Unknown > 0`, summary printed), export collision without `--overwrite`, non-regular export target, or missing export measurements. |
+| `1` | Run not found, unreadable path, invalid/unsupported Gatling version (`< 3.11.5`, `3.13.0`, non-release), truncated log (partial report is still printed to `stdout`), damaged log (nothing printed), cancelled context, run with requests and `span == 0` (summary printed with `-` rates), lost sample outcomes (summary printed), export collision without `--overwrite`, non-regular export target, or missing export measurements. |
 | `2` | Invalid `-o` format (including `yml` or empty element), invalid `--percentiles` or `--bounds`, `--overwrite` without `-o`, `-o`/`--overwrite` without `<tool>`, unsupported `<tool>`, empty `[PATH]` `""`, or `> 2` positional arguments. |
