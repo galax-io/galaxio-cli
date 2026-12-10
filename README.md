@@ -71,7 +71,7 @@ Galaxio separates low-level log parsing from CLI reporting:
 
 **Percentile notes:**
 
-- Gatling `3.13.0+` differs due to [tdunning/t-digest#230](https://github.com/tdunning/t-digest/issues/230) (on the committed `3.13.1` corpus run, Gatling printed `1072` ms for p95 where Gatling 3.11's digest and `galaxio` give `1427` ms).
+- Gatling `3.13.0+` differs due to [tdunning/t-digest#230](https://github.com/tdunning/t-digest/issues/230) (on a recorded Gatling `3.13.1` run, Gatling printed `1072` ms for p95 where Gatling 3.11's digest and `galaxio` give `1427` ms).
 - Because the quantile interpolates between centroids, a percentile can fall between recorded values (`1427` ms when no request took `8`–`1501` ms and the rank sample took `1502` ms; see [caio/go-tdigest#42](https://github.com/caio/go-tdigest/pull/42)).
 - Across boundaries of equal response times or between `arm64` and `amd64` builds, rare `1` ms differences can occur (`5` ms vs `6` ms on one live `3.11.5` failed-request p75).
 
@@ -79,7 +79,7 @@ See [About reporting, percentiles, and Gatling compatibility](docs/explanation/r
 
 ## Environment Variables and Exit Codes
 
-- **Environment variables**: `GALAXIO_CONFIG` (default `~/.galaxio/config.yaml`), `GALAXIO_CACHE_DIR` (default `<user cache directory>/galaxio/templates`), `NO_COLOR`.
+- **Environment variables**: `GALAXIO_CONFIG` (default `~/.galaxio/config.yaml`), `GALAXIO_CACHE_DIR` (default `galaxio/templates` under `~/Library/Caches` on macOS, `$XDG_CACHE_HOME` or `~/.cache` on Linux, or `%LocalAppData%` on Windows), `NO_COLOR`.
 - **Exit codes**: `0` success, `1` runtime failure while executing a valid command, `2` usage error (invalid flags, arguments, or commands).
 
 ## Build From Source

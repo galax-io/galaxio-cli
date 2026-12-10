@@ -26,7 +26,7 @@ Operational commands keep command-line parsing separate from project templating,
 
 This split exists because CI scripts and shell wrappers depend on predictable exit codes (`0` for success, `1` for runtime failure, `2` for usage errors) and clean separation between `stdout` (data and machine-readable `-o json`) and `stderr` (errors, warnings, `[verbose]` logs, and live progress).
 
-Two observable behaviors follow from that contract. First, `galaxio report` validates `-o`, `--percentiles`, and `--bounds` during flag parsing rather than after `--help` handling, ensuring an invalid flag value is rejected with exit `2` even when `--help` is also present. Second, built-in `completion` and `help` subcommands enforce the same exit `2` usage-error contract for invalid arguments as every other command.
+Two observable behaviors follow from that contract. First, `galaxio report` validates `-o`, `--percentiles`, and `--bounds` during flag parsing rather than after `--help` handling, ensuring an invalid flag value is rejected with exit `2` even when `--help` is also present. Second, built-in `completion` subcommands enforce the same exit `2` usage-error contract for invalid arguments as every other command.
 
 ## Why `parsec` and `galaxio-cli` stay separate
 
