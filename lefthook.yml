@@ -1,4 +1,4 @@
-# Formats what a commit stages and stages it again. CI runs the same formatters as checks.
+# Formats what a commit stages and stages it again, then vets the module. CI runs the same as checks.
 # Run by .githooks/pre-commit; enable it with scripts/install-hooks.sh.
 pre-commit:
   # generated elsewhere and kept byte for byte
@@ -15,3 +15,6 @@ pre-commit:
       glob: "*.go"
       run: gofmt -w {staged_files}
       stage_fixed: true
+    - name: vet
+      glob: "*.go"
+      run: go vet ./...
