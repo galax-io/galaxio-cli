@@ -1,77 +1,11 @@
-<!--
-Sync Impact Report
-==================
-Version change: 3.3.0 → 3.3.1
-Bump rationale: PATCH. Clarify Principle III green-only refactoring wording so it remains
-consistent with single-task/single-commit rules ("one commit per task", tests land with the
-change).
-
-Principles modified: Principle III (clarified green-only refactoring rule); Principle VI (added Documentation-only comments rule).
-Modified sections: §Governance (version).
-Added sections: none. Removed sections: none.
-
-Previous report (3.2.0 → 3.3.0):
-==================
-Version change: 3.2.0 → 3.3.0
-Bump rationale: MINOR. Principle III ("Tests Land With The Change") is materially expanded
-to formalize canonical red-green-refactor TDD discipline (`specs/<feature>/tdd/cycle-log.md`,
-mandatory test-before-implementation task ordering, no weakening/skipping/filtering tests,
-entry-point acceptance tests per acceptance criterion, green-only refactoring, and test-strength
-verification) matching `.specify/memory/tdd-profile.md`. All existing stdlib testing,
-`runCLI`/`execute()`, `testdata/` golden output, `-race`, and 80% coverage rules are preserved.
-
-Principles modified: Principle III (expanded with TDD red-green-refactor rules). Quality Gates & Tooling unchanged; Governance updated (version and Last Amended date).
-
-Added sections: none. Removed sections: none.
-
-Previous rationale (galaxio-cli#119, maintainer, 2026-09-18), retained for v3.1.0 → v3.2.0:
-- `ci.yml`'s `docker-image` job built and validated the Docker image on every pull request
-  and every push to `main`, pulling `golang:…-bookworm` and
-  `gcr.io/distroless/static-debian12:nonroot` each time. GitHub-hosted runners share a pool
-  of IPs against which Docker Hub's pull-rate limit is counted, so a per-PR image build
-  spends part of that shared budget for a check the release workflow already makes: before
-  `publish-image` ever pushes a tag, `release.yml`'s own `docker-image` job builds the same
-  `Dockerfile` and runs `galaxio version` inside it.
-- The Image gate now runs only in `release.yml`, exactly where it already ran before a
-  publish; a pull request no longer builds or pulls a Docker image at all.
-
-Superseded rationale (galaxio-cli#51, maintainer, 2026-09-17), retained for v3.0.0 → v3.1.0:
-- A fresh live 3.11.5 run gave 5 as the 75th percentile of failed requests, where Gatling
-  3.11 printed 6 and its digest gives 6 for every seed. caio/go-tdigest keeps a merged
-  centroid where it is; t-digest 3.1 removes it and adds it back after every centroid of an
-  equal mean. Both hold the same centroids, but at the edge of a run of equal response times
-  they interpolate across a different width: 5.25 against 5.5. Nothing was recorded between
-  5 and 6.
-- Across 105 recorded and synthetic sets and six ranks, 1 value in 630 differs this way; on
-  the ten committed recordings none does. A copy of the library reordered as t-digest 3.1
-  does matched all 630, and the maintainer chose to keep the library unmodified and describe
-  the difference.
-
-Templates (v3.1.0):
-- ✅ .specify/templates/plan-template.md — Constitution Check row II reworded to the amended
-  clause.
-- ✅ .specify/templates/tasks-template.md — unchanged; it cites no clause of Principle II.
-- ✅ .specify/templates/spec-template.md — unchanged.
-- ✅ AGENTS.md — unchanged; it does not restate Principle II.
-
-Templates (v3.2.0): none affected — no template names the Image gate or the `docker-image`
-job.
-
-Follow-up TODOs (carried from 2.1.0):
-- `scripts/linkage_test.sh` covers the release-range helpers used by
-  `scripts/check-linkage.sh`. A direct suite for its `gh` calls still needs a `gh` stub
-  and remains a follow-up; the `shell suites` job discovers the existing helper suite.
-- The release workflow has no end-to-end test against a disposable GitHub repository; its
-  local regression suite checks trigger, guard, verification, and publication ordering.
-- `.claude/skills/speckit-tasks/SKILL.md` (spec-kit managed) may still generate "OPTIONAL"
-  test headings; this repository's template and constitution require tests.
-- Skills classification pinned to `samber/cc-skills-golang` 2.0.1 and
-  `galaxio/galaxio-gatling` 2.4.0 as installed on 2026-09-13; re-read on every plugin update.
-- No CI job runs `govulncheck`, although the Quality Gates table's spirit and several plans
-  assume a vulnerability scan before a release. Adding one is itself a gate change and so a
-  separate, ask-first amendment.
--->
 # galaxio-cli Constitution
+
+## Scope
+
+This repository owns `galaxio`, the official command line of the Galaxio organization: its commands and their output,
+the reports it computes, the projects and scripts it generates, and the channels it is installed from. The
+organization's principles (`galax-io/galaxio-sdlc-backlog`, `.specify/memory/constitution.md`) apply here; this
+document adds only the principles of this repository.
 
 ## Core Principles
 
@@ -110,6 +44,8 @@ Follow-up TODOs (carried from 2.1.0):
 Rationale: CI jobs and scripts are the primary consumers of this binary. A stable exit-code
 and output contract is what lets them be written once; the `runX` seam is what lets that
 contract be tested without a terminal.
+
+Checked by: command-level tests through `runCLI` that assert exit code, stdout and stderr; review.
 
 ### II. Report Arithmetic Lives Here
 
@@ -163,40 +99,34 @@ An estimate is acceptable where a measurement is unaffordable only if it says so
 put: a percentile that moves between two readings of one log, or between two builds without
 a failing test, is not a figure anyone can write a threshold against.
 
+Checked by: percentile tests pinned on the recorded corpus against t-digest 3.1 and Gatling 3.11.x/3.12.x output; review of `research.md`.
+
 ### III. Tests Land With The Change (NON-NEGOTIABLE)
 
-- Standard-library `testing`, table-driven subtests, no assertion library. Golden files live
-  under `testdata/` next to the package that reads them and are updated deliberately, never
-  regenerated to make a test pass.
-- Command-level tests drive `execute()` through `runCLI` and assert the exit code, stdout
+The test strategy has four layers; every change is tested at the lowest layer that can show it, and a behaviour a
+user sees is tested at the command layer or above.
+
+- **Unit** — one package. Standard-library `testing`, table-driven subtests, no assertion library. Golden files live
+  under `testdata/` next to the package that reads them and are updated deliberately, never regenerated to make a test
+  pass. A fake MAY stand in only for what no real path can reach in a unit test.
+- **Command** — a whole command in process: tests drive `execute()` through `runCLI` and assert the exit code, stdout
   and stderr. A new command or flag is not done until such a test exists.
-- Integration tests sit behind the `integration` build tag, use real template packs, real
-  registries and real API specifications, and `t.Skip` with a reason when a resource is
-  unavailable rather than fake it. Mocking is reserved for what no real path can reach.
-- The race detector is always on: `go test -race ./...` is the CI command and the local
-  verify step. Coverage is gated at 80% for the module and enforced in CI; a change that
-  takes the module below the floor MUST NOT merge.
+- **Integration** — behind the `integration` build tag, with real template packs, real registries, real API
+  specifications and real Gatling logs. Nothing is mocked here; a test whose resource is unavailable `t.Skip`s with a
+  reason rather than fake it.
+- **End-to-end** — the built binary run as a process against real input. Every command a user runs in CI SHOULD have
+  one; today only `report` has.
+- The race detector is always on: `go test -race ./...` is the CI command. Coverage is gated at 80% for the module;
+  a change that takes the module below the floor MUST NOT merge.
 - A bug fix MUST include a regression test that fails without the fix.
-- Every behavior change is driven by a test that failed first, run via the verified commands in
-  `.specify/memory/tdd-profile.md`: a test exists and has been observed failing, for the right
-  reason, before the code that makes it pass; failure output is recorded in
-  `specs/<feature>/tdd/cycle-log.md`.
-- Test tasks are not optional: `tasks.md` places each behavior's test task before its
-  implementation task, and the implementation task is not started until the test is red.
-- Tests are never weakened, skipped, deleted, or filtered out to reach green. When a test
-  and the code disagree, `spec.md` decides which is wrong.
-- Every acceptance criterion in `spec.md` has at least one acceptance test that exercises the
-  real entry point.
-- Refactoring happens only on a green suite while keeping behavior tests intact.
-- Test strength is verified, not assumed: mutation testing on the changed files where a
-  mutation tool exists, and a deliberate-mutant spot check where it does not.
-- Generated code (Scala from swagger, HAR and Postman) is tested against golden output, and
-  a template or generator change that alters what a user receives MUST update the golden
-  file in the same commit.
+- Generated code (Scala from swagger, HAR and Postman) is tested against golden output, and a template or generator
+  change that alters what a user receives MUST update the golden file in the same change.
 
 Rationale: the CLI's value is that a rendered project compiles and a generated script runs.
 #45 and #46 — a rendered project that did not compile, a wrapper without its executable bit —
 were exactly the class of defect a golden test catches and a unit test does not.
+
+Checked by: `ci.yml` (race, coverage floor 80 %, integration job); review.
 
 ### IV. Minimal, Explicit Dependencies
 
@@ -216,212 +146,85 @@ were exactly the class of defect a golden test catches and a unit test does not.
 Rationale: every module here becomes part of a binary users install from a shell script and
 a container they run in CI; its licence, its CVEs and its size are theirs the moment it lands.
 
+Checked by: `go mod tidy && git diff --exit-code -- go.mod go.sum` in CI; review.
+
 ### V. Published Surfaces Are Compatibility-Sensitive
 
 - The public surface is what users and scripts depend on: command names, flags and their
   defaults, exit codes, the `-o json` structures, the template manifest (`galaxio-template.yaml`)
-  and registry schema (`schemas/galaxio-registry.schema.json`), and the shape of generated
-  Scala and rendered projects.
+  and registry schema (`schemas/galaxio-registry.schema.json`), the shape of generated
+  Scala and rendered projects, and the distribution contract of Principle VIII.
 - Changing any of them in a way that breaks an existing invocation, a parseable output or a
-  published pack is a breaking change: it MUST be called out in the spec, approved before
-  implementation, and committed with a `!` (or `BREAKING CHANGE:` footer) so the release job
-  cuts a major version. It MUST NOT be slipped into a `feat` or `fix`.
+  published pack is a breaking change: it MUST be called out in the spec and approved before
+  implementation, and it is released as a breaking change, never inside a feature or a fix.
 - Deprecate before removing: a superseded command or flag keeps working for at least one
   minor release and prints a deprecation notice naming its replacement on stderr.
-- Every command and flag is documented in `README.md` in the same PR that adds or changes it.
-  `CHANGELOG.md` is generated from conventional commits; the commit message is therefore the
-  changelog entry and MUST be written as one.
+- Every command and flag is documented in `README.md` in the same change that adds or changes it.
 
 Rationale: `galaxio` is invoked from Jenkins, GitLab and shell scripts that nobody in this
 repository can see. A renamed flag breaks them long after the release that caused it.
 
+Checked by: golden tests of `-o json` structures and generated output; review against the spec.
+
 ### VI. Idiomatic, Simple Go
 
-- Code MUST pass `gofmt` and `go vet` with zero findings. Format before every commit.
 - Errors are values: functions return `error`, callers wrap with `%w` and inspect with
   `errors.Is` and `errors.As`. `UsageError` and `RuntimeError` are the only two the command
   layer distinguishes; everything else is wrapped into one of them at the boundary. `panic`
   and `recover` MUST NOT be used for control flow.
 - No dead code, no duplicated code, no speculative abstraction: build what the current spec
-  needs. Three similar lines beat a premature helper. A refactor outside the current
-  milestone stays out; an in-scope refactor is an explicit task and its own commit.
+  needs. Three similar lines beat a premature helper.
 - Follow the conventions already in the codebase before adding a new one; a new convention
-  is named in the plan and applied consistently in the PR that introduces it.
-- Comments say why, not what. A comment that restates the identifier is deleted.
-- **Documentation-only comments:** Code comments MUST be used strictly for documentation (public API docs, docstrings, generated or contract documentation). Comments MUST NEVER be used to explain hacks, workarounds, or unclear code — fix the underlying code or design instead.
+  is named in the plan and applied consistently in the change that introduces it.
+- Comments MUST be used strictly for documentation (public API docs, docstrings, generated or
+  contract documentation), and say why, not what. They MUST NEVER explain hacks, workarounds,
+  or unclear code — fix the underlying code or design instead.
 
 Rationale: a CLI is read by every contributor who adds a command and by every user who
 debugs one; predictable Go keeps both fast.
 
-## Quality Gates & Tooling
+Checked by: review. Formatting and `go vet` are not rules here: the pre-commit hook (`lefthook.yml`) applies them and
+`format.yml` and `ci.yml` check them.
 
-Toolchain: Go 1.27 (`go.mod`), used by CI through `go-version-file`. The `toolchain`
-directive, when set, is bumped in a dedicated PR. Release binaries are built by GoReleaser
-(`.goreleaser.yaml`) with `CGO_ENABLED=0`; the image is built from `Dockerfile` and
-validated by running `galaxio version` inside it, once, during the release workflow — a
-pull request builds neither.
+### VII. Agent Skills
 
-Every PR MUST be green on all `ci.yml` jobs before merge:
+- Agents working here use the Go skills of `samber/cc-skills-golang` — `golang-how-to` chooses which apply to a task —
+  and the `galaxio-gatling` skills of `galax-io/ai-plugins` for template packs, generated Scala and Gatling versions.
+  A run installs both; how, and at which version, is configuration and not said here.
+- Where a skill and this constitution disagree, the constitution is followed and the disagreement is recorded in the
+  feature's `research.md`. A skill never justifies a dependency, a layout change, a weakened gate or a lowered coverage
+  floor. An unavailable skill blocks nothing: the principles above say the same in less detail.
 
-| Gate | Command | CI job |
-|------|---------|--------|
-| Format | `test -z "$(gofmt -l .)"` | test |
-| Module hygiene | `go mod tidy && git diff --exit-code -- go.mod go.sum` | test |
-| Vet | `go vet ./...` | test |
-| Tests + race | `go test -race -coverprofile=coverage.out ./...` | test |
-| Coverage floor | total ≥ 80.0%, enforced | test |
-| Build | `go build -trimpath -o dist/galaxio ./cmd/galaxio` | test |
-| Integration | `go test -tags=integration -race -count=1 ./...` | integration tests |
-| Linkage | `scripts/check-linkage.sh --pr N` | linkage |
-| Shell suites | every `*_test.sh` under `scripts/`, `.claude/hooks/`, `.githooks/` | shell suites |
+Rationale: a skill is how a change is got right the first time; a version named here would only go stale.
 
-The Image gate is not in that table because it is not a per-PR gate: `release.yml`'s
-`docker-image` job builds `Dockerfile` and runs `galaxio version` inside it before
-`publish-release`, and `publish-image` — gated on `publish-release` — is the only job that
-ever pushes to Docker Hub. Moved out of `ci.yml` (v3.2.0) because a build on every pull
-request pulls `golang` and `gcr.io/distroless` from a shared runner IP pool on every run,
-against Docker Hub's pull-rate limit, for a check the release workflow already repeats
-before anything is published.
+Checked by: the run's skill installation; review.
 
-Local equivalents: `gofmt -w .` before every commit; `go vet ./... && go test ./...` to
-verify; `go build ./... && go test ./...` is the definition of a green commit;
-`go test -tags=integration ./...` runs the integration suite.
+### VIII. One Official CLI, Every Channel
 
-Additional constraints:
+- `galaxio` is the organization's one official CLI. A utility the organization gives its users is a command of
+  `galaxio`; it MUST NOT ship as a command-line tool of its own.
+- A release publishes one version to every channel: the archives and `checksums.txt` of the GitHub Release, which
+  `scripts/install.sh` and `galaxio update` read, the Go module, and the Docker image `galaxioteam/galaxio`. A release
+  missing a channel is not finished.
+- The image is also a source to copy from: the binary is static and stands at `/usr/local/bin/galaxio`, so a user's own
+  image takes it with `COPY --from=galaxioteam/galaxio:<version>`. Its path, the image name, the archive names and the
+  installer's variables are published surface (Principle V).
+- A command MUST work inside a container, with no terminal; one that needs something the container may lack, such as a
+  home directory, names it in its error.
 
-- CI has no `paths-ignore`: a docs-only merge still runs every verification job, but it does
-  not publish and, since v3.2.0, does not build or validate the Docker image either — both
-  happen only in the tag-triggered `release.yml` workflow, which remains an ask-first
-  release-workflow change.
-- The `linkage` job runs `check-linkage.sh --pr` on every pull request, and the `shell suites`
-  job runs every `*_test.sh` suite under `scripts/`, `.claude/hooks/` and `.githooks/` on every
-  pull request and push to `main`. Both stay red until fixed; a reviewer relies on them
-  instead of checking the milestone by hand.
-- Shell scripts under `scripts/`, `.claude/hooks/` and `.githooks/` ship with a `*_test.sh`
-  suite, and every such suite MUST be run by a CI job. Two repositories regressed the guard
-  twice because a suite existed and nothing ran it.
+Rationale: users find every utility in one place and at one version, on a laptop, in CI and inside their own image.
 
-### Engineering Guidance (Skills)
-
-Coding agents here have `samber/cc-skills-golang` (classified against **2.0.1**) and
-`galaxio/galaxio-gatling` (**2.4.0**). This is a rule about **reading**, not a build gate: a
-skill is versioned outside this repository, can drift, and may be absent for a contributor.
-The gate table enforces the outcomes; the skills are how a change is got right the first time.
-
-Three bounds apply to all of them:
-
-- **This document wins.** Where a skill and this constitution disagree, the constitution is
-  followed and the disagreement is recorded in the feature's `research.md`.
-- **A skill never justifies a dependency, a layout change, a weakened gate or a lowered
-  coverage floor.** Those are Principles III and IV, against which a skill has no standing.
-  An orchestrator (`golang-how-to`) surfacing a skill does not change this.
-- **Unavailability blocks nothing.** Without the skill set a contributor follows Principles
-  I–VI, which say the same things in less detail.
-
-**Required reading.** Before writing code in the area named, the skill MUST be read.
-
-| When a change… | Skill | Why it is required |
-|---|---|---|
-| adds or changes a command, flag, exit path or output format | `golang-cli`, `golang-spf13-cobra` | Principle I is this subject; Principle V makes a flag name effectively permanent. |
-| adds or changes an error, or a path that returns one | `golang-error-handling` | Principle I's `UsageError`/`RuntimeError` boundary and Principle VI's errors-as-values rule. |
-| adds or changes a test — which is every change | `golang-testing` | Principle III is NON-NEGOTIABLE. Where it reaches for a third-party library, that is a Principle IV proposal — argued, not ignored. |
-| adds, renames or changes an exported identifier | `golang-naming` | Principle V for anything a user sees; Principle VI for the rest. |
-| adds an exported identifier or a command | `golang-documentation` | Principle V requires the README entry in the same PR. |
-| touches a template pack, generated Scala, or a Gatling version question | `galaxio-gatling-pro`, `gatling-versions`, `gatling-build`, `gatling-migration` | Rendered projects and generated scripts are Principle V surfaces and Principle III's golden output; the Gatling line decides what compiles. |
-
-**Consult when the occasion arises.** SHOULD, with the occasion stated.
-
-| Occasion | Skill | Assessment |
-|---|---|---|
-| a report feature states a peak-memory or throughput figure | `golang-benchmark`, then `golang-performance` | Principle II's one-pass rule is measured with a `testing.B` over the largest corpus run; optimisation follows the profile, never precedes it. |
-| reading untrusted input — every log, spec, pack and archive this binary opens | `golang-safety`, `golang-security` | Archive extraction (`safeJoin`) and spec parsing are the exposed edges. |
-| designing a constructor, an options struct or a streaming reader | `golang-design-patterns` | Functional options and `io.Reader` pipelines recur in `internal/report/`. |
-| a dependency is proposed under the ask-first rule | `golang-pkg-go-dev`, `golang-dependency-management` | Principle IV: licence, CVEs and the real API are what the case has to survive. |
-| existing code is restructured | `golang-refactoring` | Principle VI requires an explicit in-scope task and its own commit; this is how it stays behaviour-preserving. |
-| a new `internal/` package is added or a helper needs a home | `golang-project-layout` | `cmd/galaxio/` and `internal/<area>/` are settled; where a shared helper goes is the open question. |
-| a lint is added or the toolchain is bumped | `golang-lint`, `golang-modernize` | No `golangci-lint` config exists at ratification; adding one is a gate change, asked for first. |
-| a bug resists the obvious explanation | `golang-troubleshooting` | Cheap to reach for, and only then. |
-
-**No occasion has arisen** for `golang-grpc`, `golang-graphql`, `golang-database`,
-`golang-observability`, `golang-samber-slog`, `golang-swagger` (it annotates Go servers; this
-repository parses OpenAPI with `libopenapi`), the dependency-injection family
-(`golang-dependency-injection`, `golang-google-wire`, `golang-uber-dig`, `golang-uber-fx`,
-`golang-samber-do`), the `golang-samber-*` helpers, `golang-stretchr-testify`,
-`golang-spf13-viper` or `golang-continuous-integration` (the pipeline exists and the gate table
-is authoritative). **These are not prohibitions.** A skill that reaches for a dependency is
-making a Principle IV proposal, decided in the feature's `research.md`. Two are worth
-watching: `golang-concurrency` and `golang-context` become relevant the moment `galaxio report`
-streams a multi-gigabyte log (#50), and `golang-spf13-viper` the moment configuration grows
-past `~/.galaxio/config.yaml`.
-
-**Review.** This classification is re-read at every minor release and whenever a skill plugin
-is updated: diff the inventory, re-check the rules the tiers rest on, update the versions
-pinned above, and fix every `research.md` left pointing at a file that moved.
-
-## Development Workflow & Release Process
-
-`AGENTS.md` holds the step-by-step procedure; the rules below are the ones it MUST NOT
-contradict.
-
-- **Spec-first, same PR.** Every feature starts as `specs/NNN-<feature>/` (spec, plan,
-  tasks), committed as `docs(speckit): add NNN-<feature> spec/plan/tasks` BEFORE any `feat`
-  or `fix` commit. Specification and implementation stay in the same milestone PR.
-- **Milestones.** One active milestone is delivered by one PR containing its specification,
-  implementation, validation, and documentation commits. Split or stacked PRs require an
-  explicit maintainer request. The PR MUST carry the active milestone when created, and
-  every completed issue is linked for closure only when that reviewed PR lands on `main`.
-  `scripts/check-linkage.sh --pr N` is the merge gate. A completed milestone is released by
-  one `vX.Y.Z` tag; before pushing it, `scripts/check-linkage.sh --for-tag vX.Y.Z` must pass.
-  `.claude/hooks/linkage-guard.sh` and `.githooks/pre-push` protect that irreversible tag
-  push.
-- **Commits.** Semantic messages (`feat(scope): … (#NNN)`); exactly one task per commit and
-  one commit per task; every commit green on its own; format before commit. A validation-only
-  task commits its checkbox and evidence. Intent, not path: squash churn before review. The
-  type records intent for the changelog: `feat` for a user-visible
-  capability, `fix` for a defect, `docs`/`ci`/`chore`/`test`/`refactor` for everything else.
-- **Branches and PRs.** Branch from `main`, push every milestone task to the same PR, and
-  rebase only: no merge commits in PR branches. Never force-push to `main` or commit to it
-  directly. Agents may prepare and update the milestone PR but leave it open for maintainer
-  review.
-- **Ask first.** New dependencies or upgrades; changes to public API signatures, observable
-  behaviour or serialized formats (Principle V); edits to another repository; release or
-  publish workflow changes; a licence change.
-- **Never.** Commit broken code; refactor outside the milestone's scope; mock an external
-  system where a real integration path exists; phrase a command to evade a guard; merge or
-  close a PR without an explicit post-review instruction for that exact PR from the
-  maintainer. Agents leave prepared PRs open for maintainer review.
-- **Releases are tag-triggered.** Merges run `ci.yml` verification and never create a tag,
-  GitHub Release, or published image. One completed `vX.Y.0` milestone is released by one
-  deliberate `vX.Y.Z` tag on `main` or `release/X.Y.0`. `release.yml` first validates the
-  tag's branch and the complete release range through `check-linkage.sh --for-tag`, reruns
-  all Go, shell, and image gates, then runs GoReleaser and publishes the Docker image. Never
-  delete a release tag once the job has started; never reuse a version number.
-- **Hotfix.** A fix lands on `main` through a PR. Cherry-pick it to the matching release
-  branch when required, then create the next patch tag after its milestone audit passes.
+Checked by: `scripts/install_test.sh`, `scripts/release-artifacts_test.sh`, `galaxio version` run inside the image by
+`release.yml`; review.
 
 ## Governance
 
-- This constitution supersedes every other practice document in the repository. `AGENTS.md`
-  (loaded by coding agents through `CLAUDE.md`) is the runtime guidance file: it MUST agree
-  with this document, and where the two conflict this document wins and `AGENTS.md` is
-  corrected in the same PR — or, where the conflicting text is shared org boilerplate, an
-  issue is filed against `spec-kit-galaxio-bootstrap` and the conflict is recorded in the
-  Sync Impact Report until it is resolved.
-- **Amendment procedure.** An amendment is a PR that edits
-  `.specify/memory/constitution.md`, bumps the version below, rewrites the Sync Impact
-  Report comment at the top of the file, and updates `.specify/templates/*` and any affected
-  guidance doc in the same PR. It is approved by a maintainer of `galax-io/galaxio-cli`
-  through PR review, remains open until the maintainer explicitly merges it, and is
-  committed as
-  `docs(speckit): amend constitution to vX.Y.Z (<summary>)`.
-- **Versioning policy.** MAJOR: a principle or governance rule is removed or redefined in a
-  backward-incompatible way. MINOR: a principle or section is added, or guidance is
-  materially expanded. PATCH: clarification, wording or typo fixes with no semantic change.
-- **Compliance review.** Every `plan.md` MUST complete the Constitution Check in the plan
-  template before Phase 0 and again after Phase 1; each FAIL needs a Complexity Tracking row
-  naming the simpler alternative that was rejected. `/speckit-analyze` treats a violated MUST
-  as CRITICAL. A reviewer MUST NOT approve a PR that violates a MUST without such a recorded
-  justification. At every minor release the maintainer re-reads Principles I–VI against the
-  milestone's merged PRs and files an issue for each gap in the next milestone.
+- This constitution supersedes every other practice document in the repository; `AGENTS.md`
+  MUST agree with it, and where the two conflict this document wins.
+- It is changed from `galax-io/galaxio-sdlc-backlog` (its constitution, Principle V), by a PR to
+  this repository that the maintainer merges.
+- Versioning: MAJOR — a principle is removed or redefined incompatibly; MINOR — a principle is
+  added or materially expanded; PATCH — wording with no change of meaning.
+- A plan's Constitution Check names only the principles the change touches.
 
-**Version**: 3.3.1 | **Ratified**: 2026-09-02 | **Last Amended**: 2026-12-06
+**Version**: 4.0.0 | **Ratified**: 2026-09-02 | **Last Amended**: 2026-12-12
