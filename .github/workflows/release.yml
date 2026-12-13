@@ -33,6 +33,8 @@ concurrency:
 permissions:
   contents: read
 
+cache-mode: none
+
 jobs:
   guard:
     name: release guard

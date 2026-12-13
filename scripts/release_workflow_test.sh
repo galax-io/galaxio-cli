@@ -95,6 +95,7 @@ check 'release verifies the tagged source' contains "$RELEASE" 'go test -race -c
 check 'release verifies integration tests' contains "$RELEASE" 'go test -tags=integration -race -count=1 ./\.\.\.'
 # BCKLG-1301: the cache of main is written by other workflows, so nothing published is built from it. These
 # actions use it unless told not to.
+check 'release has no access to the cache' contains "$RELEASE" '^cache-mode: none$'
 check 'release restores and saves no cache' lacks "$RELEASE" 'actions/cache|cache-(from|to):|cache: (true|.?(sbt|gradle|maven))|type=gha'
 check 'release sets up Go without the cache' turns_off "$RELEASE" actions/setup-go cache
 check 'release sets up QEMU without the cache' turns_off "$RELEASE" docker/setup-qemu-action cache-image
