@@ -14,8 +14,8 @@ Go 1.27, spf13/cobra, pb33f/libopenapi, gopkg.in/yaml.v3; standard-library testi
 
 ```bash
 # hooks         scripts/install-hooks.sh once per clone (brew install lefthook shfmt); the hook runs lefthook.yml, CI checks the same
-# lint          test -z "$(gofmt -l .)" && go vet ./...
 # test          go test ./...
+# release-check test -z "$(gofmt -l .)" && go vet ./...
 # release-check go mod tidy && git diff --exit-code -- go.mod go.sum
 # release-check go build -trimpath -o /dev/null ./cmd/galaxio
 # release-check f="$(mktemp)" && go test -race -coverprofile="$f" ./... && go tool cover -func="$f" | awk '/^total:/ { t = $3 + 0 } END { if (t < 80) { print "coverage " t "% is below 80%"; exit 1 } }'
@@ -23,6 +23,8 @@ Go 1.27, spf13/cobra, pb33f/libopenapi, gopkg.in/yaml.v3; standard-library testi
 # release-check go test -tags=integration -race -count=1 ./...
 # integration   go test -tags=integration ./...
 ```
+
+A change is done when the tests above pass and the jobs of `lefthook.yml`, the formatters and linters, find nothing; run them by hand where the hook does not run. The `# release-check` lines are what the release checks besides: run one when the change touches what it checks.
 
 ## Structure
 
@@ -49,7 +51,7 @@ The race detector is always on in CI; the coverage floor is 80 percent.
 
 **Always:** preserve backward compat for published public APIs and any downstream consumers. `go.mod` = dependency truth, `.github/workflows/` = CI/release truth.
 
-**Ask first:** new deps or upgrades, changing public API signatures / observable behavior / serialized formats, editing another repo, release/publish workflow changes, a licence change.
+**Ask first**, when the task or its spec does not already say so: a new or upgraded dependency, a breaking change of a published API or a serialized format, a change of how a release is built or published, a licence change. Others depend on these, and a published version cannot be taken back. With no one to answer, leave that part undone and say so in the answer.
 
 ## Distribution
 
