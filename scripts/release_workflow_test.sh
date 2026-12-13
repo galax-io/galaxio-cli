@@ -6,6 +6,7 @@ ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 CI="$ROOT/.github/workflows/ci.yml"
 RELEASE="$ROOT/.github/workflows/release.yml"
 BUILD="$ROOT/.github/workflows/release-build.yml"
+IMAGE="$ROOT/.github/actions/docker-build-validate/action.yml"
 
 pass=0
 fail=0
@@ -57,6 +58,20 @@ job_has() {
   ' "$file" | grep -Eq -- "$pattern"
 }
 
+# Every step of the file that uses the action sets the input to false; a file without such a step fails.
+turns_off() {
+  local file=$1
+  local action=$2
+  local input=$3
+  awk -v action="uses: $action@" -v off="$input: false" '
+    function close_step() { if (used) { steps++; if (!set) bad = 1 } used = 0; set = 0 }
+    /^ *- / { close_step() }
+    index($0, action) { used = 1 }
+    { line = $0; sub(/^ +/, "", line); if (line == off) set = 1 }
+    END { close_step(); exit !(steps && !bad) }
+  ' "$file"
+}
+
 check 'CI does not create releases' lacks "$CI" 'goreleaser|git tag|git push origin.*refs/tags|^[[:space:]]*release:'
 check 'release workflow exists' test -f "$RELEASE"
 # BCKLG-1095: the tag is pushed with GITHUB_TOKEN, which starts no workflow, so the publish phase calls it.
@@ -78,6 +93,13 @@ check 'the phase makes the release a draft' job_has "$BUILD" release "RELEASE_DR
 check 'release does not require a version-named milestone' lacks "$RELEASE" 'check-linkage\.sh --for-tag'
 check 'release verifies the tagged source' contains "$RELEASE" 'go test -race -coverprofile=coverage\.out ./\.\.\.'
 check 'release verifies integration tests' contains "$RELEASE" 'go test -tags=integration -race -count=1 ./\.\.\.'
+# BCKLG-1301: the cache of main is written by other workflows, so nothing published is built from it. These
+# actions use it unless told not to.
+check 'release restores and saves no cache' lacks "$RELEASE" 'actions/cache|cache-(from|to):|cache: (true|.?(sbt|gradle|maven))|type=gha'
+check 'release sets up Go without the cache' turns_off "$RELEASE" actions/setup-go cache
+check 'release sets up QEMU without the cache' turns_off "$RELEASE" docker/setup-qemu-action cache-image
+check 'release sets up Buildx without the cache' turns_off "$RELEASE" docker/setup-buildx-action cache-binary
+check 'the image check sets up Buildx without the cache' turns_off "$IMAGE" docker/setup-buildx-action cache-binary
 check 'release builds with goreleaser, which edits no release' job_has "$RELEASE" publish-assets 'args: release --clean --skip=publish$'
 check 'goreleaser stays on its second major version' job_has "$RELEASE" publish-assets "^          version: ['\"]~> v2['\"]$"
 check 'release files wait for the guards' job_needs "$RELEASE" publish-assets docker-image
