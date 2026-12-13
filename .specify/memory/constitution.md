@@ -3,9 +3,7 @@
 ## Scope
 
 This repository owns `galaxio`, the official command line of the Galaxio organization: its commands and their output,
-the reports it computes, the projects and scripts it generates, and the channels it is installed from. The
-organization's principles (`galax-io/galaxio-sdlc-backlog`, `.specify/memory/constitution.md`) apply here; this
-document adds only the principles of this repository.
+the reports it computes, the projects and scripts it generates, and the channels it is installed from.
 
 ## Core Principles
 
@@ -44,8 +42,6 @@ document adds only the principles of this repository.
 Rationale: CI jobs and scripts are the primary consumers of this binary. A stable exit-code
 and output contract is what lets them be written once; the `runX` seam is what lets that
 contract be tested without a terminal.
-
-Checked by: command-level tests through `runCLI` that assert exit code, stdout and stderr; review.
 
 ### II. Report Arithmetic Lives Here
 
@@ -99,9 +95,21 @@ An estimate is acceptable where a measurement is unaffordable only if it says so
 put: a percentile that moves between two readings of one log, or between two builds without
 a failing test, is not a figure anyone can write a threshold against.
 
-Checked by: percentile tests pinned on the recorded corpus against t-digest 3.1 and Gatling 3.11.x/3.12.x output; review of `research.md`.
-
 ### III. Tests Land With The Change (NON-NEGOTIABLE)
+
+- Every behavior change is driven by a test that failed first, run via the verified commands in
+  `.specify/memory/tdd-profile.md`: a test exists and has been observed failing, for the right
+  reason, before the code that makes it pass; failure output is recorded in
+  `specs/<feature>/tdd/cycle-log.md`.
+- Test tasks are not optional: `tasks.md` places each behavior's test task before its
+  implementation task, and the implementation task is not started until the test is red.
+- Tests are never weakened, skipped, deleted, or filtered out to reach green. When a test
+  and the code disagree, `spec.md` decides which is wrong.
+- Every acceptance criterion in `spec.md` has at least one acceptance test that exercises the
+  real entry point.
+- Refactoring happens only on a green suite while keeping behavior tests intact.
+- Test strength is verified, not assumed: mutation testing on the changed files where a
+  mutation tool exists, and a deliberate-mutant spot check where it does not.
 
 The test strategy has four layers; every change is tested at the lowest layer that can show it, and a behaviour a
 user sees is tested at the command layer or above.
@@ -126,8 +134,6 @@ Rationale: the CLI's value is that a rendered project compiles and a generated s
 #45 and #46 — a rendered project that did not compile, a wrapper without its executable bit —
 were exactly the class of defect a golden test catches and a unit test does not.
 
-Checked by: `ci.yml` (race, coverage floor 80 %, integration job); review.
-
 ### IV. Minimal, Explicit Dependencies
 
 - `go.mod` is dependency truth: `go mod tidy` MUST leave the tree unchanged, and `main`
@@ -146,8 +152,6 @@ Checked by: `ci.yml` (race, coverage floor 80 %, integration job); review.
 Rationale: every module here becomes part of a binary users install from a shell script and
 a container they run in CI; its licence, its CVEs and its size are theirs the moment it lands.
 
-Checked by: `go mod tidy && git diff --exit-code -- go.mod go.sum` in CI; review.
-
 ### V. Published Surfaces Are Compatibility-Sensitive
 
 - The public surface is what users and scripts depend on: command names, flags and their
@@ -163,8 +167,6 @@ Checked by: `go mod tidy && git diff --exit-code -- go.mod go.sum` in CI; review
 
 Rationale: `galaxio` is invoked from Jenkins, GitLab and shell scripts that nobody in this
 repository can see. A renamed flag breaks them long after the release that caused it.
-
-Checked by: golden tests of `-o json` structures and generated output; review against the spec.
 
 ### VI. Idiomatic, Simple Go
 
@@ -183,9 +185,6 @@ Checked by: golden tests of `-o json` structures and generated output; review ag
 Rationale: a CLI is read by every contributor who adds a command and by every user who
 debugs one; predictable Go keeps both fast.
 
-Checked by: review. Formatting and `go vet` are not rules here: the pre-commit hook (`lefthook.yml`) applies them and
-`format.yml` and `ci.yml` check them.
-
 ### VII. Agent Skills
 
 - Agents working here use the Go skills of `samber/cc-skills-golang` — `golang-how-to` chooses which apply to a task —
@@ -196,8 +195,6 @@ Checked by: review. Formatting and `go vet` are not rules here: the pre-commit h
   floor. An unavailable skill blocks nothing: the principles above say the same in less detail.
 
 Rationale: a skill is how a change is got right the first time; a version named here would only go stale.
-
-Checked by: the run's skill installation; review.
 
 ### VIII. One Official CLI, Every Channel
 
@@ -214,17 +211,13 @@ Checked by: the run's skill installation; review.
 
 Rationale: users find every utility in one place and at one version, on a laptop, in CI and inside their own image.
 
-Checked by: `scripts/install_test.sh`, `scripts/release-artifacts_test.sh`, `galaxio version` run inside the image by
-`release.yml`; review.
-
 ## Governance
 
 - This constitution supersedes every other practice document in the repository; `AGENTS.md`
   MUST agree with it, and where the two conflict this document wins.
-- It is changed from `galax-io/galaxio-sdlc-backlog` (its constitution, Principle V), by a PR to
-  this repository that the maintainer merges.
+- It is changed by a pull request that the maintainer merges.
 - Versioning: MAJOR — a principle is removed or redefined incompatibly; MINOR — a principle is
   added or materially expanded; PATCH — wording with no change of meaning.
 - A plan's Constitution Check names only the principles the change touches.
 
-**Version**: 4.0.0 | **Ratified**: 2026-09-02 | **Last Amended**: 2026-12-12
+**Version**: 4.1.0 | **Ratified**: 2026-09-02 | **Last Amended**: 2026-12-13
