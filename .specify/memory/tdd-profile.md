@@ -59,7 +59,7 @@ suite_seconds: 45
 
 ### Shell (`cwd: .`)
 
-- Scripts under `scripts/` and `.githooks/` are verified by hermetic bash suites (`scripts/check-speckit_test.sh`, `scripts/dependabot_workflow_test.sh`, `scripts/docker_dependencies_test.sh`, `scripts/install_test.sh`, `scripts/license_surface_test.sh`, `scripts/release-artifacts_test.sh`, `scripts/release-phase_test.sh`, `scripts/release_workflow_test.sh`, `.githooks/post-checkout_test.sh`).
+- Scripts under `scripts/` and `.githooks/` are verified by hermetic bash suites (`scripts/check-speckit_test.sh`, `scripts/dependabot_workflow_test.sh`, `scripts/docker_dependencies_test.sh`, `scripts/install_test.sh`, `scripts/license_surface_test.sh`, `scripts/release-artifacts_test.sh`, `scripts/release_workflow_test.sh`, `.githooks/post-checkout_test.sh`).
 - Exemplar: `scripts/check-speckit_test.sh`.
 
 ## Notes and constraints

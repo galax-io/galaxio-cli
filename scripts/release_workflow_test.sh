@@ -5,7 +5,6 @@ set -euo pipefail
 ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 CI="$ROOT/.github/workflows/ci.yml"
 RELEASE="$ROOT/.github/workflows/release.yml"
-BUILD="$ROOT/.github/workflows/release-build.yml"
 IMAGE="$ROOT/.github/actions/docker-build-validate/action.yml"
 
 pass=0
@@ -74,22 +73,21 @@ turns_off() {
 
 check 'CI does not create releases' lacks "$CI" 'goreleaser|git tag|git push origin.*refs/tags|^[[:space:]]*release:'
 check 'release workflow exists' test -f "$RELEASE"
-# BCKLG-1095: the tag is pushed with GITHUB_TOKEN, which starts no workflow, so the publish phase calls it.
-check 'release workflow can be called' contains "$RELEASE" '^  workflow_call:'
+# BCKLG-1297: a pushed version tag starts the publication; nothing else makes a release or a tag.
+check 'a pushed version tag starts the release workflow' contains "$RELEASE" "^    tags: \\['v\\[0-9\\]\\*\\.\\[0-9\\]\\*\\.\\[0-9\\]\\*'\\]$"
 check 'release workflow can be started for an existing tag' contains "$RELEASE" '^  workflow_dispatch:'
-check 'release workflow does not wait for a tag push' lacks "$RELEASE" '^  push:'
+check 'release workflow is not called by another workflow' lacks "$RELEASE" '^  workflow_call:'
+check 'the tag comes from the input or from the pushed ref' contains "$RELEASE" 'inputs\.tag \|\| github\.ref_name'
+check 'release-build and the phase script are gone' test ! -e "$ROOT/.github/workflows/release-build.yml" -a ! -e "$ROOT/scripts/release-phase.sh" -a ! -e "$ROOT/scripts/release-phase_test.sh"
+check 'the release is made by the tested script' job_has "$RELEASE" make-release 'release-artifacts\.sh" release'
+check 'the release is made with the right to write it' job_has "$RELEASE" make-release '^      contents: write$'
+check 'the release is made after the guard' job_needs "$RELEASE" make-release guard
+check 'git-cliff is pinned and checksum-verified' contains "$RELEASE" 'GIT_CLIFF_SHA512'
+check 'release files wait for the release' job_needs "$RELEASE" publish-assets make-release
 # Two versions published at once could each take itself for the latest: one publication at a time.
 check 'publications of different versions do not run at once' contains "$RELEASE" '^  group: release-artifacts$'
 check 'the release branch is compared as text, not as a pattern' contains "$RELEASE" 'grep -qxF "\$release_branch"'
-check 'release workflow takes the version from its input, not from the ref' lacks "$RELEASE" 'github\.ref_name'
 check 'release workflow asks for no permission its caller does not grant' lacks "$RELEASE" '^[[:space:]]+(issues|pull-requests|packages|id-token|actions):'
-check 'release-build calls the release workflow' job_has "$BUILD" artifacts '^    uses: \./\.github/workflows/release\.yml$'
-check 'the call waits for the phase' job_has "$BUILD" artifacts '^    needs: release$'
-check 'the call happens on publish only' job_has "$BUILD" artifacts "^    if: .*inputs\.phase == 'publish'"
-check 'the call passes the version as the tag' job_has "$BUILD" artifacts '^      tag: \$\{\{ inputs\.version \}\}$'
-check 'the call may write the release' job_has "$BUILD" artifacts '^      contents: write$'
-check 'the call passes the Docker Hub secrets' job_has "$BUILD" artifacts 'DOCKER_PASSWORD: \$\{\{ secrets\.DOCKER_PASSWORD \}\}'
-check 'the phase makes the release a draft' job_has "$BUILD" release "RELEASE_DRAFT: ['\"]true['\"]"
 check 'release does not require a version-named milestone' lacks "$RELEASE" 'check-linkage\.sh --for-tag'
 check 'release verifies the tagged source' contains "$RELEASE" 'go test -race -coverprofile=coverage\.out ./\.\.\.'
 check 'release verifies integration tests' contains "$RELEASE" 'go test -tags=integration -race -count=1 ./\.\.\.'
