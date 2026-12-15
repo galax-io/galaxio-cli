@@ -74,5 +74,4 @@ this workflow had its tag trigger gets `release.yml` and `scripts/release-artifa
 
 The pushed `vX.Y.Z` tag starts `release.yml`: it makes the draft GitHub Release with git-cliff's notes, attaches the
 GoReleaser files, publishes the release and pushes the Docker image. A publication that did not finish is started
-again by hand: `release.yml` with the existing tag. While galax-io/galaxio-sdlc-backlog#1297 is open, the release
-build of a milestone (`scripts/release-build.sh`) skips this repository: it has no `release-build.yml`.
+again by hand: `release.yml` with the existing tag.
