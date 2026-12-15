@@ -68,7 +68,8 @@ One version, the same binary in every channel; how users install it is in `docs/
 
 The maintainer releases from `galax-io/galaxio-sdlc-backlog` with `scripts/release.sh galaxio-cli [vX.Y.Z]`: with no
 version given, `git-cliff --bumped-version` computes it from the conventional commits (`cliff.toml`); a patch is tagged
-on `release/X.Y.0` after a cherry-pick. It requires the checks of `ci.yml` green on the commit it tags; every
+on `release/X.Y.0` after a cherry-pick. A tag starts the `release.yml` of the commit it names, so a `release/X.Y.0` cut before
+this workflow had its tag trigger gets `release.yml` and `scripts/release-artifacts.sh` cherry-picked first. It requires the checks of `ci.yml` green on the commit it tags; every
 `# release-check` line of this file runs there.
 
 The pushed `vX.Y.Z` tag starts `release.yml`: it makes the draft GitHub Release with git-cliff's notes, attaches the
