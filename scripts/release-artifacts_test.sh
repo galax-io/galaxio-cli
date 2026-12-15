@@ -301,6 +301,7 @@ mkdir -p "$src"
 (
   cd "$src" && git init -q . && git config user.email t@example.org && git config user.name t
   git commit -q --allow-empty -m "feat: one" && git tag v1.2.0
+  git commit -q --allow-empty -m "feat: a candidate" && git tag v1.3.0-rc1
   git commit -q --allow-empty -m "fix: two" && git tag v1.3.0
   echo '[git]' >cliff.toml
 )
