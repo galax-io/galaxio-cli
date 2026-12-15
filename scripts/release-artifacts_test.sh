@@ -53,6 +53,8 @@ cat >"$bin/git-cliff" <<'EOF'
 #!/usr/bin/env bash
 echo "git-cliff $*" >>"$FIX/log"
 [ ! -f "$FIX/cliff.fails" ] || exit 1
+# a revision range has two dots: a bare tag name is read as a commit id and refused, as git-cliff does
+case "${*: -1}" in v[0-9]*) [[ "${*: -1}" == *..* ]] || exit 1 ;; esac
 while [ $# -gt 0 ]; do
   [ "$1" != -o ] || echo "notes by cliff" >"$2"
   shift
@@ -318,6 +320,16 @@ new_case
 : >"$FIX/cliff.fails"
 WORKDIR="$src" run release v1.3.0
 check "release: when git-cliff fails no release is made" "$([ "$rc" -eq 1 ] && ! grep -q 'release create' "$FIX/log" && echo 0 || echo 1)" "rc=$rc out=$out log=$(log)"
+first="$tmp/first"
+mkdir -p "$first"
+(
+  cd "$first" && git init -q . && git config user.email t@example.org && git config user.name t
+  git commit -q --allow-empty -m "feat: one" && git tag v1.0.0
+  echo '[git]' >cliff.toml
+)
+new_case
+WORKDIR="$first" run release v1.0.0
+check "release: the first version has no previous one: git-cliff gets no range and the release is made" "$([ "$rc" -eq 0 ] && grep -qE '^git-cliff --offline --config cliff.toml --tag v1.0.0 --strip header -o [^ ]+$' "$FIX/log" && grep -q 'release create v1.0.0' "$FIX/log" && echo 0 || echo 1)" "rc=$rc out=$out log=$(log)"
 new_case
 WORKDIR="$nocliff" run release v1.3.0
 check "release: without cliff.toml GitHub generates the notes and git-cliff is not asked" "$([ "$rc" -eq 0 ] && grep -qE '^gh release create v1.3.0 .*--generate-notes' "$FIX/log" && ! grep -q '^git-cliff' "$FIX/log" && echo 0 || echo 1)" "rc=$rc out=$out log=$(log)"
