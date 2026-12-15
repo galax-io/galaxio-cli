@@ -21,7 +21,7 @@ body = """
 {%- endfor -%}
 # galaxio {{ version | trim_start_matches(pat="v") }}
 
-**Released {{ timestamp | date(format="%Y-%m-%d") }}** · {{ commits | length }} changes · {{ tasks | length }} tasks · {{ people | length }} contributors · [full diff {{ previous.version }}…{{ version }}](https://github.com/galax-io/galaxio-cli/compare/{{ previous.version }}...{{ version }})
+**Released {{ timestamp | date(format="%Y-%m-%d") }}** · {{ commits | length }} changes · {{ tasks | length }} tasks · {{ people | length }} contributors
 {% set breaking = commits | filter(attribute="breaking", value=true) %}
 {%- if breaking | length > 0 %}
 ## ⚠ Breaking changes

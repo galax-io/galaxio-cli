@@ -94,6 +94,10 @@ case "$command" in
       git-cliff --offline --config cliff.toml --tag "$tag" --strip header -o "$notes_file" ${range[@]+"${range[@]}"} ||
         refuse "git-cliff did not write the notes of $tag; the release is not made"
       [ -s "$notes_file" ] || refuse "git-cliff wrote no notes for $tag; the release is not made"
+      # the link is made here, not by git-cliff: its previous version is the one before by date, which for a patch of
+      # an older line is not the release of that line
+      [ -z "${since:-}" ] || [ -z "${GH_REPO:-}" ] ||
+        printf '\n[Full diff %s…%s](https://github.com/%s/compare/%s...%s)\n' "$since" "$tag" "$GH_REPO" "$since" "$tag" >>"$notes_file"
       notes=(--notes-file "$notes_file")
     fi
     gh release create "$tag" --draft --verify-tag --title "$tag" "${notes[@]}" || refuse "cannot make the release $tag"
