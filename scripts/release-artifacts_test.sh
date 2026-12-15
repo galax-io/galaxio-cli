@@ -43,9 +43,20 @@ case "$1 $2" in
     for a in "$@"; do [ "${a##*/}" != checksums.txt ] || cp "$a" "$FIX/checksums.sent"; done
     [ ! -f "$FIX/upload.fails" ] || exit 1
     ;;
+  "release create") : ;;
   "release edit" | "release delete-asset") : ;;
   *) exit 64 ;;
 esac
+EOF
+# git-cliff writes the notes it was asked for, or fails when $FIX/cliff.fails exists
+cat >"$bin/git-cliff" <<'EOF'
+#!/usr/bin/env bash
+echo "git-cliff $*" >>"$FIX/log"
+[ ! -f "$FIX/cliff.fails" ] || exit 1
+while [ $# -gt 0 ]; do
+  [ "$1" != -o ] || echo "notes by cliff" >"$2"
+  shift
+done
 EOF
 cat >"$bin/docker" <<'EOF'
 #!/usr/bin/env bash
@@ -59,7 +70,7 @@ case "$1 $2 $3" in
   *) exit 64 ;;
 esac
 EOF
-chmod +x "$bin/gh" "$bin/docker"
+chmod +x "$bin/gh" "$bin/docker" "$bin/git-cliff"
 
 files=(galaxio_1.3.0_darwin_arm64.tar.gz galaxio_1.3.0_linux_amd64.tar.gz galaxio_1.3.0_windows_amd64.zip)
 
@@ -95,7 +106,7 @@ dist() { # sets $d: a directory as goreleaser leaves it
 }
 run() { # sets $out, $rc and $outputs (what the step would export)
   : >"$FIX/output"
-  out="$(PATH="$bin:$PATH" GITHUB_OUTPUT="$FIX/output" bash "$script" "$@" 2>&1)"
+  out="$(cd "${WORKDIR:-.}" && PATH="$bin:$PATH" GITHUB_OUTPUT="$FIX/output" bash "$script" "$@" 2>&1)"
   rc=$?
   outputs="$(cat "$FIX/output")"
 }
@@ -274,6 +285,43 @@ new_case
 published v1.2.0
 run image v1.3.0 "$repo"
 check "image: a version whose release is not published gets no image" "$([ "$rc" -eq 1 ] && ! grep -q 'push=' <<<"$outputs" && echo 0 || echo 1)" "rc=$rc out=$out outputs=$outputs"
+
+# BCKLG-1297 — the GitHub Release of a pushed tag is made here, as a draft, with git-cliff's notes of the
+# commits since the previous version; a release that exists is left alone, so a rerun finishes the work.
+src="$tmp/src"
+mkdir -p "$src"
+(
+  cd "$src" && git init -q . && git config user.email t@example.org && git config user.name t
+  git commit -q --allow-empty -m "feat: one" && git tag v1.2.0
+  git commit -q --allow-empty -m "fix: two" && git tag v1.3.0
+  echo '[git]' >cliff.toml
+)
+nocliff="$tmp/nocliff"
+mkdir -p "$nocliff"
+(
+  cd "$nocliff" && git init -q . && git config user.email t@example.org && git config user.name t
+  git commit -q --allow-empty -m "feat: one" && git tag v1.3.0
+)
+new_case
+WORKDIR="$src" run release v1.3.0
+check "release: a tag without a GitHub Release gets a draft, tied to the tag, titled by it" "$([ "$rc" -eq 0 ] && grep -qE '^gh release create v1.3.0 .*--draft' "$FIX/log" && grep -q -- '--verify-tag' "$FIX/log" && grep -q -- '--title v1.3.0' "$FIX/log" && echo 0 || echo 1)" "rc=$rc out=$out log=$(log)"
+check "release: its notes are git-cliff's, of the commits since the previous version, from the history only" "$(grep -qE '^git-cliff --offline --config cliff.toml --tag v1.3.0 --strip header -o .* v1.2.0\.\.v1.3.0$' "$FIX/log" && grep -q -- '--notes-file' "$FIX/log" && ! grep -q -- '--generate-notes' "$FIX/log" && echo 0 || echo 1)" "$(log)"
+new_case
+release true
+WORKDIR="$src" run release v1.3.0
+check "release: a draft that exists is left alone" "$([ "$rc" -eq 0 ] && ! grep -q 'release create' "$FIX/log" && ! grep -q '^git-cliff' "$FIX/log" && echo 0 || echo 1)" "rc=$rc out=$out log=$(log)"
+new_case
+release false files
+WORKDIR="$src" run release v1.3.0
+check "release: a published release is left alone" "$([ "$rc" -eq 0 ] && ! grep -q 'release create' "$FIX/log" && echo 0 || echo 1)" "rc=$rc out=$out log=$(log)"
+new_case
+: >"$FIX/cliff.fails"
+WORKDIR="$src" run release v1.3.0
+check "release: when git-cliff fails no release is made" "$([ "$rc" -eq 1 ] && ! grep -q 'release create' "$FIX/log" && echo 0 || echo 1)" "rc=$rc out=$out log=$(log)"
+new_case
+WORKDIR="$nocliff" run release v1.3.0
+check "release: without cliff.toml GitHub generates the notes and git-cliff is not asked" "$([ "$rc" -eq 0 ] && grep -qE '^gh release create v1.3.0 .*--generate-notes' "$FIX/log" && ! grep -q '^git-cliff' "$FIX/log" && echo 0 || echo 1)" "rc=$rc out=$out log=$(log)"
+unset WORKDIR
 
 printf '\n%d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]

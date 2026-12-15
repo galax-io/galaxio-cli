@@ -1,23 +1,15 @@
 name: release
 
-# Publishes a version that is tagged and has a GitHub Release: its files, then its Docker image (BCKLG-1095).
-# release-build.yml calls it after the phase `publish`; the maintainer starts it by hand for a tag whose
-# publication did not finish. The workflow and scripts/release-artifacts.sh are those of the caller's commit,
-# the sources are those of the tag. A second run replaces no attached file and finishes what the first
-# left. A tag without a GitHub Release is not published here: run the phase `publish` again.
+# Publishes a version: its GitHub Release, its files, then its Docker image (BCKLG-1095, BCKLG-1297). A pushed
+# vX.Y.Z tag starts it; the tag is pushed by `scripts/release.sh` of galaxio-sdlc-backlog, and nothing else here
+# makes a tag. The maintainer starts it by hand for a tag whose publication did not finish: a second run
+# replaces no attached file and finishes what the first left. The workflow and scripts/release-artifacts.sh are
+# those of the run's commit, the sources are those of the tag. The checks the release needs are those of ci.yml,
+# which `release.sh` requires green on the commit it tags; the jobs below check the tagged source again.
 # No step uses the Actions cache: other workflows write to it, and it would end up in what is published.
 on:
-  workflow_call:
-    inputs:
-      tag:
-        description: "Existing vX.Y.Z tag to publish"
-        type: string
-        required: true
-    secrets:
-      DOCKER_USERNAME:
-        required: true
-      DOCKER_PASSWORD:
-        required: true
+  push:
+    tags: ['v[0-9]*.[0-9]*.[0-9]*']
   workflow_dispatch:
     inputs:
       tag:
@@ -43,11 +35,12 @@ jobs:
     outputs:
       version: ${{ steps.version.outputs.version }}
       sha: ${{ steps.version.outputs.sha }}
+      tag: ${{ steps.version.outputs.tag }}
     steps:
       # Checked before any ref of it is fetched: a dispatch input may hold anything.
       - name: Validate the tag name
         env:
-          TAG: ${{ inputs.tag }}
+          TAG: ${{ inputs.tag || github.ref_name }}
         run: |
           [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] \
             || { echo "::error::the tag is not shaped like vX.Y.Z"; exit 1; }
@@ -55,14 +48,14 @@ jobs:
       - name: Checkout tag and branches
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: refs/tags/${{ inputs.tag }}
+          ref: refs/tags/${{ inputs.tag || github.ref_name }}
           fetch-depth: 0
           persist-credentials: false
 
       - name: Validate tag placement and expose the version
         id: version
         env:
-          TAG: ${{ inputs.tag }}
+          TAG: ${{ inputs.tag || github.ref_name }}
         run: |
           set -euo pipefail
           version="${TAG#v}"
@@ -77,7 +70,54 @@ jobs:
           {
             echo "version=$version"
             echo "sha=$sha"
+            echo "tag=$TAG"
           } >> "$GITHUB_OUTPUT"
+
+  make-release:
+    name: make the GitHub Release
+    runs-on: ubuntu-latest
+    needs:
+      - guard
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout tag
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.guard.outputs.sha }}
+          fetch-depth: 0
+          fetch-tags: true
+          persist-credentials: false
+
+      # The notes of the release are git-cliff's, from cliff.toml of the tag.
+      - name: Install git-cliff (pinned, checksum-verified)
+        env:
+          GIT_CLIFF_VERSION: "2.14.2"
+          GIT_CLIFF_SHA512: "26d1f7c8ea2400f2ccb0b2e7f321635f600b583bf4cd1f7afaa5e8c24068ad1088a2504e0a4d9f4333d4bb20a80329327d9462634343ee3af91e1a7fbdc6f18a"
+        run: |
+          set -euo pipefail
+          asset="git-cliff-${GIT_CLIFF_VERSION}-x86_64-unknown-linux-gnu.tar.gz"
+          cd "$RUNNER_TEMP"
+          curl -fsSLO "https://github.com/orhun/git-cliff/releases/download/v${GIT_CLIFF_VERSION}/${asset}"
+          echo "${GIT_CLIFF_SHA512}  ${asset}" | sha512sum -c -
+          tar -xzf "${asset}"
+          mkdir -p "$RUNNER_TEMP/bin"
+          install -m 0755 "git-cliff-${GIT_CLIFF_VERSION}/git-cliff" "$RUNNER_TEMP/bin/git-cliff"
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+
+      # The script of the run's commit, outside the sources, as in the jobs below.
+      - name: Take the publication script
+        env:
+          TOOLING_SHA: ${{ github.sha }}
+        run: git show "$TOOLING_SHA:scripts/release-artifacts.sh" > "$RUNNER_TEMP/release-artifacts.sh"
+
+      - name: Make the release, a draft until its files are attached
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ needs.guard.outputs.tag }}
+        run: bash "$RUNNER_TEMP/release-artifacts.sh" release "$TAG"
 
   verify:
     name: release verification
@@ -192,6 +232,7 @@ jobs:
     runs-on: ubuntu-latest
     needs:
       - guard
+      - make-release
       - verify
       - shell-suites
       - docker-image
@@ -201,7 +242,7 @@ jobs:
     env:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
-      TAG: ${{ inputs.tag }}
+      TAG: ${{ needs.guard.outputs.tag }}
     steps:
       - name: Checkout tag
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -234,7 +275,7 @@ jobs:
         uses: goreleaser/goreleaser-action@a4f02ab5355a589de60d917a659ce617ed19b3de # v7.3.0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          GORELEASER_CURRENT_TAG: ${{ inputs.tag }}
+          GORELEASER_CURRENT_TAG: ${{ needs.guard.outputs.tag }}
         with:
           distribution: goreleaser
           version: "~> v2"
@@ -289,7 +330,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-          TAG: ${{ inputs.tag }}
+          TAG: ${{ needs.guard.outputs.tag }}
         run: bash "$RUNNER_TEMP/release-artifacts.sh" image "$TAG" galaxioteam/galaxio
 
       - name: Prepare image metadata

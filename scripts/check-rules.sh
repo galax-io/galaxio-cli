@@ -36,7 +36,7 @@ sections() { # file, headings... — each heading is in the file
 
 if [ -f AGENTS.md ]; then
   sections AGENTS.md Role Stack Commands Structure "Test Model" Boundaries
-  # The lines scripts/release-phase.sh takes its checks from.
+  # The lines of the checks a release needs besides the engine's: ci.yml runs each of them.
   grep -qE '^# (test|release-check)[[:space:]]+[^[:space:]]' AGENTS.md ||
     report "MISSING AGENTS.md: a '# test' or '# release-check' line under ## Commands"
   grep -qE '^# lint[[:space:]]' AGENTS.md &&

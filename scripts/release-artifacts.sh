@@ -1,9 +1,12 @@
 #!/usr/bin/env bash
 #
-# release-artifacts.sh — what .github/workflows/release.yml writes for a version (BCKLG-1095): the files
-# of its GitHub Release, the publication of its draft and the tags of its Docker image. The release itself
-# is made by the phase `publish` of release-build.yml (release-phase.sh).
+# release-artifacts.sh — what .github/workflows/release.yml writes for a version (BCKLG-1095, BCKLG-1297): its
+# GitHub Release, the files of it, the publication of its draft and the tags of its Docker image. A pushed
+# tag starts the workflow; nothing else makes a tag or a release here.
 #
+#   release <tag>               the GitHub Release of the tag as a draft, when it has none: git-cliff's notes of
+#                               the commits since the previous version (GitHub's generated ones without a
+#                               cliff.toml); a release that exists is left alone
 #   assets  <tag>               whether the files have to be built: writes build=true|false
 #   upload  <tag> <dist>        the files of <dist>/checksums.txt the release does not have, then a
 #                               checksums.txt of the files it has; an attached file is never replaced
@@ -12,9 +15,9 @@
 #   image   <tag> <repository>  an X.Y.Z that is in the registry is not built again: X.Y and latest are
 #                               pointed at it and push=false is written; otherwise push=true and tags<<EOF
 #
-# The release of a tag is the one the phase `publish` of release-build.yml made; for a tag without one,
-# run that phase again. The step outputs go to $GITHUB_OUTPUT (default: stdout). gh reads GH_TOKEN and
-# GH_REPO.
+# The other commands work on the release `release` made; for a tag without one, run `release` first. `release`
+# runs in a checkout of the tag with its history. The step outputs go to $GITHUB_OUTPUT (default: stdout). gh
+# reads GH_TOKEN and GH_REPO.
 # X.Y and latest belong to the highest published release, so an older version never takes them back.
 # Exit: 0 done | 1 refused or failed | 2 wrong usage.
 
@@ -23,9 +26,9 @@ set -euo pipefail
 command="${1:-}"
 tag="${2:-}"
 case "$command:$#" in
-  assets:2 | publish:2 | upload:3 | image:3) ;;
+  release:2 | assets:2 | publish:2 | upload:3 | image:3) ;;
   *)
-    echo "usage: release-artifacts.sh assets|publish <vX.Y.Z> | upload <vX.Y.Z> <dist> | image <vX.Y.Z> <repository>" >&2
+    echo "usage: release-artifacts.sh release|assets|publish <vX.Y.Z> | upload <vX.Y.Z> <dist> | image <vX.Y.Z> <repository>" >&2
     exit 2
     ;;
 esac
@@ -44,7 +47,7 @@ refuse() {
 release=""
 read_release() { # sets $release: {isDraft, assets}
   release="$(gh release view "$tag" --json isDraft,assets)" ||
-    refuse "cannot read the GitHub Release $tag; the phase publish of release-build makes it"
+    refuse "cannot read the GitHub Release $tag; run release-artifacts.sh release $tag first"
 }
 is_draft() { [ "$(jq -r '.isDraft' <<<"$release")" = true ]; }
 attached() { jq -r '.assets[] | select(.state == "uploaded") | .name' <<<"$release"; }
@@ -75,6 +78,25 @@ published_versions() { # X.Y.Z of every published release, one per line
 highest() { sort -t. -k1,1n -k2,2n -k3,3n | tail -n 1; }
 
 case "$command" in
+  release)
+    if gh release view "$tag" >/dev/null 2>&1; then
+      echo "release-artifacts: $tag has a GitHub Release already"
+      exit 0
+    fi
+    notes=(--generate-notes)
+    if [ -f cliff.toml ]; then
+      notes_file="$(mktemp)"
+      range="$tag"
+      since="$(git describe --tags --abbrev=0 --match 'v[0-9]*.[0-9]*.[0-9]*' --exclude "$tag" "$tag" 2>/dev/null)" && range="$since..$tag"
+      # --offline: the history is enough, and a call of the GitHub API would need a token and could fail the release.
+      git-cliff --offline --config cliff.toml --tag "$tag" --strip header -o "$notes_file" "$range" ||
+        refuse "git-cliff did not write the notes of $tag; the release is not made"
+      [ -s "$notes_file" ] || refuse "git-cliff wrote no notes for $tag; the release is not made"
+      notes=(--notes-file "$notes_file")
+    fi
+    gh release create "$tag" --draft --verify-tag --title "$tag" "${notes[@]}" || refuse "cannot make the release $tag"
+    ;;
+
   assets)
     read_release
     build=true

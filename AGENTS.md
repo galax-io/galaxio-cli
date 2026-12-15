@@ -66,14 +66,12 @@ One version, the same binary in every channel; how users install it is in `docs/
 
 ## Release
 
-The maintainer releases from `galax-io/galaxio-sdlc-backlog`, in one of two ways:
+The maintainer releases from `galax-io/galaxio-sdlc-backlog` with `scripts/release.sh galaxio-cli [vX.Y.Z]`: with no
+version given, `git-cliff --bumped-version` computes it from the conventional commits (`cliff.toml`); a patch is tagged
+on `release/X.Y.0` after a cherry-pick. It requires the checks of `ci.yml` green on the commit it tags; every
+`# release-check` line of this file runs there.
 
-- `scripts/release-build.sh <milestone>` — the release of a business milestone: the next minor `vX.Y.0`; it starts
-  `release-build.yml` here with `prepare` (cuts `release/X.Y.0` from `main`, runs the checks) and then `publish`
-  (the tag and the GitHub Release);
-- `scripts/release.sh galaxio-cli [vX.Y.Z]` — this repository alone; with no version given, `git-cliff --bumped-version`
-  computes it from the conventional commits (`cliff.toml`); a patch is tagged on `release/X.Y.0` after a cherry-pick.
-
-`publish` calls `release.yml`, which attaches the GoReleaser files and pushes the Docker image. A pushed tag starts
-nothing here: after `release.sh`, start `release.yml` by hand for the tag, or the release has no files and no image
-(galax-io/galaxio-sdlc-backlog#1232; releases by tag: galax-io/galaxio-sdlc-backlog#1297).
+The pushed `vX.Y.Z` tag starts `release.yml`: it makes the draft GitHub Release with git-cliff's notes, attaches the
+GoReleaser files, publishes the release and pushes the Docker image. A publication that did not finish is started
+again by hand: `release.yml` with the existing tag. While galax-io/galaxio-sdlc-backlog#1297 is open, the release
+build of a milestone (`scripts/release-build.sh`) skips this repository: it has no `release-build.yml`.
