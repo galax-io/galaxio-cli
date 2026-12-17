@@ -58,6 +58,7 @@ EOF
 cat >"$bin/git-cliff" <<'EOF'
 #!/usr/bin/env bash
 echo "git-cliff $*" >>"$FIX/log"
+echo "${GITHUB_TOKEN-unset}" >"$FIX/cliff.token"
 [ ! -f "$FIX/cliff.fails" ] || exit 1
 # a revision range has two dots: a bare tag name is read as a commit id and refused, as git-cliff does
 case "${*: -1}" in v[0-9]*) [[ "${*: -1}" == *..* ]] || exit 1 ;; esac
@@ -114,7 +115,7 @@ dist() { # sets $d: a directory as goreleaser leaves it
 }
 run() { # sets $out, $rc and $outputs (what the step would export)
   : >"$FIX/output"
-  out="$(cd "${WORKDIR:-.}" && PATH="$bin:$PATH" GITHUB_OUTPUT="$FIX/output" GH_REPO=galax-io/galaxio-cli bash "$script" "$@" 2>&1)"
+  out="$(cd "${WORKDIR:-.}" && PATH="$bin:$PATH" GITHUB_OUTPUT="$FIX/output" GH_REPO=galax-io/galaxio-cli GH_TOKEN=run-token bash "$script" "$@" 2>&1)"
   rc=$?
   outputs="$(cat "$FIX/output")"
 }
@@ -314,7 +315,8 @@ mkdir -p "$nocliff"
 new_case
 WORKDIR="$src" run release v1.3.0
 check "release: a tag without a GitHub Release gets a draft, tied to the tag, titled by it" "$([ "$rc" -eq 0 ] && grep -qE '^gh release create v1.3.0 .*--draft' "$FIX/log" && grep -q -- '--verify-tag' "$FIX/log" && grep -q -- '--title v1.3.0' "$FIX/log" && echo 0 || echo 1)" "rc=$rc out=$out log=$(log)"
-check "release: its notes are git-cliff's, of the commits since the previous version, from the history only" "$(grep -qE '^git-cliff --offline --config cliff.toml --tag v1.3.0 --strip header -o .* v1.2.0\.\.v1.3.0$' "$FIX/log" && grep -q -- '--notes-file' "$FIX/log" && ! grep -q -- '--generate-notes' "$FIX/log" && echo 0 || echo 1)" "$(log)"
+check "release: its notes are git-cliff's, of the commits since the previous version, from the history only" "$(grep -qE '^git-cliff --config cliff.toml --tag v1.3.0 --strip header -o .* v1.2.0\.\.v1.3.0$' "$FIX/log" && grep -q -- '--notes-file' "$FIX/log" && ! grep -q -- '--generate-notes' "$FIX/log" && echo 0 || echo 1)" "$(log)"
+check "release: git-cliff asks the API with the token of the run, which is the one the step is given" "$(grep -qx 'run-token' "$FIX/cliff.token" && echo 0 || echo 1)" "token=$(cat "$FIX/cliff.token" 2>/dev/null)"
 check "release: its notes end with a link to the diff from the previous version, as the repository says it" "$(grep -qF '[Full diff v1.2.0…v1.3.0](https://github.com/galax-io/galaxio-cli/compare/v1.2.0...v1.3.0)' "$FIX/notes.out" && echo 0 || echo 1)" "notes=$(cat "$FIX/notes.out" 2>/dev/null)"
 new_case
 release true
@@ -337,7 +339,7 @@ mkdir -p "$first"
 )
 new_case
 WORKDIR="$first" run release v1.0.0
-check "release: the first version has no previous one: git-cliff gets no range and the release is made" "$([ "$rc" -eq 0 ] && grep -qE '^git-cliff --offline --config cliff.toml --tag v1.0.0 --strip header -o [^ ]+$' "$FIX/log" && grep -q 'release create v1.0.0' "$FIX/log" && echo 0 || echo 1)" "rc=$rc out=$out log=$(log)"
+check "release: the first version has no previous one: git-cliff gets no range and the release is made" "$([ "$rc" -eq 0 ] && grep -qE '^git-cliff --config cliff.toml --tag v1.0.0 --strip header -o [^ ]+$' "$FIX/log" && grep -q 'release create v1.0.0' "$FIX/log" && echo 0 || echo 1)" "rc=$rc out=$out log=$(log)"
 check "release: the notes of the first version have no link to a diff" "$(grep -q 'compare/' "$FIX/notes.out" && echo 1 || echo 0)" "notes=$(cat "$FIX/notes.out" 2>/dev/null)"
 new_case
 WORKDIR="$nocliff" run release v1.3.0
