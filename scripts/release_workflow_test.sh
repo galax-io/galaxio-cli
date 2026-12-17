@@ -81,13 +81,14 @@ check 'the tag comes from the input or from the pushed ref' contains "$RELEASE" 
 check 'release-build and the phase script are gone' test ! -e "$ROOT/.github/workflows/release-build.yml" -a ! -e "$ROOT/scripts/release-phase.sh" -a ! -e "$ROOT/scripts/release-phase_test.sh"
 check 'the release is made by the tested script' job_has "$RELEASE" make-release 'release-artifacts\.sh" release'
 check 'the release is made with the right to write it' job_has "$RELEASE" make-release '^      contents: write$'
+check 'the release job reads pull requests, which git-cliff asks the API for' job_has "$RELEASE" make-release '^      pull-requests: read$'
 check 'the release is made after the guard' job_needs "$RELEASE" make-release guard
 check 'git-cliff is pinned and checksum-verified' contains "$RELEASE" 'GIT_CLIFF_SHA512'
 check 'release files wait for the release' job_needs "$RELEASE" publish-assets make-release
 # Two versions published at once could each take itself for the latest: one publication at a time.
 check 'publications of different versions do not run at once' contains "$RELEASE" '^  group: release-artifacts$'
 check 'the release branch is compared as text, not as a pattern' contains "$RELEASE" 'grep -qxF "\$release_branch"'
-check 'release workflow asks for no permission its caller does not grant' lacks "$RELEASE" '^[[:space:]]+(issues|pull-requests|packages|id-token|actions):'
+check 'release workflow asks for no permission its caller does not grant' lacks "$RELEASE" '^[[:space:]]+(issues|packages|id-token|actions|checks|deployments):'
 check 'release does not require a version-named milestone' lacks "$RELEASE" 'check-linkage\.sh --for-tag'
 check 'release verifies the tagged source' contains "$RELEASE" 'go test -race -coverprofile=coverage\.out ./\.\.\.'
 check 'release verifies integration tests' contains "$RELEASE" 'go test -tags=integration -race -count=1 ./\.\.\.'

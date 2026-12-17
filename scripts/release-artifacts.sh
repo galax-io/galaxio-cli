@@ -90,8 +90,9 @@ case "$command" in
       # up to the checked-out tag (a bare tag name is no range for it)
       range=()
       since="$(git describe --tags --abbrev=0 --match 'v[0-9]*.[0-9]*.[0-9]*' --exclude 'v*-*' --exclude "$tag" "$tag" 2>/dev/null)" && range=("$since..$tag")
-      # --offline: the history is enough, and a call of the GitHub API would need a token and could fail the release.
-      git-cliff --offline --config cliff.toml --tag "$tag" --strip header -o "$notes_file" ${range[@]+"${range[@]}"} ||
+      # cliff.toml asks the GitHub API for the login and the pull request of each change, with the token of the run; a
+      # call that fails fails the release, which is started again by hand.
+      GITHUB_TOKEN="${GH_TOKEN:-}" git-cliff --config cliff.toml --tag "$tag" --strip header -o "$notes_file" ${range[@]+"${range[@]}"} ||
         refuse "git-cliff did not write the notes of $tag; the release is not made"
       [ -s "$notes_file" ] || refuse "git-cliff wrote no notes for $tag; the release is not made"
       # the link is made here, not by git-cliff: its previous version is the one before by date, which for a patch of

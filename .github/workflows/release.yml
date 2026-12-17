@@ -81,6 +81,8 @@ jobs:
     timeout-minutes: 10
     permissions:
       contents: write
+      # git-cliff asks the API for the pull request and the login of each change
+      pull-requests: read
     steps:
       - name: Checkout tag
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
