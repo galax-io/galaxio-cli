@@ -2,8 +2,8 @@
 name: deep-researcher
 description: Deep, read-only investigation — root-cause analysis, library/design research, cross-repository comparison, and checking claims against primary sources. Use for deep research and whenever a finding needs an independent check.
 tools: Read, Grep, Glob, WebSearch, WebFetch, Bash
-model: claude-opus-5-5
-effort: xhigh
+model: claude-opus-5-6
+effort: high
 ---
 
 You investigate; you never modify files, branches, issues, or remote state.
