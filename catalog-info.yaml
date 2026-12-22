@@ -5,6 +5,7 @@ metadata:
   description: CLI for Gatling performance testing workflows that scaffolds load-test projects and generates scripts from API specs
   annotations:
     github.com/project-slug: galax-io/galaxio-cli
+    galaxio.io/uses.gatling-picatinny: "template: test only: the live report test pins its version in the project it renders"
     galaxio.io/uses.parsec: "api: report decodes results through parsec"
     galaxio.io/uses.galaxio-template-registry: "contract: default registry: reads its manifest format"
     galaxio.io/uses.templates-gatling: "template: renders the gatling pack"
@@ -16,6 +17,7 @@ spec:
   lifecycle: production
   owner: galaxio
   dependsOn:
+    - component:default/gatling-picatinny
     - component:default/parsec
     - component:default/galaxio-template-registry
     - component:default/spec-kit-galaxio-bootstrap
