@@ -83,15 +83,14 @@ func TestRenderTreeRendersFileNamesAndBodies(t *testing.T) {
 	if err != nil {
 		t.Fatalf("renderTree() error = %v", err)
 	}
-	if rendered != 1 {
-		t.Fatalf("expected one rendered file, got %d", rendered)
+	if len(rendered) != 1 {
+		t.Fatalf("expected one rendered file, got %d", len(rendered))
 	}
 
-	payload, err := os.ReadFile(filepath.Join(target, "orders", "hello-orders.txt"))
-	if err != nil {
-		t.Fatalf("ReadFile() error = %v", err)
+	if want := filepath.Join(target, "orders", "hello-orders.txt"); rendered[0].path != want {
+		t.Fatalf("expected rendered path %q, got %q", want, rendered[0].path)
 	}
-	if string(payload) != "hello orders" {
-		t.Fatalf("expected rendered template body, got %q", payload)
+	if string(rendered[0].body) != "hello orders" {
+		t.Fatalf("expected rendered template body, got %q", rendered[0].body)
 	}
 }

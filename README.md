@@ -49,7 +49,7 @@ Global flags apply to every command: `--no-color` (or `NO_COLOR`), `-v`/`--verbo
 | Command | Purpose | Key flags | Reference |
 | --- | --- | --- | --- |
 | `galaxio template list` | List templates from a registry | `--registry`, `-o text\|json` | [CLI Reference](docs/reference/cli.md#galaxio-template-list) |
-| `galaxio template init <template>` | Render a project from a template | `-d`/`--destination`, `--registry`, `--values`, `--set`, `-o text\|json` | [CLI Reference](docs/reference/cli.md#galaxio-template-init) |
+| `galaxio template init <template>` | Render a project from a template | `-d`/`--destination`, `--registry`, `--values`, `--set`, `--overwrite`, `-o text\|json` | [CLI Reference](docs/reference/cli.md#galaxio-template-init) |
 | `galaxio template configure` | Show or save persistent registry settings | `--registry`, `--show` | [CLI Reference](docs/reference/cli.md#galaxio-template-configure) |
 | `galaxio template validate <source>` | Validate a template pack and its templates | `-o text\|json` | [CLI Reference](docs/reference/cli.md#galaxio-template-validate) |
 | `galaxio template clear-cache` | Remove cached remote template archives | Global flags only | [CLI Reference](docs/reference/cli.md#galaxio-template-clear-cache) |

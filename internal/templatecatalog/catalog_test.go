@@ -10,6 +10,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -1312,4 +1313,146 @@ type roundTripFunc func(*http.Request) (*http.Response, error)
 
 func (fn roundTripFunc) RoundTrip(req *http.Request) (*http.Response, error) {
 	return fn(req)
+}
+
+func TestRenderIntoEmptyDirectoryKeepsTheLastOfTwoMappings(t *testing.T) {
+	registryRoot, packRoot := writeRenderablePack(t)
+	writeFile(t, filepath.Join(packRoot, "renderable"), templateFileName, `apiVersion: galaxio.io/v1
+kind: Template
+name: renderable
+engine: go-template
+inputs:
+  Name:
+    type: string
+    default: orders
+files:
+  - from: base
+    to: .
+  - from: overlay
+    to: .
+`)
+	writeFile(t, filepath.Join(packRoot, "renderable", "base"), "build.txt", "base\n")
+	writeFile(t, filepath.Join(packRoot, "renderable", "overlay"), "build.txt", "overlay\n")
+	destination := t.TempDir()
+
+	for _, run := range []string{"first", "repeated"} {
+		if _, err := (SourceFetcher{}).Render(context.Background(), RenderOptions{
+			RegistrySource: registryRoot,
+			TemplateName:   "examples/renderable",
+			Destination:    destination,
+		}); err != nil {
+			t.Fatalf("%s render: %v", run, err)
+		}
+		payload, err := os.ReadFile(filepath.Join(destination, "build.txt"))
+		if err != nil {
+			t.Fatalf("read rendered file: %v", err)
+		}
+		if string(payload) != "overlay\n" {
+			t.Fatalf("%s render left %q", run, payload)
+		}
+	}
+}
+
+func TestRenderAsksBeforeReplacingChangedFiles(t *testing.T) {
+	registryRoot, _ := writeRenderablePack(t)
+	for _, tc := range []struct {
+		name      string
+		overwrite func([]string) bool
+		want      string
+	}{
+		{name: "nobody to ask", want: "my edit\n"},
+		{name: "no", overwrite: func([]string) bool { return false }, want: "my edit\n"},
+		{name: "yes", overwrite: func([]string) bool { return true }, want: "hello orders\n"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			destination := t.TempDir()
+			writeFile(t, destination, "orders.txt", "my edit\n")
+
+			_, err := SourceFetcher{}.Render(context.Background(), RenderOptions{
+				RegistrySource: registryRoot,
+				TemplateName:   "examples/renderable",
+				Destination:    destination,
+				Values:         map[string]string{"Name": "orders"},
+				Overwrite:      tc.overwrite,
+			})
+
+			if tc.name == "yes" {
+				if err != nil {
+					t.Fatalf("Render() error = %v", err)
+				}
+			} else {
+				var existing ExistingFilesError
+				if !errors.As(err, &existing) {
+					t.Fatalf("Render() error = %v, want ExistingFilesError", err)
+				}
+				if existing.Destination != destination || !slices.Equal(existing.Files, []string{"orders.txt"}) {
+					t.Fatalf("unexpected refusal: %#v", existing)
+				}
+				if message := err.Error(); !strings.Contains(message, "orders.txt") || !strings.Contains(message, "nothing was written") {
+					t.Fatalf("refusal says %q", message)
+				}
+			}
+			payload, err := os.ReadFile(filepath.Join(destination, "orders.txt"))
+			if err != nil {
+				t.Fatalf("read existing file: %v", err)
+			}
+			if string(payload) != tc.want {
+				t.Fatalf("orders.txt = %q, want %q", payload, tc.want)
+			}
+		})
+	}
+}
+
+func TestRenderWritesNothingWhenItCannotRenderEverything(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		prepare func(t *testing.T, templateFiles string, destination string)
+		want    string
+	}{
+		{
+			name: "a later file of the template is broken",
+			prepare: func(t *testing.T, templateFiles string, _ string) {
+				writeFile(t, templateFiles, "z.txt", "{{ .Unknown }}\n")
+			},
+			want: "Unknown",
+		},
+		{
+			name: "a directory stands where the template has a file",
+			prepare: func(t *testing.T, _ string, destination string) {
+				writeFile(t, filepath.Join(destination, "orders.txt"), "mine.txt", "mine\n")
+			},
+			want: "orders.txt",
+		},
+		{
+			name: "a file stands where the template has a directory",
+			prepare: func(t *testing.T, templateFiles string, destination string) {
+				writeFile(t, filepath.Join(templateFiles, "docs"), "b.txt", "b\n")
+				writeFile(t, destination, "docs", "mine\n")
+			},
+			want: "docs",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			registryRoot, packRoot := writeRenderablePack(t)
+			templateFiles := filepath.Join(packRoot, "renderable", "files")
+			writeFile(t, templateFiles, "a.txt", "a\n")
+			destination := t.TempDir()
+			tc.prepare(t, templateFiles, destination)
+
+			_, err := SourceFetcher{}.Render(context.Background(), RenderOptions{
+				RegistrySource: registryRoot,
+				TemplateName:   "examples/renderable",
+				Destination:    destination,
+				Values:         map[string]string{"Name": "orders"},
+				Overwrite:      func([]string) bool { return true },
+			})
+
+			if err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("Render() error = %v, want one naming %q", err, tc.want)
+			}
+			if _, err := os.Stat(filepath.Join(destination, "a.txt")); !errors.Is(err, os.ErrNotExist) {
+				t.Fatalf("a.txt was written although the project cannot be rendered: %v", err)
+			}
+		})
+	}
 }
