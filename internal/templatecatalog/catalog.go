@@ -14,6 +14,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"text/template"
 
@@ -112,6 +113,22 @@ type RenderOptions struct {
 	TemplateName   string
 	Destination    string
 	Values         map[string]string
+	// Overwrite decides whether the named files of the destination, whose
+	// content differs from the template's, are replaced. Without it, or when it
+	// says no, Render writes nothing and returns ExistingFilesError.
+	Overwrite func(files []string) bool
+}
+
+// ExistingFilesError reports files of the destination that rendering would
+// have changed. Nothing was written.
+type ExistingFilesError struct {
+	Destination string
+	Files       []string
+}
+
+func (e ExistingFilesError) Error() string {
+	return fmt.Sprintf("%s has files that differ from the template: %s; nothing was written",
+		e.Destination, strings.Join(e.Files, ", "))
 }
 
 // RenderResult describes rendered template output.
@@ -273,6 +290,16 @@ func (f SourceFetcher) Render(ctx context.Context, opts RenderOptions) (RenderRe
 	if err != nil {
 		return RenderResult{}, err
 	}
+	changed, err := changedFiles(absDestination, files)
+	if err != nil {
+		return RenderResult{}, err
+	}
+	if len(changed) > 0 && (opts.Overwrite == nil || !opts.Overwrite(changed)) {
+		return RenderResult{}, ExistingFilesError{Destination: absDestination, Files: changed}
+	}
+	if err := writeFiles(files); err != nil {
+		return RenderResult{}, err
+	}
 
 	return RenderResult{
 		Template:    ref.Name,
@@ -280,7 +307,7 @@ func (f SourceFetcher) Render(ctx context.Context, opts RenderOptions) (RenderRe
 		PackVersion: ref.PackVersion,
 		Source:      ref.Source,
 		Destination: absDestination,
-		Files:       files,
+		Files:       len(files),
 		Status:      "rendered",
 	}, nil
 }
@@ -695,12 +722,19 @@ func templateData(manifest Template, overrides map[string]string) map[string]any
 	return data
 }
 
-func renderTemplateFiles(templateRoot string, destination string, manifest Template, data map[string]any) (int, error) {
-	var rendered int
+// renderedFile is one file of a rendered template that is not written yet.
+type renderedFile struct {
+	path string
+	body []byte
+	mode os.FileMode
+}
+
+func renderTemplateFiles(templateRoot string, destination string, manifest Template, data map[string]any) ([]renderedFile, error) {
+	var rendered []renderedFile
 	for _, mapping := range manifest.Files {
 		ok, err := shouldRenderMapping(mapping, data)
 		if err != nil {
-			return 0, err
+			return nil, err
 		}
 		if !ok {
 			continue
@@ -708,20 +742,20 @@ func renderTemplateFiles(templateRoot string, destination string, manifest Templ
 		sourceRoot := filepath.Join(templateRoot, filepath.FromSlash(mapping.From))
 		renderedTo, err := renderString("mapping to", mapping.To, data)
 		if err != nil {
-			return 0, err
+			return nil, err
 		}
 		targetRoot := filepath.Join(destination, filepath.FromSlash(renderedTo))
-		count, err := renderTree(sourceRoot, targetRoot, data)
+		files, err := renderTree(sourceRoot, targetRoot, data)
 		if err != nil {
-			return 0, err
+			return nil, err
 		}
-		rendered += count
+		rendered = append(rendered, files...)
 	}
 	return rendered, nil
 }
 
-func renderTree(sourceRoot string, targetRoot string, data map[string]any) (int, error) {
-	var rendered int
+func renderTree(sourceRoot string, targetRoot string, data map[string]any) ([]renderedFile, error) {
+	var rendered []renderedFile
 	err := filepath.WalkDir(sourceRoot, func(path string, entry os.DirEntry, err error) error {
 		if err != nil {
 			return err
@@ -755,19 +789,56 @@ func renderTree(sourceRoot string, targetRoot string, data map[string]any) (int,
 		if err != nil {
 			return err
 		}
-		if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
-			return err
-		}
-		if err := os.WriteFile(target, []byte(body), info.Mode()); err != nil {
-			return err
-		}
-		rendered++
+		rendered = append(rendered, renderedFile{path: target, body: []byte(body), mode: info.Mode()})
 		return nil
 	})
 	if err != nil {
-		return 0, err
+		return nil, err
 	}
 	return rendered, nil
+}
+
+// changedFiles names, relative to destination, the files that exist with other
+// content than the template leaves there. A template may render one path more
+// than once, and the last one stays.
+func changedFiles(destination string, files []renderedFile) ([]string, error) {
+	final := make(map[string][]byte, len(files))
+	for _, file := range files {
+		final[file.path] = file.body
+	}
+
+	var changed []string
+	for path, body := range final {
+		existing, err := os.ReadFile(path)
+		if errors.Is(err, os.ErrNotExist) {
+			continue
+		}
+		if err != nil {
+			return nil, err
+		}
+		if bytes.Equal(existing, body) {
+			continue
+		}
+		relative, err := filepath.Rel(destination, path)
+		if err != nil {
+			return nil, err
+		}
+		changed = append(changed, filepath.ToSlash(relative))
+	}
+	slices.Sort(changed)
+	return changed, nil
+}
+
+func writeFiles(files []renderedFile) error {
+	for _, file := range files {
+		if err := os.MkdirAll(filepath.Dir(file.path), 0o755); err != nil {
+			return err
+		}
+		if err := os.WriteFile(file.path, file.body, file.mode); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func renderString(name string, value string, data map[string]any) (string, error) {

@@ -308,7 +308,19 @@ galaxio template init <template> [flags]
 | `--registry` | — | `string` | `""` | Registry source override. |
 | `--values` | — | `string` | `""` | Path to a YAML file mapping input keys to values. |
 | `--set` | — | `[]string` | `nil` | Inline `Key=Value` override (repeatable; overrides `--values`). |
+| `--overwrite` | — | `bool` | `false` | Replace existing files that differ from the template, without a question. |
 | `--output` | `-o` | `string` | `text` | `text`, `json` |
+
+**Existing files**
+
+A file is in the way when the template renders it and the destination has it with other content. Files the template does not render, and files with the same content, are never in the way.
+
+| Files in the way | Behavior |
+| --- | --- |
+| None | Renders the template. |
+| Some, with `--overwrite` | Renders the template and replaces them. |
+| Some, on a terminal | Lists them on stderr and asks `Overwrite them? [y/N]`. `y` or `yes` replaces them; any other answer writes nothing and exits `1`. |
+| Some, without a terminal on stdin and stderr | Writes nothing, names them on stderr and exits `1`. |
 
 **Output**
 
@@ -334,7 +346,7 @@ galaxio template init <template> [flags]
 
 - `0` on success (including placeholder templates).
 - `2` when `<template>` is missing or extra positional args are passed, `--values` file cannot be read or decoded, a `--set` entry lacks `Key=Value` or has an empty key, `-o` is invalid, or the template is not found.
-- `1` on registry/pack/template fetch, validation, or rendering errors.
+- `1` on registry/pack/template fetch, validation, or rendering errors, and when existing files differ from the template and were not to be replaced.
 
 **Defaults / Limits**
 

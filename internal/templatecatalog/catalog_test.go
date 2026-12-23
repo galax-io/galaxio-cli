@@ -1313,3 +1313,41 @@ type roundTripFunc func(*http.Request) (*http.Response, error)
 func (fn roundTripFunc) RoundTrip(req *http.Request) (*http.Response, error) {
 	return fn(req)
 }
+
+func TestRenderIntoEmptyDirectoryKeepsTheLastOfTwoMappings(t *testing.T) {
+	registryRoot, packRoot := writeRenderablePack(t)
+	writeFile(t, filepath.Join(packRoot, "renderable"), templateFileName, `apiVersion: galaxio.io/v1
+kind: Template
+name: renderable
+engine: go-template
+inputs:
+  Name:
+    type: string
+    default: orders
+files:
+  - from: base
+    to: .
+  - from: overlay
+    to: .
+`)
+	writeFile(t, filepath.Join(packRoot, "renderable", "base"), "build.txt", "base\n")
+	writeFile(t, filepath.Join(packRoot, "renderable", "overlay"), "build.txt", "overlay\n")
+	destination := t.TempDir()
+
+	for _, run := range []string{"first", "repeated"} {
+		if _, err := (SourceFetcher{}).Render(context.Background(), RenderOptions{
+			RegistrySource: registryRoot,
+			TemplateName:   "examples/renderable",
+			Destination:    destination,
+		}); err != nil {
+			t.Fatalf("%s render: %v", run, err)
+		}
+		payload, err := os.ReadFile(filepath.Join(destination, "build.txt"))
+		if err != nil {
+			t.Fatalf("read rendered file: %v", err)
+		}
+		if string(payload) != "overlay\n" {
+			t.Fatalf("%s render left %q", run, payload)
+		}
+	}
+}

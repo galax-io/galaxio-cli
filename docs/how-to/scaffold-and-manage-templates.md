@@ -35,6 +35,16 @@ If you maintain standard team defaults across projects, put them in a YAML file 
 galaxio template init gatling/scala-sbt --values ./values.yaml --set Name=orders-api -d ./perf-tests
 ```
 
+## Render into a directory that already has files
+
+If the directory has files that differ from the template, `template init` lists them and asks before it replaces them. Answer `n`, or press Enter, to keep every file as it is.
+
+In a script or a CI job there is no one to ask, so the command writes nothing and exits `1`. If you want the template's version of those files, commit your changes and pass `--overwrite`:
+
+```sh
+galaxio template init gatling/scala-sbt -d ./perf-tests --overwrite
+```
+
 ## Use a private or local registry
 
 If you want to override the registry for a single command without modifying your saved configuration, pass `--registry`:

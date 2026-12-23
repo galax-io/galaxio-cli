@@ -1,6 +1,8 @@
 package main
 
 import (
+	"bufio"
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -144,16 +146,22 @@ func newTemplateInitCommand() *cobra.Command {
 	var output string
 	var valuesFile string
 	var values []string
+	var overwrite bool
 
 	cmd := &cobra.Command{
 		Use:   "init <template>",
 		Short: "Initialize a project from a template.",
-		Long:  "Initialize a project from a template resolved from a Galaxio template registry.",
+		Long: `Initialize a project from a template resolved from a Galaxio template registry.
+
+When the destination has files that differ from the template, the command asks
+before it replaces them. Without a terminal to ask on it writes nothing and
+fails; use --overwrite to replace them without a question.`,
 		Example: strings.Join([]string{
 			"  galaxio template init gatling/scala-sbt",
 			"  galaxio template init gatling/scala-sbt --destination ./perf",
 			"  galaxio template init gatling/scala-sbt --set Name=orders --set Package=org.example.performance",
 			"  galaxio template init gatling/scala-sbt --values ./template-values.yaml",
+			"  galaxio template init gatling/scala-sbt --destination ./perf --overwrite",
 		}, "\n"),
 		Args: func(cmd *cobra.Command, args []string) error {
 			if err := cobra.ExactArgs(1)(cmd, args); err != nil {
@@ -197,7 +205,14 @@ func newTemplateInitCommand() *cobra.Command {
 					TemplateName:   args[0],
 					Destination:    destination,
 					Values:         renderValues,
+					Overwrite: func(files []string) bool {
+						return overwrite || canAsk(cmd) && confirmOverwrite(cmd.Context(), cmd.InOrStdin(), cmd.ErrOrStderr(), files)
+					},
 				})
+				var existing templatecatalog.ExistingFilesError
+				if errors.As(err, &existing) {
+					return RuntimeError{Err: fmt.Errorf("%w; use --overwrite to replace them", err)}
+				}
 				if err != nil {
 					return RuntimeError{Err: err}
 				}
@@ -234,8 +249,49 @@ func newTemplateInitCommand() *cobra.Command {
 	cmd.Flags().StringVarP(&output, "output", "o", outputText, "output format: text or json")
 	cmd.Flags().StringVar(&valuesFile, "values", "", "YAML file with template values")
 	cmd.Flags().StringArrayVar(&values, "set", nil, "template value in Key=Value form")
+	cmd.Flags().BoolVar(&overwrite, "overwrite", false, "replace existing files that differ from the template without asking")
 
 	return cmd
+}
+
+// canAsk reports whether there is a person to ask: a terminal to read the
+// answer from and one to show the question on.
+func canAsk(cmd *cobra.Command) bool {
+	in, ok := cmd.InOrStdin().(*os.File)
+	if !ok || !isTerminal(in) {
+		return false
+	}
+	out, ok := cmd.ErrOrStderr().(*os.File)
+	return ok && isTerminal(out)
+}
+
+// confirmOverwrite asks on out whether files may be replaced and reads the
+// answer from in. Anything but y or yes is a no, an interrupt too.
+func confirmOverwrite(ctx context.Context, in io.Reader, out io.Writer, files []string) bool {
+	fmt.Fprintln(out, "These files already exist and differ from the template:")
+	for _, file := range files {
+		fmt.Fprintf(out, "  %s\n", file)
+	}
+	fmt.Fprint(out, "Overwrite them? [y/N] ")
+
+	answer := make(chan string, 1)
+	go func() {
+		line, _ := bufio.NewReader(in).ReadString('\n')
+		answer <- line
+	}()
+
+	select {
+	case <-ctx.Done():
+		fmt.Fprintln(out)
+		return false
+	case line := <-answer:
+		switch strings.ToLower(strings.TrimSpace(line)) {
+		case "y", "yes":
+			return true
+		default:
+			return false
+		}
+	}
 }
 
 func newTemplateClearCacheCommand() *cobra.Command {
