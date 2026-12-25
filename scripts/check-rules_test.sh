@@ -91,10 +91,16 @@ passes "a file with an image and no verification block passes"
 new_repo no-image
 verification 'verification:' '  test: go test ./...'
 fails "a file with no image is found" "MISSING $file: image"
-for empty in 'image:' 'image: ""' "image: ''" 'image: # to fill' 'image: ""  # to fill' 'image: ~' 'image: null'; do
+for empty in 'image:' 'image: ""' "image: ''" 'image: # to fill' 'image: ""  # to fill' 'image: ~' 'image: null' \
+  'image: "" ' 'image: null ' 'image: ~ ' 'image: "   "' "image: ' '"; do
   new_repo empty-image
   verification "$empty" 'verification:' '  test: go test ./...'
   fails "an empty image is no image: $empty" "MISSING $file: image"
+done
+for list in $'image:\n  - golang:1.27-bookworm' $'image:\n- golang:1.27-bookworm' 'image: [golang:1.27-bookworm]'; do
+  new_repo list-image
+  verification "$list" 'verification:' '  test: go test ./...'
+  fails "a list is no image: ${list//$'\n'/ | }" "MISSING $file: image"
 done
 new_repo nested-image
 verification 'harnesses:' '  image: golang:1.27-bookworm' 'verification:' '  test: go test ./...'
@@ -104,6 +110,7 @@ verification 'install: |' '  image: golang:1.27-bookworm' 'verification:' '  tes
 fails "an image in the text of a command is no image of the repository" "MISSING $file: image"
 
 for none in 'verification:' 'verification: # to fill' $'verification:\n  build:\n  test: ""' $'verification:\n  tests: go test ./...' \
+  $'verification:\n  test: "" ' $'verification:\n  test: "  "' $'verification:\n  test:\n    - go test ./...' $'verification:\n  test: [go, test]' \
   $'verification:\n  build: |\n  test: >-' $'verification:\nbuild: go build ./...' $'verification:\n  more:\n    test: go test ./...'; do
   new_repo no-command
   verification 'image: golang:1.27-bookworm' "$none"
@@ -121,6 +128,12 @@ passes "a test command alone is enough"
 new_repo block-text
 verification 'image: golang:1.27-bookworm' 'verification:' '  test: |' '    go vet ./...' '    lint: this is text' '    go test ./...'
 passes "a command of several lines is a command, and its text is not read as keys"
+new_repo dash-text
+verification 'image: golang:1.27-bookworm' 'verification:' '  test: |' '    - this is text'
+passes "a line of a command's text may begin with a dash"
+new_repo next-line
+verification 'image:' '  golang:1.27-bookworm  ' 'verification:' '  test: go test ./... '
+passes "a value on the next line and spaces after a value are allowed"
 new_repo comments-quotes
 verification '# what runs here' '---' '"image": "golang:1.27-bookworm" # the image' '' 'verification: # the commands' \
   '  # the suite' "  'test': 'go test ./... # all'  # every package" '' 'harnesses:' '  claude-code:' '    version: 2.1.353'

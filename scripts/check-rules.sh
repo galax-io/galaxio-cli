@@ -39,8 +39,8 @@ sections() { # file, headings... — each heading is in the file
 }
 
 # The keys of the file that have a value, one a line: `image`, `verification.test`. The block itself is named
-# whenever it is there. This reads the form, not all of YAML: a key stands on a line of its own, and the text
-# of a value that goes on over the next lines is no key.
+# whenever it is there. This reads the form, not all of YAML: a key stands on a line of its own, the text
+# of a value that goes on over the next lines is no key, and a list or a mapping is no value.
 verification_keys() { # file
   awk '
     function finish() { if (key != "" && filled) print key; key = "" }
@@ -53,9 +53,9 @@ verification_keys() { # file
       sub(/^[^:]*: */, "", value)
       key = prefix name
       text = (value ~ /^[|>]/)
-      filled = !text && value !~ /^(""|\047\047|~|null)?( *#.*)?$/
+      filled = !text && value !~ /^("[ \t]*"|\047[ \t]*\047|~|null)?( *#.*)?$/ && value !~ /^[\[{]/
     }
-    { sub(/\r$/, "") }
+    { sub(/[ \t\r]+$/, "") }
     /^ *(#|$)/ || /^---/ { next }
     {
       match($0, /^ */)
@@ -71,7 +71,7 @@ verification_keys() { # file
     }
     block && child == 0 { child = indent }
     block && indent == child { start("verification.", line); next }
-    key != "" && (text || line !~ /^[^ ]+:( |$)/) { filled = 1 }
+    key != "" && (text || line !~ /^([^ ]+:|-)( |$)/) { filled = 1 }
     END { finish() }
   ' "$1"
 }
