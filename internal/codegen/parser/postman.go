@@ -217,10 +217,7 @@ func walkPostmanItem(item postmanItem, ctx postmanWalkContext) error {
 		return nil
 	}
 
-	request, err := buildPostmanRequest(item, currentAuth, currentEvents, ctx.variables, ctx.nameCounts)
-	if err != nil {
-		return err
-	}
+	request := buildPostmanRequest(item, currentAuth, currentEvents, ctx.variables, ctx.nameCounts)
 	ctx.ensureGroup(ctx.groupName).Requests = append(ctx.ensureGroup(ctx.groupName).Requests, request)
 	if item.Request.Auth != nil {
 		scope := codegen.LowerCamel(item.Name)
@@ -232,7 +229,7 @@ func walkPostmanItem(item postmanItem, ctx postmanWalkContext) error {
 	return nil
 }
 
-func buildPostmanRequest(item postmanItem, inheritedAuth *postmanAuth, inheritedEvents []string, variables map[string]string, nameCounts map[string]int) (codegen.Request, error) {
+func buildPostmanRequest(item postmanItem, inheritedAuth *postmanAuth, inheritedEvents []string, variables map[string]string, nameCounts map[string]int) codegen.Request {
 	requestName := codegen.LowerCamel(item.Name)
 	if requestName == "" {
 		requestName = "request"
@@ -294,7 +291,7 @@ func buildPostmanRequest(item postmanItem, inheritedAuth *postmanAuth, inherited
 		req.Headers = append(req.Headers, postmanAuthHeaders(inheritedAuth)...)
 	}
 
-	return req, nil
+	return req
 }
 
 func buildPostmanBody(body *postmanBody) *codegen.BodySchema {

@@ -453,7 +453,7 @@ func (f SourceFetcher) readURL(ctx context.Context, url string) ([]byte, error) 
 	if err != nil {
 		return nil, err
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	if resp.StatusCode < http.StatusOK || resp.StatusCode >= http.StatusMultipleChoices {
 		return nil, fmt.Errorf("GET %s returned %s", url, resp.Status)
@@ -706,9 +706,8 @@ func copyFile(path string, source io.Reader, mode os.FileMode) error {
 	if err != nil {
 		return err
 	}
-	defer target.Close()
-	_, err = io.Copy(target, source)
-	return err
+	_, copyErr := io.Copy(target, source)
+	return errors.Join(copyErr, target.Close())
 }
 
 func templateData(manifest Template, overrides map[string]string) map[string]any {

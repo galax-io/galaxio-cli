@@ -42,7 +42,7 @@ func verboseLog(cmd *cobra.Command, format string, args ...any) {
 	if !opts.verbose {
 		return
 	}
-	fmt.Fprintf(cmd.ErrOrStderr(), "[verbose] "+format+"\n", args...)
+	_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "[verbose] "+format+"\n", args...)
 }
 
 // newRootCommand builds the root command for the galaxio CLI.

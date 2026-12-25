@@ -4,7 +4,6 @@ import (
 	"context"
 	"math/rand/v2"
 	"path/filepath"
-	"slices"
 	"testing"
 	"time"
 
@@ -27,16 +26,16 @@ type syntheticRun struct {
 
 var syntheticRuns = []syntheticRun{
 	{name: "every-20th-fails-slowly", items: func() []model.Item {
-		return drawRun(1, 12000, func(_ *rand.Rand, i int) bool { return i%20 == 19 }, slowFailure)
+		return drawRun(1, func(_ *rand.Rand, i int) bool { return i%20 == 19 }, slowFailure)
 	}},
 	{name: "5-percent-fail-slowly", items: func() []model.Item {
-		return drawRun(2, 12000, func(rng *rand.Rand, _ int) bool { return rng.IntN(20) == 0 }, slowFailure)
+		return drawRun(2, func(rng *rand.Rand, _ int) bool { return rng.IntN(20) == 0 }, slowFailure)
 	}},
 	{name: "30-percent-fail-slowly", items: func() []model.Item {
-		return drawRun(3, 12000, func(rng *rand.Rand, _ int) bool { return rng.IntN(10) < 3 }, slowFailure)
+		return drawRun(3, func(rng *rand.Rand, _ int) bool { return rng.IntN(10) < 3 }, slowFailure)
 	}},
 	{name: "5-percent-fail-as-fast", items: func() []model.Item {
-		return drawRun(4, 12000, func(rng *rand.Rand, _ int) bool { return rng.IntN(20) == 0 }, response)
+		return drawRun(4, func(rng *rand.Rand, _ int) bool { return rng.IntN(20) == 0 }, response)
 	}},
 }
 
@@ -62,14 +61,16 @@ func slowFailure(rng *rand.Rand) int64 {
 	return int64(1000 + rng.IntN(4001))
 }
 
-// drawRun draws n requests, one every 10 ms, from a generator seeded with
-// seed: request i fails when fails says so and takes what failure draws, and
-// takes what response draws otherwise.
-func drawRun(seed uint64, n int, fails func(*rand.Rand, int) bool, failure func(*rand.Rand) int64) []model.Item {
-	rng := rand.New(rand.NewPCG(seed, uint64(n)))
-	items := make([]model.Item, 0, n)
+const syntheticRunSize = 12000
 
-	for i := range n {
+// drawRun draws syntheticRunSize requests, one every 10 ms, from a generator
+// seeded with seed: request i fails when fails says so and takes what failure
+// draws, and takes what response draws otherwise.
+func drawRun(seed uint64, fails func(*rand.Rand, int) bool, failure func(*rand.Rand) int64) []model.Item {
+	rng := rand.New(rand.NewPCG(seed, uint64(syntheticRunSize)))
+	items := make([]model.Item, 0, syntheticRunSize)
+
+	for i := range syntheticRunSize {
 		outcome, ms := model.OutcomeSuccess, int64(0)
 
 		if fails(rng, i) {
@@ -92,30 +93,6 @@ func drawRun(seed uint64, n int, fails func(*rand.Rand, int) bool, failure func(
 // syntheticDir is where a synthetic run's etalon.tsv is kept.
 func syntheticDir(name string) string {
 	return filepath.Join("testdata", "synthetic", name)
-}
-
-// itemDurations returns the response times of all, successful and failed
-// requests among items, sorted.
-func itemDurations(items []model.Item) [3][]int64 {
-	var durations [3][]int64
-
-	for _, item := range items {
-		d, _ := item.Sample.Duration.Get()
-		ms := d.Milliseconds()
-		durations[0] = append(durations[0], ms)
-
-		if item.Sample.Outcome == model.OutcomeSuccess {
-			durations[1] = append(durations[1], ms)
-		} else {
-			durations[2] = append(durations[2], ms)
-		}
-	}
-
-	for i := range durations {
-		slices.Sort(durations[i])
-	}
-
-	return durations
 }
 
 // TestSyntheticRunsEqualGatling311 holds every percentile of every synthetic

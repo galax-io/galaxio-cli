@@ -698,7 +698,7 @@ files:
 }
 
 func TestRenderFromGitHubSourceUsesPackVersionTag(t *testing.T) {
-	archive := zipSource(t, "templates-gatling-0.3.0/service/files/{{ .Name }}.txt", "hello {{ .Name }}\n")
+	archive := zipSource(t, "templates-gatling-0.3.0/service/files/{{ .Name }}.txt")
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/galax-io/templates-gatling/main/galaxio-pack.yaml":
@@ -766,7 +766,7 @@ packs:
 func TestRenderFromGitHubSourceUsesCacheOnSecondRun(t *testing.T) {
 	t.Setenv(cacheEnv, t.TempDir())
 
-	archive := zipSource(t, "templates-gatling-0.3.0/service/files/{{ .Name }}.txt", "hello {{ .Name }}\n")
+	archive := zipSource(t, "templates-gatling-0.3.0/service/files/{{ .Name }}.txt")
 	var archiveRequests int
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
@@ -1290,7 +1290,7 @@ func rewriteClient(t *testing.T, baseURL string) *http.Client {
 	return &http.Client{Transport: transport}
 }
 
-func zipSource(t *testing.T, name string, body string) []byte {
+func zipSource(t *testing.T, name string) []byte {
 	t.Helper()
 
 	var buffer bytes.Buffer
@@ -1299,7 +1299,7 @@ func zipSource(t *testing.T, name string, body string) []byte {
 	if err != nil {
 		t.Fatalf("create zip entry: %v", err)
 	}
-	if _, err := file.Write([]byte(body)); err != nil {
+	if _, err := file.Write([]byte("hello {{ .Name }}\n")); err != nil {
 		t.Fatalf("write zip entry: %v", err)
 	}
 	if err := writer.Close(); err != nil {

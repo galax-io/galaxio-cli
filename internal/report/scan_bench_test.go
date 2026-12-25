@@ -15,7 +15,7 @@ import (
 // measured here: a benchmark is an instrument for comparing, and the goal needs
 // a gate CI runs, which is TestSummaryMemoryDoesNotGrowWithTheLog.
 func BenchmarkScan(b *testing.B) {
-	header, body := splitCorpus(b, "3.12.0")
+	header, body := splitCorpus(b)
 
 	for _, size := range []int64{64 << 20, 2 << 30} {
 		repeats := replayCount(b, size, body)

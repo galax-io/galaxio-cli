@@ -268,11 +268,11 @@ func canAsk(cmd *cobra.Command) bool {
 // confirmOverwrite asks on out whether files may be replaced and reads the
 // answer from in. Anything but y or yes is a no, an interrupt too.
 func confirmOverwrite(ctx context.Context, in io.Reader, out io.Writer, files []string) bool {
-	fmt.Fprintln(out, "These files already exist and differ from the template:")
+	_, _ = fmt.Fprintln(out, "These files already exist and differ from the template:")
 	for _, file := range files {
-		fmt.Fprintf(out, "  %s\n", file)
+		_, _ = fmt.Fprintf(out, "  %s\n", file)
 	}
-	fmt.Fprint(out, "Overwrite them? [y/N] ")
+	_, _ = fmt.Fprint(out, "Overwrite them? [y/N] ")
 
 	answer := make(chan string, 1)
 	go func() {
@@ -282,7 +282,7 @@ func confirmOverwrite(ctx context.Context, in io.Reader, out io.Writer, files []
 
 	select {
 	case <-ctx.Done():
-		fmt.Fprintln(out)
+		_, _ = fmt.Fprintln(out)
 		return false
 	case line := <-answer:
 		switch strings.ToLower(strings.TrimSpace(line)) {
@@ -376,14 +376,6 @@ func newTemplateValidateCommand() *cobra.Command {
 }
 
 const templateInitStatusComingSoon = "coming_soon"
-
-type templateInitOutput struct {
-	Template    string `json:"template"`
-	Version     string `json:"version,omitempty"`
-	PackVersion string `json:"packVersion"`
-	Source      string `json:"source"`
-	Status      string `json:"status"`
-}
 
 type templateValidateOutput struct {
 	Source string `json:"source"`

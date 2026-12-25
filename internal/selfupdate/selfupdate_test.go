@@ -25,7 +25,7 @@ func TestRunDryRunFindsAvailableUpdate(t *testing.T) {
 		if got := r.Header.Get("Accept"); got != "application/vnd.github+json" {
 			t.Fatalf("expected GitHub JSON accept header, got %q", got)
 		}
-		fmt.Fprintf(w, `{
+		_, _ = fmt.Fprintf(w, `{
 			"tag_name":"v1.2.3",
 			"assets":[
 				{"name":"galaxio_1.2.3_linux_amd64.tar.gz","browser_download_url":"%s/archive"}
@@ -116,7 +116,7 @@ func TestRunInstallsVerifiedArchive(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/repos/galax-io/galaxio-cli/releases/latest":
-			fmt.Fprintf(w, `{
+			_, _ = fmt.Fprintf(w, `{
 				"tag_name":"v1.2.3",
 				"assets":[
 					{"name":"%s","browser_download_url":"%s/archive"},
@@ -166,7 +166,7 @@ func TestRunRejectsChecksumMismatch(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/repos/galax-io/galaxio-cli/releases/latest":
-			fmt.Fprintf(w, `{
+			_, _ = fmt.Fprintf(w, `{
 				"tag_name":"v1.2.3",
 				"assets":[
 					{"name":"%s","browser_download_url":"%s/archive"},

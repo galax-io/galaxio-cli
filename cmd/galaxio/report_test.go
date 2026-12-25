@@ -76,7 +76,7 @@ func writeRun(t *testing.T, log []byte) string {
 }
 
 // copyRun copies one corpus run's simulation.log under root/name.
-func copyRun(t *testing.T, root, src, name string) string {
+func copyRun(t *testing.T, root, src, name string) {
 	t.Helper()
 
 	data, err := os.ReadFile(filepath.Join(src, "simulation.log"))
@@ -92,8 +92,6 @@ func copyRun(t *testing.T, root, src, name string) string {
 	if err := os.WriteFile(filepath.Join(dir, "simulation.log"), data, 0o644); err != nil {
 		t.Fatalf("write log: %v", err)
 	}
-
-	return dir
 }
 
 // hostileRunLog returns a text recording whose identity fields carry bytes a

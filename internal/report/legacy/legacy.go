@@ -274,7 +274,7 @@ func identifier(value, prefix string) string {
 
 	clean := make([]rune, 0, 15)
 	for _, r := range strings.ToLower(trimmed) {
-		if !(r >= 'a' && r <= 'z' || r >= '0' && r <= '9' || r == '-') {
+		if (r < 'a' || r > 'z') && (r < '0' || r > '9') && r != '-' {
 			r = '-'
 		}
 		clean = append(clean, r)

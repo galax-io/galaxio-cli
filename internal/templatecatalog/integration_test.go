@@ -107,7 +107,7 @@ packs:
 func TestIntegration_RenderTemplate(t *testing.T) {
 	t.Setenv(cacheEnv, t.TempDir())
 
-	archive := zipSource(t, "templates-test-0.1.0/svc/files/{{ .Name }}.txt", "hello {{ .Name }}\n")
+	archive := zipSource(t, "templates-test-0.1.0/svc/files/{{ .Name }}.txt")
 	server := newTestServer(t, testPackYAML, testTemplateYAML, archive)
 	defer server.Close()
 
@@ -212,7 +212,7 @@ packs:
 func TestIntegration_CacheIsolation(t *testing.T) {
 	t.Setenv(cacheEnv, t.TempDir())
 
-	archive := zipSource(t, "templates-test-0.1.0/svc/files/{{ .Name }}.txt", "hello {{ .Name }}\n")
+	archive := zipSource(t, "templates-test-0.1.0/svc/files/{{ .Name }}.txt")
 	server := newTestServer(t, testPackYAML, testTemplateYAML, archive)
 	defer server.Close()
 
