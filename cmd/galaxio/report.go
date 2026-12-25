@@ -380,7 +380,7 @@ func runReport(ctx context.Context, opts reportOptions) (reportOutput, error) {
 	// the run description too. It is printed even under --quiet because it is
 	// not informational: it qualifies every number below it.
 	for _, w := range out.Run.Warnings {
-		fmt.Fprintf(opts.Stderr, "report: warning: %s\n", printable(w.String()))
+		_, _ = fmt.Fprintf(opts.Stderr, "report: warning: %s\n", printable(w.String()))
 	}
 
 	// The progress block is drawn from the walk's own ticks and erased as soon
@@ -423,7 +423,7 @@ func runReport(ctx context.Context, opts reportOptions) (reportOutput, error) {
 	// Like a version warning, this qualifies the numbers below it, so it is
 	// printed even under --quiet.
 	if n := summary.Untimed(); n > 0 {
-		fmt.Fprintf(opts.Stderr, "report: warning: %s\n", untimedWarning(n))
+		_, _ = fmt.Fprintf(opts.Stderr, "report: warning: %s\n", untimedWarning(n))
 	}
 
 	// The summary is printed before any failure it carries is returned, so that

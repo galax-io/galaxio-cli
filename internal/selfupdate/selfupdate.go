@@ -195,7 +195,7 @@ func (u Updater) downloadWithHeaders(ctx context.Context, url string, headers ma
 	if err != nil {
 		return nil, err
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	if resp.StatusCode < http.StatusOK || resp.StatusCode >= http.StatusMultipleChoices {
 		if resp.StatusCode == http.StatusNotFound {
@@ -329,7 +329,7 @@ func extractBinaryFromTarGzip(payload []byte, executable string) ([]byte, error)
 	if err != nil {
 		return nil, err
 	}
-	defer gzipReader.Close()
+	defer func() { _ = gzipReader.Close() }()
 
 	tarReader := tar.NewReader(gzipReader)
 	for {
@@ -364,7 +364,7 @@ func extractBinaryFromZip(payload []byte, executable string) ([]byte, error) {
 		if err != nil {
 			return nil, err
 		}
-		defer item.Close()
+		defer func() { _ = item.Close() }()
 
 		return io.ReadAll(item)
 	}
@@ -383,7 +383,7 @@ func installBinary(executable string, payload []byte) error {
 		return err
 	}
 	tempName := temp.Name()
-	defer os.Remove(tempName)
+	defer func() { _ = os.Remove(tempName) }()
 
 	if _, err := temp.Write(payload); err != nil {
 		_ = temp.Close()

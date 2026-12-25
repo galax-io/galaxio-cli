@@ -234,11 +234,11 @@ func TestScanTruncated(t *testing.T) {
 	}
 }
 
-// splitCorpus splits one recording into its header and body.
-func splitCorpus(tb testing.TB, version string) (header, body []byte) {
+// splitCorpus splits the 3.12.0 corpus recording into its header and body.
+func splitCorpus(tb testing.TB) (header, body []byte) {
 	tb.Helper()
 
-	header, body, err := reporttest.Split(corpusLog(tb, version))
+	header, body, err := reporttest.Split(corpusLog(tb, "3.12.0"))
 	if err != nil {
 		tb.Fatalf("Split: %v", err)
 	}
@@ -249,7 +249,7 @@ func splitCorpus(tb testing.TB, version string) (header, body []byte) {
 func TestScanDamaged(t *testing.T) {
 	t.Parallel()
 
-	header, body := splitCorpus(t, "3.12.0")
+	header, body := splitCorpus(t)
 
 	lines := strings.Split(string(body), "\n")
 	lines[20] = "BOGUS\tnot a record"
@@ -304,7 +304,7 @@ func TestSummaryMemoryDoesNotGrowWithTheLog(t *testing.T) {
 		t.Skip("replays a quarter of a gigabyte")
 	}
 
-	header, body := splitCorpus(t, "3.12.0")
+	header, body := splitCorpus(t)
 
 	// What the summary holds when the walk is over, collected first, as
 	// TestSummaryMemoryDoesNotGrowWithNames measures it. A live heap is a much
@@ -449,7 +449,7 @@ func TestSummaryMemoryDoesNotGrowWithNames(t *testing.T) {
 func replayItems(t *testing.T, repeats int) []model.Item {
 	t.Helper()
 
-	header, body := splitCorpus(t, "3.12.0")
+	header, body := splitCorpus(t)
 
 	rd, err := simlog.NewRunReader(reporttest.Replay(header, body, repeats))
 	if err != nil {

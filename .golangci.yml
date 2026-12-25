@@ -1,0 +1,48 @@
+version: "2"
+run:
+  concurrency: 4
+  timeout: 5m
+  tests: true
+  build-tags: [integration]
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 50
+
+linters:
+  default: none
+  enable:
+    - govet
+    - errcheck
+    - staticcheck
+    - unused
+    - ineffassign
+    - unparam
+    - dupl
+    - nolintlint
+
+  exclusions:
+    rules:
+      - path: _test\.go
+        linters:
+          - dupl
+      # Deduplication across the three generate commands is tracked separately in BCKLG-1467.
+      - path: ^cmd/galaxio/generate_(har|postman|swagger)\.go$
+        linters:
+          - dupl
+      # libopenapi v2 and v3 define distinct Path/PathItem/Operation types without a shared interface.
+      - path: ^internal/codegen/parser/swagger\.go$
+        linters:
+          - dupl
+    paths:
+      - vendor$
+      - third_party$
+
+  settings:
+    dupl:
+      threshold: 100
+    errcheck:
+      check-type-assertions: true
+    nolintlint:
+      require-explanation: true
+      require-specific: true
