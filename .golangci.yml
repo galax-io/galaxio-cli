@@ -23,6 +23,7 @@ linters:
 
   exclusions:
     rules:
+      # Test setup and table-driven assertions intentionally repeat across test files.
       - path: _test\.go
         linters:
           - dupl

@@ -706,9 +706,8 @@ func copyFile(path string, source io.Reader, mode os.FileMode) error {
 	if err != nil {
 		return err
 	}
-	defer func() { _ = target.Close() }()
-	_, err = io.Copy(target, source)
-	return err
+	_, copyErr := io.Copy(target, source)
+	return errors.Join(copyErr, target.Close())
 }
 
 func templateData(manifest Template, overrides map[string]string) map[string]any {
