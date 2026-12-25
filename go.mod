@@ -4,7 +4,7 @@ go 1.27.5
 
 require (
 	github.com/caio/go-tdigest/v5 v5.0.0
-	github.com/galax-io/parsec v0.9.0
+	github.com/galax-io/parsec v0.10.0
 	github.com/pb33f/libopenapi v0.42.5
 	github.com/spf13/cobra v1.10.2
 	gopkg.in/yaml.v3 v3.0.1
