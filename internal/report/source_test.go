@@ -3,12 +3,15 @@ package report
 import (
 	"context"
 	"errors"
+	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
 	"runtime"
 	"strings"
+	"syscall"
 	"testing"
+	"testing/iotest"
 	"time"
 
 	"github.com/galax-io/parsec/gatling"
@@ -571,6 +574,63 @@ func TestOpenMissingLog(t *testing.T) {
 
 	if !strings.Contains(err.Error(), "cannot read ") {
 		t.Errorf("error %q does not read as a read failure", err)
+	}
+}
+
+// A log that opens and cannot be read from its first byte is reported as os.Open
+// reports one it cannot open: the log is named once, with the cause.
+func TestOpenNamesAReadThatFailed(t *testing.T) {
+	t.Parallel()
+
+	if runtime.GOOS == "windows" {
+		t.Skip("reading a directory fails with another error on Windows")
+	}
+
+	dir := t.TempDir()
+
+	_, err := Open(run.Location{Log: dir})
+	if want := "cannot read " + dir + ": " + syscall.EISDIR.Error(); err == nil || err.Error() != want {
+		t.Errorf("Open = _, %v; want %q", err, want)
+	}
+
+	if !errors.Is(err, syscall.EISDIR) {
+		t.Errorf("error %v does not wrap the cause", err)
+	}
+}
+
+// A read that fails before the log is identified is a log that cannot be read;
+// one that fails later is parsec's to describe.
+func TestOpenRunSaysWhatFailed(t *testing.T) {
+	t.Parallel()
+
+	const log = "run/simulation.log"
+
+	cause := &fs.PathError{Op: "read", Path: log, Err: syscall.EIO}
+
+	tests := []struct {
+		name string
+		read string
+		want string
+	}{
+		{"before the log is identified", "", "cannot read " + log + ": " + syscall.EIO.Error()},
+		{"after the log is identified", "RUN\tio.x.Sim", log + ": gatling: reading line 1: " + cause.Error()},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			broken := io.MultiReader(strings.NewReader(tt.read), iotest.ErrReader(cause))
+
+			_, _, err := openRun(log, broken)
+			if err == nil || err.Error() != tt.want {
+				t.Errorf("openRun = _, _, %v; want %q", err, tt.want)
+			}
+
+			if !errors.Is(err, syscall.EIO) {
+				t.Errorf("error %v does not wrap the cause", err)
+			}
+		})
 	}
 }
 

@@ -218,61 +218,39 @@ func Open(loc run.Location) (*Source, error) {
 		return nil, err
 	}
 
-	format, err := detect(f)
-	if err != nil {
-		_ = f.Close()
-
-		// A read that failed already names the log, the way os.Open's does;
-		// only a refusal from the format itself needs the log added to it.
-		var pathErr *fs.PathError
-		if errors.As(err, &pathErr) {
-			return nil, fmt.Errorf("cannot read %s: %w", loc.Log, pathErr.Err)
-		}
-
-		return nil, fmt.Errorf("%s: %w", loc.Log, err)
-	}
-
 	var size int64
 	if info, err := f.Stat(); err == nil {
 		size = knownSize(info)
 	}
 
-	// The count starts after detection, which reads with ReadAt and moves no
-	// offset, so it counts every byte the reader takes and nothing else.
 	read := &countingReader{r: f}
 
-	rd, err := simlog.NewRunReader(read)
+	rd, format, err := openRun(loc.Log, read)
 	if err != nil {
 		_ = f.Close()
 
-		return nil, fmt.Errorf("%s: %w", loc.Log, err)
+		return nil, err
 	}
 
 	return &Source{Format: format, Reader: rd, file: f, read: read, size: size}, nil
 }
 
-// detect reads the log's leading bytes and names its format, leaving the file
-// offset where it found it so that parsec sees the log from its first byte.
-//
-// It reads with ReadAt rather than Read: a single Read may return fewer bytes
-// than asked for on any source slower than a local disk, and a short head makes
-// gatling.Detect answer "unknown" for a log parsec then reads perfectly. A file
-// shorter than the detection window is not an error here — parsec refuses it
-// with the message that names what it found.
-func detect(f *os.File) (gatling.Format, error) {
-	head := make([]byte, gatling.DetectSize)
-
-	n, err := f.ReadAt(head, 0)
-	if err != nil && !errors.Is(err, io.EOF) {
-		return gatling.FormatUnknown, err
+// openRun opens the log read from r, and names the log in a refusal. A read
+// that failed before parsec identified the log is reported as Open reports a
+// log it cannot open; its cause names the log already, so only the reason is
+// kept. Every other refusal is parsec's own, with the log ahead of it.
+func openRun(log string, r io.Reader) (simlog.RunReader, gatling.Format, error) {
+	rd, format, err := simlog.OpenRun(r)
+	if err == nil {
+		return rd, format, nil
 	}
 
-	format, err := gatling.Detect(head[:n])
-	if err != nil {
-		return gatling.FormatUnknown, err
+	var pathErr *fs.PathError
+	if format == gatling.FormatUnknown && errors.As(err, &pathErr) {
+		return nil, format, fmt.Errorf("cannot read %s: %w", log, pathErr.Err)
 	}
 
-	return format, nil
+	return nil, format, fmt.Errorf("%s: %w", log, err)
 }
 
 // Close releases the log file, and spends the source: the reader over a closed
