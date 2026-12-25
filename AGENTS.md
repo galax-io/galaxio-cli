@@ -54,6 +54,8 @@ The race detector is always on in CI; the coverage floor is 80 percent.
 
 **Ask first**, when the task or its spec does not already say so: a new or upgraded dependency, a breaking change of a published API or a serialized format, a change of how a release is built or published, a licence change. Others depend on these, and a published version cannot be taken back. With no one to answer, leave that part undone and say so in the answer.
 
+**Never:** write explanatory comments inside function, method, or test bodies (comments are strictly for package/declaration documentation and mandatory tool directives); when changing code that holds such a comment, remove it and rework the code it excuses.
+
 ## Distribution
 
 One version, the same binary in every channel; how users install it is in `docs/how-to/install-and-update.md`.
