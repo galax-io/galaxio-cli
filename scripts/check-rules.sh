@@ -38,12 +38,16 @@ sections() { # file, headings... — each heading is in the file
   done
 }
 
-# The keys of the file that have a value, one a line: `image`, `verification.test`. The block itself is named
-# whenever it is there. This reads the form, not all of YAML: a key stands on a line of its own, the text
-# of a value that goes on over the next lines is no key, and a list or a mapping is no value.
+# The keys of the file that have a value, one a line: `image`, `verification.test`. The block itself, and a linter or a
+# formatter in it, are named whenever they are there. This reads the form, not all of YAML: a key stands on a line of its
+# own, its value there or from the next line on; the text of a value that goes on over the next lines is no key, and an
+# empty value, a list or a mapping is no value.
 verification_keys() { # file
   awk '
-    function finish() { if (key != "" && filled) print key; key = "" }
+    function valued(value) {
+      return value !~ /^("[ \t]*"|\047[ \t]*\047|~|null)?([ \t]*#.*)?$/ && value !~ /^[\[{]/ && value !~ /^-( |$)/
+    }
+    function finish() { if (key != "" && (state == "filled" || key ~ /^verification\.(lint|format)$/)) print key; key = "" }
     function start(prefix, line,   name, value) {
       finish()
       if (line !~ /^("[^"]+"|\047[^\047]+\047|[^ "\047#:][^:]*):( |$)/) return
@@ -52,8 +56,7 @@ verification_keys() { # file
       gsub(/^["\047]|["\047]$/, "", name)
       sub(/^[^:]*: */, "", value)
       key = prefix name
-      text = (value ~ /^[|>]/)
-      filled = !text && value !~ /^("[ \t]*"|\047[ \t]*\047|~|null)?( *#.*)?$/ && value !~ /^[\[{]/
+      state = value ~ /^[|>]/ ? "text" : value ~ /^(#.*)?$/ ? "open" : valued(value) ? "filled" : "none"
     }
     { sub(/[ \t\r]+$/, "") }
     /^ *(#|$)/ || /^---/ { next }
@@ -62,7 +65,7 @@ verification_keys() { # file
       indent = RLENGTH
       line = substr($0, indent + 1)
     }
-    indent == 0 {
+    indent == 0 && line !~ /^-( |$)/ {
       start("", line)
       block = (key == "verification")
       child = 0
@@ -71,7 +74,8 @@ verification_keys() { # file
     }
     block && child == 0 { child = indent }
     block && indent == child { start("verification.", line); next }
-    key != "" && (text || line !~ /^([^ ]+:|-)( |$)/) { filled = 1 }
+    state == "text" { state = "filled" }
+    state == "open" { state = valued(line) && line !~ /^[^ ]+:( |$)/ ? "filled" : "none" }
     END { finish() }
   ' "$1"
 }

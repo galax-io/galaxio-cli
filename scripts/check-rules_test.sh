@@ -92,12 +92,14 @@ new_repo no-image
 verification 'verification:' '  test: go test ./...'
 fails "a file with no image is found" "MISSING $file: image"
 for empty in 'image:' 'image: ""' "image: ''" 'image: # to fill' 'image: ""  # to fill' 'image: ~' 'image: null' \
-  'image: "" ' 'image: null ' 'image: ~ ' 'image: "   "' "image: ' '"; do
+  'image: "" ' 'image: null ' 'image: ~ ' 'image: "   "' "image: ' '" $'image: ""\t# to fill' \
+  $'image:\n  ""' $'image:\n  null' $'image:\n  ~  # to fill'; do
   new_repo empty-image
   verification "$empty" 'verification:' '  test: go test ./...'
   fails "an empty image is no image: $empty" "MISSING $file: image"
 done
-for list in $'image:\n  - golang:1.27-bookworm' $'image:\n- golang:1.27-bookworm' 'image: [golang:1.27-bookworm]'; do
+for list in $'image:\n  - golang:1.27-bookworm' $'image:\n- golang:1.27-bookworm' 'image: [golang:1.27-bookworm]' \
+  $'image:\n  [golang:1.27-bookworm]' $'image:\n  name:\n    golang:1.27-bookworm' $'image:\n  - golang:1.27-bookworm\n    more'; do
   new_repo list-image
   verification "$list" 'verification:' '  test: go test ./...'
   fails "a list is no image: ${list//$'\n'/ | }" "MISSING $file: image"
@@ -111,6 +113,7 @@ fails "an image in the text of a command is no image of the repository" "MISSING
 
 for none in 'verification:' 'verification: # to fill' $'verification:\n  build:\n  test: ""' $'verification:\n  tests: go test ./...' \
   $'verification:\n  test: "" ' $'verification:\n  test: "  "' $'verification:\n  test:\n    - go test ./...' $'verification:\n  test: [go, test]' \
+  $'verification:\n  test:\n    ""' $'verification:\n  test:\n    more:\n      go test ./...' \
   $'verification:\n  build: |\n  test: >-' $'verification:\nbuild: go build ./...' $'verification:\n  more:\n    test: go test ./...'; do
   new_repo no-command
   verification 'image: golang:1.27-bookworm' "$none"
@@ -142,6 +145,12 @@ for key in lint format; do
   new_repo "verification-$key"
   verification 'image: golang:1.27-bookworm' 'verification:' '  test: go test ./...' "  $key: gofmt -l ."
   fails "verification.$key is found" "LINT $file: verification.$key; linters and formatters run in lefthook.yml and in CI"
+done
+
+for lint in '  lint: [golangci-lint, run]' $'  lint:\n    - golangci-lint run' '  lint: ""' '  lint:'; do
+  new_repo verification-lint-form
+  verification 'image: golang:1.27-bookworm' 'verification:' '  test: go test ./...' "$lint"
+  fails "verification.lint is found whatever its value: ${lint//$'\n'/ | }" "LINT $file: verification.lint; linters and formatters run in lefthook.yml and in CI"
 done
 
 new_repo size-limit
