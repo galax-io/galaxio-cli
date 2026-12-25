@@ -3,11 +3,14 @@
 # check-rules.sh — the rules files of this repository have the form every repository shares.
 #
 # A harness reads them by itself in every call: Codex and agy read AGENTS.md, Claude Code reads
-# CLAUDE.md, which brings AGENTS.md in. So AGENTS.md is there, speaks of this repository only, names how
-# it is checked, and is short enough to be read whole: agy cuts a longer one and loses its end.
+# CLAUDE.md, which brings AGENTS.md in. So AGENTS.md is there, speaks of this repository only, and is short
+# enough to be read whole: agy cuts a longer one and loses its end. The image of the repository and the
+# commands that build and test it are in .ai-sdlc/verification.yaml, and nowhere else; a repository of
+# documents names its image alone.
 #
-#   MISSING   a file, a section of it, or the commands that check the repository
-#   LINT      a linter among the commands: linters and formatters run in the pre-commit hook and in CI
+#   MISSING   a file, a section of it, the image, or both commands of a verification block
+#   LINT      a linter or a formatter among the commands, which run in the pre-commit hook and in CI, or a
+#             section of commands in AGENTS.md
 #   PROCESS   a section of the organization's process: it lives in galaxio-sdlc-backlog, not here
 #   TOO LONG  AGENTS.md is over the limit
 #
@@ -20,6 +23,7 @@ set -uo pipefail
 cd "$(git rev-parse --show-toplevel 2>/dev/null || pwd)" || exit 1
 LIMIT=24000
 CONSTITUTION=.specify/memory/constitution.md
+VERIFICATION=.ai-sdlc/verification.yaml
 
 problems=0
 report() {
@@ -34,13 +38,48 @@ sections() { # file, headings... — each heading is in the file
   done
 }
 
+# The keys of the file that have a value, one a line: `image`, `verification.test`. The block itself is named
+# whenever it is there. This reads the form, not all of YAML: a key stands on a line of its own, and the text
+# of a value that goes on over the next lines is no key.
+verification_keys() { # file
+  awk '
+    function finish() { if (key != "" && filled) print key; key = "" }
+    function start(prefix, line,   name, value) {
+      finish()
+      if (line !~ /^("[^"]+"|\047[^\047]+\047|[^ "\047#:][^:]*):( |$)/) return
+      name = value = line
+      sub(/ *:( .*)?$/, "", name)
+      gsub(/^["\047]|["\047]$/, "", name)
+      sub(/^[^:]*: */, "", value)
+      key = prefix name
+      text = (value ~ /^[|>]/)
+      filled = !text && value !~ /^(""|\047\047|~|null)?( *#.*)?$/
+    }
+    { sub(/\r$/, "") }
+    /^ *(#|$)/ || /^---/ { next }
+    {
+      match($0, /^ */)
+      indent = RLENGTH
+      line = substr($0, indent + 1)
+    }
+    indent == 0 {
+      start("", line)
+      block = (key == "verification")
+      child = 0
+      if (block) { print key; key = "" }
+      next
+    }
+    block && child == 0 { child = indent }
+    block && indent == child { start("verification.", line); next }
+    key != "" && (text || line !~ /^[^ ]+:( |$)/) { filled = 1 }
+    END { finish() }
+  ' "$1"
+}
+
 if [ -f AGENTS.md ]; then
-  sections AGENTS.md Role Stack Commands Structure "Test Model" Boundaries
-  # The lines of the checks a release needs besides the engine's: ci.yml runs each of them.
-  grep -qE '^# (test|release-check)[[:space:]]+[^[:space:]]' AGENTS.md ||
-    report "MISSING AGENTS.md: a '# test' or '# release-check' line under ## Commands"
-  grep -qE '^# lint[[:space:]]' AGENTS.md &&
-    report "LINT AGENTS.md: a '# lint' line; linters run in lefthook.yml and in CI"
+  sections AGENTS.md Role Stack Structure "Test Model" Boundaries
+  grep -qxF -- '## Commands' AGENTS.md &&
+    report "LINT AGENTS.md: ## Commands; the commands are in $VERIFICATION"
   for section in Milestones "Feature milestones" Labels "Task number" "Commits & PRs" "Agents & Models" "Release Process"; do
     grep -qE -- "^## $section( \(.*\))?\$" AGENTS.md && report "PROCESS AGENTS.md: ## $section"
   done
@@ -48,6 +87,20 @@ if [ -f AGENTS.md ]; then
   [ "$size" -le "$LIMIT" ] || report "TOO LONG AGENTS.md: $size bytes, the limit is $LIMIT"
 else
   report "MISSING AGENTS.md"
+fi
+
+if [ -f "$VERIFICATION" ]; then
+  keys="$(verification_keys "$VERIFICATION")"
+  has() { grep -qxF -- "$1" <<<"$keys"; }
+  has image || report "MISSING $VERIFICATION: image"
+  if has verification && ! has verification.build && ! has verification.test; then
+    report "MISSING $VERIFICATION: a build or test command under verification"
+  fi
+  for key in lint format; do
+    has "verification.$key" && report "LINT $VERIFICATION: verification.$key; linters and formatters run in lefthook.yml and in CI"
+  done
+else
+  report "MISSING $VERIFICATION"
 fi
 
 if [ ! -f CLAUDE.md ]; then

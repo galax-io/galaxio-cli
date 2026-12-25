@@ -89,7 +89,11 @@ git clone https://github.com/galax-io/galaxio-cli.git
 cd galaxio-cli
 go build -o bin/galaxio ./cmd/galaxio
 go test ./...
+go test -tags=integration ./...               # integration and end-to-end: real packs, registries and logs
+go test -tags=integration ./cmd/galaxio/...   # end-to-end alone: the built binary run as a process
 ```
+
+To work on it, turn the hooks on once per clone: `brew install lefthook shfmt`, then `scripts/install-hooks.sh`. The commit hook runs the jobs of `lefthook.yml`, and CI runs the same. What a repository check runs is in `.ai-sdlc/verification.yaml`.
 
 ## Releases and Contributing
 

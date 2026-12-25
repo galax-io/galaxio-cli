@@ -4,7 +4,8 @@
 #
 # Hermetic: each case builds a small repository and runs the script in it. What is under test is the
 # form of the rules files: AGENTS.md speaks of its own repository only, whole and short enough for every
-# harness; CLAUDE.md brings it to Claude Code; the constitution has its sections.
+# harness; CLAUDE.md brings it to Claude Code; the constitution has its sections; .ai-sdlc/verification.yaml
+# names the image and the commands of the repository.
 
 set -uo pipefail
 
@@ -26,16 +27,18 @@ bad() {
 
 new_repo() { # name — a repository whose rules files have the form; sets $d
   d="$tmp/$1"
-  mkdir -p "$d/.specify/memory"
+  mkdir -p "$d/.specify/memory" "$d/.ai-sdlc"
   printf '@AGENTS.md\n' >"$d/CLAUDE.md"
   {
-    printf '# demo — Agent Guide\n\nWhat it is.\n\n## Role\n\nr\n\n## Stack\n\ns\n\n## Commands\n\n'
-    printf '```bash\n# test        go test ./...\n```\n\n'
+    printf '# demo — Agent Guide\n\nWhat it is.\n\n## Role\n\nr\n\n## Stack\n\ns\n\n'
     printf '## Structure\n\ns\n\n## Test Model\n\nt\n\n## Boundaries\n\nb\n'
   } >"$d/AGENTS.md"
   printf '# demo Constitution\n\n## Core Principles\n\n### I. One\n\np\n\n## Governance\n\ng\n' \
     >"$d/.specify/memory/constitution.md"
+  verification 'image: golang:1.27-bookworm' 'install: go mod download' 'verification:' \
+    '  build: go build ./...' '  test: go test ./...'
 }
+verification() { printf '%s\n' "$@" >"$d/.ai-sdlc/verification.yaml"; } # lines — the file of commands in $d
 run() {
   out="$(cd "$d" && bash "$script" 2>&1)"
   rc=$?
@@ -62,21 +65,71 @@ new_repo no-agents
 rm "$d/AGENTS.md"
 fails "a missing AGENTS.md is found" "MISSING AGENTS.md"
 
-for section in Role Stack Commands Structure "Test Model" Boundaries; do
+for section in Role Stack Structure "Test Model" Boundaries; do
   new_repo "no-${section// /-}"
   sed "s/^## $section\$/## Other/" "$d/AGENTS.md" >"$d/new" && mv "$d/new" "$d/AGENTS.md"
   fails "a missing section '$section' is found" "MISSING AGENTS.md: ## $section"
 done
 
-new_repo no-check
-sed '/^# test/d' "$d/AGENTS.md" >"$d/new" && mv "$d/new" "$d/AGENTS.md"
-fails "no command that checks the repository is found" "MISSING AGENTS.md: a '# test' or '# release-check' line under ## Commands"
-new_repo check-release-check
-sed "s/^# test /# release-check /" "$d/AGENTS.md" >"$d/new" && mv "$d/new" "$d/AGENTS.md"
-passes "a '# release-check' line is enough"
-new_repo lint-line
-sed 's/^# test .*/&\n# lint    go vet .\/.../' "$d/AGENTS.md" | awk '{ gsub(/\\n/, "\n"); print }' >"$d/new" && mv "$d/new" "$d/AGENTS.md"
-fails "a linter among the commands is found" "LINT AGENTS.md: a '# lint' line; linters run in lefthook.yml and in CI"
+new_repo old-form
+rm "$d/.ai-sdlc/verification.yaml"
+printf '\n## Commands\n\n```bash\n# test go test ./...\n```\n' >>"$d/AGENTS.md"
+fails "commands in AGENTS.md and no file for them: the old form is refused" "MISSING .ai-sdlc/verification.yaml"
+
+file=.ai-sdlc/verification.yaml
+no_command="MISSING $file: a build or test command under verification"
+new_repo no-file
+rm "$d/$file"
+fails "a missing file of commands is found" "MISSING $file"
+new_repo commands-section
+printf '\n## Commands\n\nhow to run it\n' >>"$d/AGENTS.md"
+fails "a section of commands in AGENTS.md is found" "LINT AGENTS.md: ## Commands; the commands are in $file"
+
+new_repo only-image
+verification 'image: buildpack-deps:bookworm-scm'
+passes "a file with an image and no verification block passes"
+new_repo no-image
+verification 'verification:' '  test: go test ./...'
+fails "a file with no image is found" "MISSING $file: image"
+for empty in 'image:' 'image: ""' "image: ''" 'image: # to fill' 'image: ""  # to fill' 'image: ~' 'image: null'; do
+  new_repo empty-image
+  verification "$empty" 'verification:' '  test: go test ./...'
+  fails "an empty image is no image: $empty" "MISSING $file: image"
+done
+new_repo nested-image
+verification 'harnesses:' '  image: golang:1.27-bookworm' 'verification:' '  test: go test ./...'
+fails "an image inside another block is no image of the repository" "MISSING $file: image"
+new_repo text-image
+verification 'install: |' '  image: golang:1.27-bookworm' 'verification:' '  test: go test ./...'
+fails "an image in the text of a command is no image of the repository" "MISSING $file: image"
+
+for none in 'verification:' 'verification: # to fill' $'verification:\n  build:\n  test: ""' $'verification:\n  tests: go test ./...' \
+  $'verification:\n  build: |\n  test: >-' $'verification:\nbuild: go build ./...' $'verification:\n  more:\n    test: go test ./...'; do
+  new_repo no-command
+  verification 'image: golang:1.27-bookworm' "$none"
+  fails "a verification block with no command is found: ${none//$'\n'/ | }" "$no_command"
+done
+new_repo one-line
+verification 'image: golang:1.27-bookworm' 'verification: { test: go test }'
+fails "a verification block written in one line is not read" "$no_command"
+new_repo only-build
+verification 'image: golang:1.27-bookworm' 'verification:' '  build: go build ./...'
+passes "a build command alone is enough"
+new_repo only-test
+verification 'image: golang:1.27-bookworm' 'verification:' '  test: go test ./...'
+passes "a test command alone is enough"
+new_repo block-text
+verification 'image: golang:1.27-bookworm' 'verification:' '  test: |' '    go vet ./...' '    lint: this is text' '    go test ./...'
+passes "a command of several lines is a command, and its text is not read as keys"
+new_repo comments-quotes
+verification '# what runs here' '---' '"image": "golang:1.27-bookworm" # the image' '' 'verification: # the commands' \
+  '  # the suite' "  'test': 'go test ./... # all'  # every package" '' 'harnesses:' '  claude-code:' '    version: 2.1.353'
+passes "comments, quotes and other keys are allowed"
+for key in lint format; do
+  new_repo "verification-$key"
+  verification 'image: golang:1.27-bookworm' 'verification:' '  test: go test ./...' "  $key: gofmt -l ."
+  fails "verification.$key is found" "LINT $file: verification.$key; linters and formatters run in lefthook.yml and in CI"
+done
 
 new_repo size-limit
 printf '%*s' "$((24000 - $(wc -c <"$d/AGENTS.md")))" '' >>"$d/AGENTS.md"
@@ -111,9 +164,9 @@ done
 
 new_repo all
 printf '## Labels (ALWAYS)\n' >"$d/AGENTS.md"
-rm "$d/CLAUDE.md"
+rm "$d/CLAUDE.md" "$d/.ai-sdlc/verification.yaml"
 run
-if [ "$rc" = 1 ] && [ "$(grep -cE '^(MISSING|PROCESS) ' <<<"$out")" = 9 ]; then
+if [ "$rc" = 1 ] && [ "$(grep -cE '^(MISSING|PROCESS) ' <<<"$out")" = 8 ]; then
   ok "every problem is named in one run"
 else
   bad "every problem is named in one run" "$out"
