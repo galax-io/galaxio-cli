@@ -1,6 +1,6 @@
 module github.com/galax-io/galaxio-cli
 
-go 1.27.1
+go 1.27.5
 
 require (
 	github.com/caio/go-tdigest/v5 v5.0.0
