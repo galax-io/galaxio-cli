@@ -99,7 +99,7 @@ func runGenerateHAR(ctx context.Context, opts generateOptions) (generateHAROutpu
 		return generateHAROutput{}, RuntimeError{Err: fmt.Errorf("read har input: %w", err)}
 	}
 
-	summary, err := runGenerateSpec(ctx, opts, payload, func(ctx context.Context, payload []byte) (*generateExecutionSummary, error) {
+	summary, err := runGenerateSpec(ctx, payload, func(ctx context.Context, payload []byte) (*generateExecutionSummary, error) {
 		spec, err := parser.NewHARParser(opts.includeStatic).Parse(ctx, payload)
 		if err != nil {
 			return nil, RuntimeError{Err: fmt.Errorf("parse har input: %w", err)}
@@ -129,6 +129,6 @@ func runGenerateHAR(ctx context.Context, opts generateOptions) (generateHAROutpu
 	}, nil
 }
 
-func runGenerateSpec(ctx context.Context, opts generateOptions, payload []byte, run func(context.Context, []byte) (*generateExecutionSummary, error)) (*generateExecutionSummary, error) {
+func runGenerateSpec(ctx context.Context, payload []byte, run func(context.Context, []byte) (*generateExecutionSummary, error)) (*generateExecutionSummary, error) {
 	return run(ctx, payload)
 }

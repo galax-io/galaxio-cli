@@ -141,7 +141,7 @@ func TestConfirmOverwriteStopsOnInterrupt(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 	in, answer := io.Pipe()
-	defer answer.Close()
+	defer func() { _ = answer.Close() }()
 
 	if confirmOverwrite(ctx, in, io.Discard, []string{"a.txt"}) {
 		t.Fatal("an interrupted question was taken for a yes")

@@ -541,9 +541,9 @@ func groupNameForV3(path string, operation *v3.Operation) string {
 	return codegen.LowerCamel(segments[0])
 }
 
-func requestNameFor(method string, path string, operation *v2.Operation) string {
-	if operation != nil && strings.TrimSpace(operation.OperationId) != "" {
-		return codegen.LowerCamel(operation.OperationId)
+func requestNameFromOperation(method string, path string, operationID string) string {
+	if strings.TrimSpace(operationID) != "" {
+		return codegen.LowerCamel(operationID)
 	}
 
 	segments := meaningfulSegments(path)
@@ -553,30 +553,23 @@ func requestNameFor(method string, path string, operation *v2.Operation) string 
 
 	words := make([]string, 0, len(segments)+1)
 	words = append(words, strings.ToLower(method))
-	for _, segment := range segments {
-		words = append(words, segment)
-	}
+	words = append(words, segments...)
 
 	return codegen.LowerCamel(strings.Join(words, " "))
 }
 
+func requestNameFor(method string, path string, operation *v2.Operation) string {
+	if operation == nil {
+		return requestNameFromOperation(method, path, "")
+	}
+	return requestNameFromOperation(method, path, operation.OperationId)
+}
+
 func requestNameForV3(method string, path string, operation *v3.Operation) string {
-	if operation != nil && strings.TrimSpace(operation.OperationId) != "" {
-		return codegen.LowerCamel(operation.OperationId)
+	if operation == nil {
+		return requestNameFromOperation(method, path, "")
 	}
-
-	segments := meaningfulSegments(path)
-	if len(segments) == 0 {
-		return codegen.LowerCamel(method + " request")
-	}
-
-	words := make([]string, 0, len(segments)+1)
-	words = append(words, strings.ToLower(method))
-	for _, segment := range segments {
-		words = append(words, segment)
-	}
-
-	return codegen.LowerCamel(strings.Join(words, " "))
+	return requestNameFromOperation(method, path, operation.OperationId)
 }
 
 func basePathFromServers(servers []*v3.Server) string {

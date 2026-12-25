@@ -226,7 +226,7 @@ func writeGeneratedProject(ctx context.Context, opts generateOptions, files []re
 	if err != nil {
 		return writeSummary{}, err
 	}
-	defer os.RemoveAll(scaffoldDir)
+	defer func() { _ = os.RemoveAll(scaffoldDir) }()
 
 	_, err = (templatecatalog.SourceFetcher{}).Render(ctx, templatecatalog.RenderOptions{
 		RegistrySource: registrySource,

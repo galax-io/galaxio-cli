@@ -92,7 +92,7 @@ func TestTemplateListUsesConfiguredRegistry(t *testing.T) {
 	registryRoot, packRoot := writeTemplateCatalogFixture(t)
 	t.Setenv(configEnv, filepath.Join(t.TempDir(), "config.yaml"))
 
-	code, stdout, stderr := runCLI("template", "configure", "--registry", "local:"+registryRoot)
+	code, _, stderr := runCLI("template", "configure", "--registry", "local:"+registryRoot)
 	if code != exitOK {
 		t.Fatalf("expected configure exit code %d, got %d, stderr %q", exitOK, code, stderr)
 	}
@@ -100,7 +100,7 @@ func TestTemplateListUsesConfiguredRegistry(t *testing.T) {
 		t.Fatalf("expected empty configure stderr, got %q", stderr)
 	}
 
-	code, stdout, stderr = runCLI("template", "list")
+	code, stdout, stderr := runCLI("template", "list")
 	if code != exitOK {
 		t.Fatalf("expected list exit code %d, got %d, stderr %q", exitOK, code, stderr)
 	}
