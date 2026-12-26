@@ -10,23 +10,6 @@ Principal Engineer: Go, cobra command-line design, code generation from API spec
 
 Go 1.27, spf13/cobra, pb33f/libopenapi, gopkg.in/yaml.v3; standard-library testing only, table-driven with golden files; goreleaser and a distroless image
 
-## Commands
-
-```bash
-# hooks         scripts/install-hooks.sh once per clone (brew install lefthook shfmt); the hook runs lefthook.yml, CI checks the same
-# test          go test ./...
-# release-check test -z "$(gofmt -l .)" && go vet ./...
-# release-check go run github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.16.0 run ./...
-# release-check go mod tidy && git diff --exit-code -- go.mod go.sum
-# release-check go build -trimpath -o /dev/null ./cmd/galaxio
-# release-check f="$(mktemp)" && go test -race -coverprofile="$f" ./... && go tool cover -func="$f" | awk '/^total:/ { t = $3 + 0 } END { if (t < 80) { print "coverage " t "% is below 80%"; exit 1 } }'
-# release-check rc=0; for t in scripts/*_test.sh .githooks/*_test.sh; do bash "$t" || rc=1; done; [ "$rc" = 0 ]
-# release-check go test -tags=integration -race -count=1 ./...
-# integration   go test -tags=integration ./...
-```
-
-A change is done when the tests above pass and the jobs of `lefthook.yml`, the formatters and linters, find nothing; run them by hand where the hook does not run. The `# release-check` lines are what the release checks besides: run one when the change touches what it checks.
-
 ## Structure
 
 cmd/galaxio/ -> one file per command, registered in root.go; internal/codegen/ -> parsers and Scala renderers for swagger, HAR and Postman; internal/templatecatalog/ -> template registry client; internal/featureflags/ -> environment gate for experimental commands; internal/buildinfo/ -> version embedding
@@ -37,14 +20,14 @@ Each command is a thin cobra wrapper over a runX(ctx, opts) (XOutput, error) fun
 
 ## Test Model
 
-The test strategy is the constitution's Principle III; this is how each layer runs.
+The test strategy is the constitution's Principle III; this is what each layer covers.
 
-| Layer | What it covers | Run |
-|---|---|---|
-| unit | one package: table-driven subtests, golden files under `testdata/` | `go test ./...` |
-| command | a whole command in process: `execute()` through `runCLI`, exit code, stdout and stderr | `go test ./cmd/galaxio/...` |
-| integration | real template packs, registries, API specifications and Gatling logs, behind the `integration` build tag | `go test -tags=integration ./...` |
-| end-to-end | the built binary run as a process (`buildGalaxio`); today only `report` | `go test -tags=integration ./cmd/galaxio/...` |
+| Layer | What it covers |
+|---|---|
+| unit | one package: table-driven subtests, golden files under `testdata/` |
+| command | a whole command in process: `execute()` through `runCLI`, exit code, stdout and stderr |
+| integration | real template packs, registries, API specifications and Gatling logs, behind the `integration` build tag |
+| end-to-end | the built binary run as a process (`buildGalaxio`); today only `report` |
 
 The race detector is always on in CI; the coverage floor is 80 percent.
 
@@ -72,8 +55,7 @@ One version, the same binary in every channel; how users install it is in `docs/
 The maintainer releases from `galax-io/galaxio-sdlc-backlog` with `scripts/release.sh galaxio-cli [vX.Y.Z]`: with no
 version given, `git-cliff --bumped-version` computes it from the conventional commits (`cliff.toml`); a patch is tagged
 on `release/X.Y.0` after a cherry-pick. A tag starts the `release.yml` of the commit it names, so a `release/X.Y.0` cut before
-this workflow had its tag trigger gets `release.yml` and `scripts/release-artifacts.sh` cherry-picked first. It requires the checks of `ci.yml` green on the commit it tags; every
-`# release-check` line of this file runs there.
+this workflow had its tag trigger gets `release.yml` and `scripts/release-artifacts.sh` cherry-picked first. It requires the checks of `ci.yml` green on the commit it tags.
 
 The pushed `vX.Y.Z` tag starts `release.yml`: it makes the draft GitHub Release with git-cliff's notes, attaches the
 GoReleaser files, publishes the release and pushes the Docker image. A publication that did not finish is started
