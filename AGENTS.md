@@ -31,8 +31,6 @@ The test strategy is the constitution's Principle III; this is what each layer c
 
 The race detector is always on in CI; the coverage floor is 80 percent.
 
-A change is done when the build and the tests of `.ai-sdlc/verification.yaml` pass and the jobs of `lefthook.yml`, the formatters and linters, find nothing; run them by hand where the hook does not run. The file is the one place of the commands: they are not repeated here; those of the integration and end-to-end layers are in `README.md`, "Build From Source".
-
 ## Boundaries
 
 **Always:** preserve backward compat for published public APIs and any downstream consumers. `go.mod` = dependency truth, `.github/workflows/` = CI/release truth.

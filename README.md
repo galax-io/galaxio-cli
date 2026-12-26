@@ -102,7 +102,7 @@ go mod tidy && git diff --exit-code -- go.mod go.sum
 for t in scripts/*_test.sh .githooks/*_test.sh; do bash "$t" || break; done   # the shell suites; they need jq
 ```
 
-To work on it, turn the hooks on once per clone: `brew install lefthook shfmt`, then `scripts/install-hooks.sh`. The commit hook runs the jobs of `lefthook.yml`, and CI runs the same. What a repository check runs is in `.ai-sdlc/verification.yaml`.
+To work on it, turn the hooks on once per clone: `brew install lefthook shfmt`, then `scripts/install-hooks.sh`. The commit hook runs the jobs of `lefthook.yml`, and CI runs the same. The image, the install and the build of an automated run are in `.ai-sdlc/verification.yaml`, its tests in `.specify/memory/tdd-profile.md`.
 
 ## Releases and Contributing
 

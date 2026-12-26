@@ -4,13 +4,11 @@
 #
 # A harness reads them by itself in every call: Codex and agy read AGENTS.md, Claude Code reads
 # CLAUDE.md, which brings AGENTS.md in. So AGENTS.md is there, speaks of this repository only, and is short
-# enough to be read whole: agy cuts a longer one and loses its end. The image of the repository and the
-# commands that build and test it are in .ai-sdlc/verification.yaml, and nowhere else; a repository of
-# documents names its image alone.
+# enough to be read whole: agy cuts a longer one and loses its end. The commands of the repository are in
+# .ai-sdlc/verification.yaml; that the file is there is all this looks at.
 #
-#   MISSING   a file, a section of it, the image, or both commands of a verification block
-#   LINT      a linter or a formatter among the commands, which run in the pre-commit hook and in CI, or a
-#             section of commands in AGENTS.md
+#   MISSING   a file, or a section of it
+#   LINT      a section of commands in AGENTS.md
 #   PROCESS   a section of the organization's process: it lives in galaxio-sdlc-backlog, not here
 #   TOO LONG  AGENTS.md is over the limit
 #
@@ -38,48 +36,6 @@ sections() { # file, headings... — each heading is in the file
   done
 }
 
-# The keys of the file that have a value, one a line: `image`, `verification.test`. The block itself, and a linter or a
-# formatter in it, are named whenever they are there. This reads the form, not all of YAML: a key stands on a line of its
-# own, its value there or from the next line on; the text of a value that goes on over the next lines is no key, and an
-# empty value, a list or a mapping is no value.
-verification_keys() { # file
-  awk '
-    function valued(value) {
-      return value !~ /^("[ \t]*"|\047[ \t]*\047|~|null)?([ \t]*#.*)?$/ && value !~ /^[\[{]/ && value !~ /^-( |$)/
-    }
-    function finish() { if (key != "" && (state == "filled" || key ~ /^verification\.(lint|format)$/)) print key; key = "" }
-    function start(prefix, line,   name, value) {
-      finish()
-      if (line !~ /^("[^"]+"|\047[^\047]+\047|[^ "\047#:][^:]*):( |$)/) return
-      name = value = line
-      sub(/ *:( .*)?$/, "", name)
-      gsub(/^["\047]|["\047]$/, "", name)
-      sub(/^[^:]*: */, "", value)
-      key = prefix name
-      state = value ~ /^[|>]/ ? "text" : value ~ /^(#.*)?$/ ? "open" : valued(value) ? "filled" : "none"
-    }
-    { sub(/[ \t\r]+$/, "") }
-    /^ *(#|$)/ || /^---/ { next }
-    {
-      match($0, /^ */)
-      indent = RLENGTH
-      line = substr($0, indent + 1)
-    }
-    indent == 0 && line !~ /^-( |$)/ {
-      start("", line)
-      block = (key == "verification")
-      child = 0
-      if (block) { print key; key = "" }
-      next
-    }
-    block && child == 0 { child = indent }
-    block && indent == child { start("verification.", line); next }
-    state == "text" { state = "filled" }
-    state == "open" { state = valued(line) && line !~ /^[^ ]+:( |$)/ ? "filled" : "none" }
-    END { finish() }
-  ' "$1"
-}
-
 if [ -f AGENTS.md ]; then
   sections AGENTS.md Role Stack Structure "Test Model" Boundaries
   grep -qxF -- '## Commands' AGENTS.md &&
@@ -93,19 +49,7 @@ else
   report "MISSING AGENTS.md"
 fi
 
-if [ -f "$VERIFICATION" ]; then
-  keys="$(verification_keys "$VERIFICATION")"
-  has() { grep -qxF -- "$1" <<<"$keys"; }
-  has image || report "MISSING $VERIFICATION: image"
-  if has verification && ! has verification.build && ! has verification.test; then
-    report "MISSING $VERIFICATION: a build or test command under verification"
-  fi
-  for key in lint format; do
-    has "verification.$key" && report "LINT $VERIFICATION: verification.$key; linters and formatters run in lefthook.yml and in CI"
-  done
-else
-  report "MISSING $VERIFICATION"
-fi
+[ -f "$VERIFICATION" ] || report "MISSING $VERIFICATION"
 
 if [ ! -f CLAUDE.md ]; then
   report "MISSING CLAUDE.md"

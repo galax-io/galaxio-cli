@@ -2,4 +2,3 @@ image: golang:1.27-bookworm
 install: go mod download
 verification:
   build: go build -trimpath -o /dev/null ./cmd/galaxio
-  test: go test ./...
