@@ -28,7 +28,7 @@ Install the latest release on macOS or Linux:
 curl -fsSL https://raw.githubusercontent.com/galax-io/galaxio-cli/main/scripts/install.sh | sh
 ```
 
-Or install with Go `1.27.1+` on any supported platform (macOS, Linux, Windows `amd64`/`arm64`):
+Or install with Go `1.27.5+` on any supported platform (macOS, Linux, Windows `amd64`/`arm64`):
 
 ```sh
 go install github.com/galax-io/galaxio-cli/cmd/galaxio@latest
@@ -66,7 +66,7 @@ Global flags apply to every command: `--no-color` (or `NO_COLOR`), `-v`/`--verbo
 
 Galaxio separates low-level log parsing from CLI reporting:
 
-- [`parsec`](https://github.com/galax-io/parsec) (`MIT`) is the result-primitives library that reads Gatling text (`3.11.5`–`3.12.0`) and binary (`3.13.1`–`3.15.1`) `simulation.log` files by content; `3.13.0` and older versions are refused.
+- [`parsec`](https://github.com/galax-io/parsec) (`MIT`) is the result-primitives library that reads Gatling text (`3.11.5`–`3.12.0`) and binary (`3.13.1`–`3.15.1`) `simulation.log` files by content; versions below `3.11.5`, `3.13.0`, and non-release version strings are refused, and versions above each format's verified range are read with a warning.
 - `galaxio report gatling` reads a log in one bounded-memory pass, prints exact counts, min, max, mean, and population standard deviation, and estimates percentiles deterministically using `github.com/caio/go-tdigest/v5` (compression `100`, matching Gatling `3.11.x`–`3.12.x`).
 
 **Percentile notes:**
@@ -88,21 +88,7 @@ See [About reporting, percentiles, and Gatling compatibility](docs/explanation/r
 git clone https://github.com/galax-io/galaxio-cli.git
 cd galaxio-cli
 go build -o bin/galaxio ./cmd/galaxio
-go test ./...
-go test -tags=integration ./...               # integration and end-to-end: real packs, registries and logs
-go test -tags=integration ./cmd/galaxio/...   # end-to-end alone: the built binary run as a process
 ```
-
-CI also runs the following; run one by hand when your change touches what it checks:
-
-```sh
-go test -race -coverprofile=coverage.out ./... && go tool cover -func=coverage.out | tail -1   # at least 80%
-go run github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.16.0 run ./...
-go mod tidy && git diff --exit-code -- go.mod go.sum
-for t in scripts/*_test.sh .githooks/*_test.sh; do bash "$t" || break; done   # the shell suites; they need jq
-```
-
-To work on it, turn the hooks on once per clone: `brew install lefthook shfmt`, then `scripts/install-hooks.sh`. The commit hook runs the jobs of `lefthook.yml`, and CI runs the same. The image, the install and the build of an automated run are in `.ai-sdlc/verification.yaml`, its tests in `.specify/memory/tdd-profile.md`.
 
 ## Releases and Contributing
 

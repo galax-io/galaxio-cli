@@ -8,7 +8,7 @@ We use the example assets bundled in this repository so everything runs offline.
 
 We need:
 
-- Git and Go `1.27.1` or later installed on our machine
+- Git and Go `1.27.5` or later installed on our machine
 - A local clone of `galax-io/galaxio-cli`, with our terminal open at the repository root
 
 ## 1. Build `galaxio` and prepare a workspace

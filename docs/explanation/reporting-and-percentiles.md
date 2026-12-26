@@ -6,7 +6,7 @@
 
 Gatling uses the same filename (`simulation.log`) for two completely different wire formats: tab-separated text through Gatling 3.12.0, and a compact binary stream starting in Gatling 3.13.0. Relying on file names or extensions cannot distinguish them, and a log from an earlier or newer Gatling release may carry subtle record differences.
 
-`galaxio` therefore inspects the leading bytes of the opened log via `parsec` and applies a verified version gate. Versions inside the verified ranges (`3.11.5`–`3.12.0` text and `3.13.1`–`3.15.1` binary) are accepted cleanly; `3.13.0` and older releases are refused rather than misparsed; and releases newer than the verified ceiling are read with a warning on `stderr`—even under `--quiet`—because an unverified format qualifies every figure beneath it.
+`galaxio` therefore inspects the leading bytes of the opened log via `parsec` and applies a verified version gate. Versions inside the verified ranges (`3.11.5`–`3.12.0` text and `3.13.1`–`3.15.1` binary) are accepted cleanly; versions below `3.11.5`, `3.13.0`, and non-release version strings are refused rather than misparsed; and releases newer than the verified ceiling are read with a warning on `stderr`—even under `--quiet`—because an unverified format qualifies every figure beneath it.
 
 ## Why accumulation runs in one bounded-memory pass
 

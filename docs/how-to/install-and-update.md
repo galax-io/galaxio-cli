@@ -21,7 +21,7 @@ curl -fsSL https://raw.githubusercontent.com/galax-io/galaxio-cli/main/scripts/i
 
 If you are behind a corporate proxy, set `https_proxy` before invoking `sh`.
 
-If Go 1.27.1 or later is already installed, you can install from source instead:
+If Go 1.27.5 or later is already installed, you can install from source instead:
 
 ```sh
 go install github.com/galax-io/galaxio-cli/cmd/galaxio@latest
@@ -31,7 +31,7 @@ go install github.com/galax-io/galaxio-cli/cmd/galaxio@latest
 
 Windows does not provide a POSIX shell for `scripts/install.sh`. Choose one of these options:
 
-- **With Go 1.27.1+**:
+- **With Go 1.27.5+**:
 
   ```powershell
   go install github.com/galax-io/galaxio-cli/cmd/galaxio@latest
