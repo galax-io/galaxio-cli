@@ -88,9 +88,6 @@ See [About reporting, percentiles, and Gatling compatibility](docs/explanation/r
 git clone https://github.com/galax-io/galaxio-cli.git
 cd galaxio-cli
 go build -o bin/galaxio ./cmd/galaxio
-go test ./...
-go test -tags=integration ./...               # integration and end-to-end: real packs, registries and logs
-go test -tags=integration ./cmd/galaxio/...   # end-to-end alone: the built binary run as a process
 ```
 
 ## Releases and Contributing

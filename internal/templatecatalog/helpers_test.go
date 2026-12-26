@@ -79,7 +79,7 @@ func TestRenderTreeRendersFileNamesAndBodies(t *testing.T) {
 		t.Fatalf("WriteFile() error = %v", err)
 	}
 
-	rendered, err := renderTree(sourceDir, target, map[string]any{"Name": "orders"})
+	rendered, err := renderTree(source, sourceDir, target, map[string]any{"Name": "orders"})
 	if err != nil {
 		t.Fatalf("renderTree() error = %v", err)
 	}
