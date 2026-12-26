@@ -146,7 +146,10 @@ files:
 
 - Inputs resolve as: manifest `inputs.<key>.default` → `--values` YAML file (non-string values converted to strings) → `--set Key=Value`.
 - All path segments (`files[].to`, relative file paths) and file contents are evaluated with Go `text/template` and fail if a referenced input key is missing.
-- Rendered output paths are validated against the destination directory; any path escaping the destination directory fails with an error.
+- `files[].to`, after its values are substituted, must stay inside the destination directory, and `files[].from` inside the template directory, the one that holds `galaxio-template.yaml`. `..` is allowed while the path stays inside, and an absolute path is read as a path inside that directory.
+- A symbolic link in a template is followed only while it leads to a place inside the template directory.
+- A rendered file name must stay inside the directory its `to` names.
+- A template that breaks one of these rules is refused with exit code `1`, and nothing is written.
 - `files[].if` is optional. When non-empty, it is rendered as a `go-template` expression: `""`, `"0"`, `"false"`, `"no"`, and `"off"` (case-insensitive, trimmed) evaluate to false (skip mapping); any other value evaluates to true.
 
 ### Local Example Assets
