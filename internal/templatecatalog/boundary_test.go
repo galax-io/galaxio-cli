@@ -365,6 +365,31 @@ func TestRenderNamesTheFirstEntryItRejects(t *testing.T) {
 	fixture.assertRefused(t, fixture.options(), "files[].to escapes destination: ../first")
 }
 
+func TestRenderRejectsAFromThatLeavesTheTemplateDirectory(t *testing.T) {
+	fixture := newBoundaryTemplate(t, filesEntry("../../outside", "."))
+	writeFile(t, fixture.root, "outside/marker.txt", "marker\n")
+
+	fixture.assertRefused(t, fixture.options(), "files[].from escapes template directory: ../../outside")
+}
+
+func TestRenderRejectsALinkThatLeavesTheTemplateDirectory(t *testing.T) {
+	fixture := newBoundaryTemplate(t, filesEntry("files", "."))
+	writeFile(t, fixture.root, "outside/marker.txt", "marker\n")
+	writeLink(t, filepath.Join(fixture.root, "outside", "marker.txt"), filepath.Join(fixture.template, "files", "link.txt"))
+
+	fixture.assertRefused(t, fixture.options(), "template file escapes template directory: files/link.txt")
+}
+
+func TestCheckLinksReturnsTheErrorOfAPathItCannotInspect(t *testing.T) {
+	root := t.TempDir()
+
+	err := checkLinks(root, filepath.Join(root, "absent"))
+
+	if !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("checkLinks() error = %v, want %v", err, os.ErrNotExist)
+	}
+}
+
 func TestSafeJoinAcceptsAPathUnderTheFileSystemRoot(t *testing.T) {
 	root := string(os.PathSeparator)
 
