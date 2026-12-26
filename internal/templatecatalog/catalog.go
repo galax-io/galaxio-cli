@@ -285,8 +285,13 @@ func (f SourceFetcher) Render(ctx context.Context, opts RenderOptions) (RenderRe
 		return RenderResult{}, err
 	}
 
+	templateRoot, err := filepath.Abs(filepath.Join(sourceRoot, filepath.FromSlash(ref.Path)))
+	if err != nil {
+		return RenderResult{}, err
+	}
+
 	data := templateData(manifest, opts.Values)
-	files, err := renderTemplateFiles(filepath.Join(sourceRoot, filepath.FromSlash(ref.Path)), absDestination, manifest, data)
+	files, err := renderTemplateFiles(templateRoot, absDestination, manifest, data)
 	if err != nil {
 		return RenderResult{}, err
 	}
@@ -739,12 +744,18 @@ func renderTemplateFiles(templateRoot string, destination string, manifest Templ
 			continue
 		}
 		sourceRoot := filepath.Join(templateRoot, filepath.FromSlash(mapping.From))
+		if !within(templateRoot, sourceRoot) {
+			return nil, fmt.Errorf("files[].from escapes template directory: %s", mapping.From)
+		}
 		renderedTo, err := renderString("mapping to", mapping.To, data)
 		if err != nil {
 			return nil, err
 		}
 		targetRoot := filepath.Join(destination, filepath.FromSlash(renderedTo))
-		files, err := renderTree(sourceRoot, targetRoot, data)
+		if !within(destination, targetRoot) {
+			return nil, fmt.Errorf("files[].to escapes destination: %s", renderedTo)
+		}
+		files, err := renderTree(templateRoot, sourceRoot, targetRoot, data)
 		if err != nil {
 			return nil, err
 		}
@@ -753,10 +764,13 @@ func renderTemplateFiles(templateRoot string, destination string, manifest Templ
 	return rendered, nil
 }
 
-func renderTree(sourceRoot string, targetRoot string, data map[string]any) ([]renderedFile, error) {
+func renderTree(templateRoot string, sourceRoot string, targetRoot string, data map[string]any) ([]renderedFile, error) {
 	var rendered []renderedFile
 	err := filepath.WalkDir(sourceRoot, func(path string, entry os.DirEntry, err error) error {
 		if err != nil {
+			return err
+		}
+		if err := checkLinks(templateRoot, path); err != nil {
 			return err
 		}
 		if entry.IsDir() {
@@ -795,6 +809,42 @@ func renderTree(sourceRoot string, targetRoot string, data map[string]any) ([]re
 		return nil, err
 	}
 	return rendered, nil
+}
+
+// checkLinks refuses path, a file or directory of the template in templateRoot,
+// when a symbolic link below templateRoot leads it out of the template. A path
+// that passes no such link is not resolved.
+func checkLinks(templateRoot string, path string) error {
+	relative, err := filepath.Rel(templateRoot, path)
+	if err != nil {
+		return err
+	}
+	linked := false
+	for part := relative; part != "." && !linked; part = filepath.Dir(part) {
+		info, err := os.Lstat(filepath.Join(templateRoot, part))
+		if err != nil {
+			return err
+		}
+		linked = info.Mode()&os.ModeSymlink != 0
+	}
+	if !linked {
+		return nil
+	}
+	if _, err := os.Stat(path); err != nil {
+		return err
+	}
+	root, err := filepath.EvalSymlinks(templateRoot)
+	if err != nil {
+		return err
+	}
+	resolved, err := filepath.EvalSymlinks(path)
+	if err != nil {
+		return err
+	}
+	if !within(root, resolved) {
+		return fmt.Errorf("template file escapes template directory: %s", filepath.ToSlash(relative))
+	}
+	return nil
 }
 
 // changedFiles names, relative to destination, the files that exist with other
@@ -868,11 +918,15 @@ func shouldRenderMapping(mapping TemplateFile, data map[string]any) (bool, error
 	}
 }
 
+// within reports whether path, read as text, is root or lies below it.
+func within(root string, path string) bool {
+	relative, err := filepath.Rel(root, path)
+	return err == nil && relative != ".." && !strings.HasPrefix(relative, ".."+string(os.PathSeparator))
+}
+
 func safeJoin(root string, relative string) (string, error) {
 	target := filepath.Join(root, relative)
-	cleanRoot := filepath.Clean(root)
-	cleanTarget := filepath.Clean(target)
-	if cleanTarget != cleanRoot && !strings.HasPrefix(cleanTarget, cleanRoot+string(os.PathSeparator)) {
+	if !within(root, target) {
 		return "", fmt.Errorf("template path escapes destination: %s", relative)
 	}
 	return target, nil
