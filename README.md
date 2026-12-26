@@ -28,7 +28,7 @@ Install the latest release on macOS or Linux:
 curl -fsSL https://raw.githubusercontent.com/galax-io/galaxio-cli/main/scripts/install.sh | sh
 ```
 
-Or install with Go `1.27.1+` on any supported platform (macOS, Linux, Windows `amd64`/`arm64`):
+Or install with Go `1.27.5+` on any supported platform (macOS, Linux, Windows `amd64`/`arm64`):
 
 ```sh
 go install github.com/galax-io/galaxio-cli/cmd/galaxio@latest
@@ -66,7 +66,7 @@ Global flags apply to every command: `--no-color` (or `NO_COLOR`), `-v`/`--verbo
 
 Galaxio separates low-level log parsing from CLI reporting:
 
-- [`parsec`](https://github.com/galax-io/parsec) (`MIT`) is the result-primitives library that reads Gatling text (`3.11.5`–`3.12.0`) and binary (`3.13.1`–`3.15.1`) `simulation.log` files by content; `3.13.0` and older versions are refused.
+- [`parsec`](https://github.com/galax-io/parsec) (`MIT`) is the result-primitives library that reads Gatling text (`3.11.5`–`3.12.0`) and binary (`3.13.1`–`3.15.1`) `simulation.log` files by content; versions below `3.11.5`, `3.13.0`, and non-release version strings are refused, and versions above each format's verified range are read with a warning.
 - `galaxio report gatling` reads a log in one bounded-memory pass, prints exact counts, min, max, mean, and population standard deviation, and estimates percentiles deterministically using `github.com/caio/go-tdigest/v5` (compression `100`, matching Gatling `3.11.x`–`3.12.x`).
 
 **Percentile notes:**
