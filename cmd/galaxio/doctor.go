@@ -9,7 +9,7 @@ import (
 
 func newDoctorCommand() *cobra.Command {
 	var registry string
-	var output string
+	var output outputFormat
 
 	cmd := &cobra.Command{
 		Use:   "doctor",
@@ -22,30 +22,24 @@ func newDoctorCommand() *cobra.Command {
 			return nil
 		},
 		RunE: func(cmd *cobra.Command, args []string) error {
-			if err := validateOutputFormat(output); err != nil {
-				return err
-			}
 			registrySource, err := resolveTemplateRegistry(registry)
 			if err != nil {
-				return RuntimeError{Err: err}
+				return err
 			}
 			verboseLog(cmd, "checking registry: %s", registrySource)
 
 			fetcher := templatecatalog.SourceFetcher{}
 			templates, err := fetcher.ListTemplates(cmd.Context(), registrySource)
 			if err != nil {
-				return RuntimeError{Err: err}
+				return err
 			}
 
 			if output == outputJSON {
-				if err := writeJSON(cmd.OutOrStdout(), doctorOutput{
+				return writeJSON(cmd.OutOrStdout(), doctorOutput{
 					Registry:        registrySource,
 					Status:          "ok",
 					TemplateEntries: len(templates),
-				}); err != nil {
-					return RuntimeError{Err: err}
-				}
-				return nil
+				})
 			}
 
 			if isQuiet(cmd) {
@@ -53,19 +47,15 @@ func newDoctorCommand() *cobra.Command {
 			}
 			_, err = fmt.Fprintf(cmd.OutOrStdout(), "OK template registry: %s\n", registrySource)
 			if err != nil {
-				return RuntimeError{Err: err}
+				return err
 			}
 			_, err = fmt.Fprintf(cmd.OutOrStdout(), "OK template entries: %d\n", len(templates))
-			if err != nil {
-				return RuntimeError{Err: err}
-			}
-
-			return nil
+			return err
 		},
 	}
 
 	cmd.Flags().StringVar(&registry, "registry", "", "template registry source")
-	cmd.Flags().StringVarP(&output, "output", "o", outputText, "output format: text or json")
+	addOutputFlag(cmd, &output)
 
 	return cmd
 }

@@ -12,7 +12,7 @@ type updateOptions struct {
 	repo    string
 	version string
 	dryRun  bool
-	output  string
+	output  outputFormat
 }
 
 func newUpdateCommand() *cobra.Command {
@@ -29,13 +29,9 @@ func newUpdateCommand() *cobra.Command {
 			return nil
 		},
 		RunE: func(cmd *cobra.Command, args []string) error {
-			if err := validateOutputFormat(opts.output); err != nil {
-				return err
-			}
-
 			executable, err := os.Executable()
 			if err != nil {
-				return RuntimeError{Err: fmt.Errorf("resolve executable path: %w", err)}
+				return fmt.Errorf("resolve executable path: %w", err)
 			}
 
 			result, err := selfupdate.Updater{}.Run(cmd.Context(), selfupdate.Options{
@@ -46,28 +42,22 @@ func newUpdateCommand() *cobra.Command {
 				DryRun:         opts.dryRun,
 			})
 			if err != nil {
-				return RuntimeError{Err: err}
+				return err
 			}
 
-			if err := printUpdateResult(cmd, result, opts.output); err != nil {
-				return RuntimeError{Err: err}
-			}
-			return nil
+			return printUpdateResult(cmd, result, opts.output)
 		},
 	}
 
 	cmd.Flags().StringVar(&opts.repo, "repo", "galax-io/galaxio-cli", "GitHub repository to update from")
 	cmd.Flags().StringVar(&opts.version, "version", "", "target version to install")
 	cmd.Flags().BoolVar(&opts.dryRun, "dry-run", false, "check for an update without installing it")
-	cmd.Flags().StringVarP(&opts.output, "output", "o", outputText, "output format: text or json")
+	addOutputFlag(cmd, &opts.output)
 
 	return cmd
 }
 
-func printUpdateResult(cmd *cobra.Command, result selfupdate.Result, output string) error {
-	if err := validateOutputFormat(output); err != nil {
-		return err
-	}
+func printUpdateResult(cmd *cobra.Command, result selfupdate.Result, output outputFormat) error {
 	if output == outputJSON {
 		return writeJSON(cmd.OutOrStdout(), result)
 	}

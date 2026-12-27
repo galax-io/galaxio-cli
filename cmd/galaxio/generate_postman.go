@@ -27,7 +27,7 @@ type generatePostmanOutput struct {
 }
 
 func newGeneratePostmanCommand(opts *generateOptions) *cobra.Command {
-	var output string
+	var output outputFormat
 
 	cmd := &cobra.Command{
 		Use:   "postman",
@@ -40,9 +40,6 @@ func newGeneratePostmanCommand(opts *generateOptions) *cobra.Command {
 			return nil
 		},
 		RunE: func(cmd *cobra.Command, args []string) error {
-			if err := validateOutputFormat(output); err != nil {
-				return err
-			}
 			if err := validateGenerateTemplateOptions(*opts); err != nil {
 				return err
 			}
@@ -53,21 +50,18 @@ func newGeneratePostmanCommand(opts *generateOptions) *cobra.Command {
 				return err
 			}
 			if err := writeGenerateWarnings(cmd.ErrOrStderr(), result.Warnings); err != nil {
-				return RuntimeError{Err: err}
+				return err
 			}
 
 			if output == outputJSON {
-				if err := writeJSON(cmd.OutOrStdout(), result); err != nil {
-					return RuntimeError{Err: err}
-				}
-				return nil
+				return writeJSON(cmd.OutOrStdout(), result)
 			}
 
 			if isQuiet(cmd) {
 				return nil
 			}
 
-			if _, err := fmt.Fprintf(
+			_, err = fmt.Fprintf(
 				cmd.OutOrStdout(),
 				"Generated %d action files, %d scenario files, %d body files in %s\nFiles written: %d, skipped: %d, conflicts: %d, overwritten: %d\n",
 				result.Actions,
@@ -78,27 +72,24 @@ func newGeneratePostmanCommand(opts *generateOptions) *cobra.Command {
 				result.FilesSkipped,
 				result.FilesConflicted,
 				result.FilesOverwritten,
-			); err != nil {
-				return RuntimeError{Err: err}
-			}
-
-			return nil
+			)
+			return err
 		},
 	}
 
-	cmd.Flags().StringVarP(&output, "output", "o", outputText, "output format: text or json")
+	addOutputFlag(cmd, &output)
 	return cmd
 }
 
 func runGeneratePostman(ctx context.Context, opts generateOptions) (generatePostmanOutput, error) {
 	payload, err := os.ReadFile(opts.from)
 	if err != nil {
-		return generatePostmanOutput{}, RuntimeError{Err: fmt.Errorf("read postman input: %w", err)}
+		return generatePostmanOutput{}, fmt.Errorf("read postman input: %w", err)
 	}
 
 	spec, err := parser.NewPostmanParser().Parse(ctx, payload)
 	if err != nil {
-		return generatePostmanOutput{}, RuntimeError{Err: fmt.Errorf("parse postman input: %w", err)}
+		return generatePostmanOutput{}, fmt.Errorf("parse postman input: %w", err)
 	}
 
 	summary, err := renderAndWriteSpec(ctx, opts, spec)

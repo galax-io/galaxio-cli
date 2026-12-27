@@ -142,22 +142,30 @@ func execute(args []string, stdout io.Writer, stderr io.Writer) int {
 	return executeContext(context.Background(), args, stdout, stderr)
 }
 
-// executeContext runs the CLI under ctx. Cancelling ctx stops the work a
-// command is doing: reading a run is the long one, and it polls ctx as it
-// walks. Without a context reaching this far, that poll could never fire and
-// the only way to stop a multi-gigabyte read would be to kill the process.
+// executeContext runs the CLI under ctx, reports a failure on stderr and returns
+// the exit code.
 func executeContext(ctx context.Context, args []string, stdout io.Writer, stderr io.Writer) int {
-	cmd := newRootCommand()
-	cmd.SetArgs(args)
-	cmd.SetOut(stdout)
-	cmd.SetErr(stderr)
-
-	err := cmd.ExecuteContext(ctx)
+	err := runCommand(ctx, args, stdout, stderr)
 	if err != nil {
 		_, _ = fmt.Fprintf(stderr, "Error: %s\n", err)
 	}
 
 	return exitCode(err)
+}
+
+// runCommand runs the command args name and returns its error, a UsageError or a
+// RuntimeError: a command types only its usage errors. Cancelling ctx
+// stops the work a command is doing: reading a run is the long one, and it polls
+// ctx as it walks. Without a context reaching this far, that poll could never
+// fire and the only way to stop a multi-gigabyte read would be to kill the
+// process.
+func runCommand(ctx context.Context, args []string, stdout io.Writer, stderr io.Writer) error {
+	cmd := newRootCommand()
+	cmd.SetArgs(args)
+	cmd.SetOut(stdout)
+	cmd.SetErr(stderr)
+
+	return typedError(cmd.ExecuteContext(ctx))
 }
 
 func buildVersionString() string {

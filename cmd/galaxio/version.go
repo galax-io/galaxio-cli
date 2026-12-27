@@ -8,7 +8,7 @@ import (
 )
 
 func newVersionCommand() *cobra.Command {
-	var output string
+	var output outputFormat
 
 	cmd := &cobra.Command{
 		Use:   "version",
@@ -21,31 +21,21 @@ func newVersionCommand() *cobra.Command {
 			return nil
 		},
 		RunE: func(cmd *cobra.Command, args []string) error {
-			if err := validateOutputFormat(output); err != nil {
-				return err
-			}
-
 			info := versionInfo()
 			if output == outputJSON {
-				if err := writeJSON(cmd.OutOrStdout(), versionOutput{
+				return writeJSON(cmd.OutOrStdout(), versionOutput{
 					Version: info.CleanVersion(),
 					Commit:  info.Commit,
 					Date:    info.Date,
-				}); err != nil {
-					return RuntimeError{Err: err}
-				}
-				return nil
+				})
 			}
 
 			_, err := fmt.Fprintln(cmd.OutOrStdout(), info.String())
-			if err != nil {
-				return RuntimeError{Err: err}
-			}
-			return nil
+			return err
 		},
 	}
 
-	cmd.Flags().StringVarP(&output, "output", "o", outputText, "output format: text or json")
+	addOutputFlag(cmd, &output)
 
 	return cmd
 }
