@@ -143,6 +143,18 @@ func TestGenerateHARSupportsJSONOutput(t *testing.T) {
 	}
 }
 
+func TestGenerateHARReportsIncludeStaticInJSON(t *testing.T) {
+	isolateCLI(t)
+
+	source := filepath.Join("..", "..", "internal", "codegen", "testdata", "har-static-asset.json")
+
+	stdout := mustGenerate(t, "har", "--from", source, "--dest", t.TempDir(), "--include-static", "-o", "json")
+
+	if want := `"includeStatic":true,`; !strings.Contains(stdout, want) {
+		t.Errorf("stdout = %q, want it to contain %q", stdout, want)
+	}
+}
+
 func TestGenerateHARRejectsInvalidHAR(t *testing.T) {
 
 	source := filepath.Join(t.TempDir(), "invalid.har")

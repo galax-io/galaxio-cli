@@ -413,6 +413,24 @@ func TestGenerateInitReadsTheValuesOnce(t *testing.T) {
 	}
 }
 
+func TestGenerateInitPrefersSetOverValues(t *testing.T) {
+	isolateCLI(t)
+
+	registryRoot, _ := writeGenerateInitTemplateCatalogFixture(t)
+	values := filepath.Join(t.TempDir(), "values.yaml")
+	if err := os.WriteFile(values, []byte("NameWord: fromfile\n"), 0o600); err != nil {
+		t.Fatalf("write values: %v", err)
+	}
+	destination := t.TempDir()
+
+	mustGenerate(t, "postman", "--from", postmanInput, "--dest", destination, "--init",
+		"--registry", "local:"+registryRoot, "--values", values, "--set", "NameWord=fromset")
+
+	if _, err := os.Stat(filepath.Join(destination, "src", "test", "scala", "com", "example", "perf", "fromset", "cases", "OrdersActions.scala")); err != nil {
+		t.Errorf("generated actions are not in the package --set names: %v", err)
+	}
+}
+
 func TestGenerateInitKeepsTheTemplateFileOnASharedPathInALargerProject(t *testing.T) {
 	const files = 13
 
@@ -526,6 +544,11 @@ func TestGenerateInitKeepsThePermissionsOfTheTemplate(t *testing.T) {
 		if got&0o100 != 0 != executable {
 			t.Errorf("permissions of %s = %v, want executable: %t", name, got, executable)
 		}
+	}
+
+	generated := permissions(t, filepath.Join(destination, "src", "test", "resources", "bodies", "createOrder.json"))
+	if want := permissions(t, filepath.Join(destination, "build.sbt")); generated != want {
+		t.Errorf("permissions of a generated file = %v, want %v as build.sbt has", generated, want)
 	}
 }
 

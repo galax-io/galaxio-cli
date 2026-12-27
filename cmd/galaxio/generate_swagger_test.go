@@ -359,7 +359,7 @@ func TestGenerateSwaggerOverwriteReplacesExistingFile(t *testing.T) {
 	if stderr != "" {
 		t.Fatalf("expected empty stderr, got %q", stderr)
 	}
-	if !strings.Contains(stdout, "skipped: ") || !strings.Contains(stdout, "overwritten: ") || strings.Contains(stdout, "overwritten: 8") {
+	if !strings.Contains(stdout, "Files written: 0, skipped: 7, conflicts: 0, overwritten: 1\n") {
 		t.Fatalf("expected overwrite summary, got %q", stdout)
 	}
 
@@ -491,7 +491,7 @@ func TestGenerateSwaggerInitAllowsExistingDestinationWithExplicitIfExists(t *tes
 	if stderr != "" {
 		t.Fatalf("expected empty stderr, got %q", stderr)
 	}
-	if !strings.Contains(stdout, "overwritten:") {
+	if !strings.Contains(stdout, "Files written: 10, skipped: 0, conflicts: 0, overwritten: 1\n") {
 		t.Fatalf("expected overwrite summary, got %q", stdout)
 	}
 
