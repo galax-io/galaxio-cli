@@ -17,6 +17,9 @@ updates:
     patterns:
       - "*"
     multi-ecosystem-group: go-runtime
+    # Renovate offers the modules of Galaxio (renovate.json).
+    ignore:
+      - dependency-name: "github.com/galax-io/*"
 
   - package-ecosystem: docker
     directory: /
