@@ -482,7 +482,7 @@ All `generate` subcommands (`swagger`, `har`, `postman`) inherit these flags:
 
 | Flag | Type | Default | Behavior |
 | --- | --- | --- | --- |
-| `--from` | `string` | `""` | **Required.** Path to the input file. |
+| `--from` | `string` | `""` | **Required.** Path to the input file: Swagger 2.0 or OpenAPI 3, HAR 1.2, or a Postman Collection v2.1. |
 | `--template` | `string` | `scala-sbt` | Target Gatling DSL template pack. Only `scala-sbt` is accepted. |
 | `--dest` | `string` | `.` | Output directory. |
 | `--package` | `string` | `com.example.perf` | Base JVM/Scala package for generated files. |

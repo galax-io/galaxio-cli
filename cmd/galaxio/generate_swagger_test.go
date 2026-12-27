@@ -99,7 +99,7 @@ func TestGenerateSwaggerSupportsJSONOutput(t *testing.T) {
 		t.Fatalf("expected empty stderr, got %q", stderr)
 	}
 
-	var result generateSwaggerOutput
+	var result generateOutput
 	if err := json.Unmarshal([]byte(stdout), &result); err != nil {
 		t.Fatalf("decode json output: %v; output %q", err, stdout)
 	}
@@ -245,6 +245,8 @@ func TestGenerateSwaggerSuffixWritesGeneratedSiblingOnSecondRun(t *testing.T) {
 		t.Fatalf("first generation failed: code=%d stderr=%q", firstCode, firstStderr)
 	}
 
+	writeGenerateFile(t, dest, "cases/PetsActions.scala", "existing")
+
 	code, stdout, stderr := runCLI("generate", "swagger", "--from", source, "--dest", dest, "--if-exists", "suffix")
 	if code != exitOK {
 		t.Fatalf("expected exit code %d, got %d, stderr %q", exitOK, code, stderr)
@@ -252,7 +254,7 @@ func TestGenerateSwaggerSuffixWritesGeneratedSiblingOnSecondRun(t *testing.T) {
 	if stderr != "" {
 		t.Fatalf("expected empty stderr, got %q", stderr)
 	}
-	if !strings.Contains(stdout, "Files written: 8, skipped: 0, conflicts: 0, overwritten: 0") {
+	if !strings.Contains(stdout, "Files written: 1, skipped: 7, conflicts: 0, overwritten: 0") {
 		t.Fatalf("expected suffix summary, got %q", stdout)
 	}
 	if _, err := os.Stat(filepath.Join(dest, "cases", "PetsActions.generated.scala")); err != nil {
@@ -282,7 +284,7 @@ func TestGenerateSwaggerMergeWritesConflictMarkers(t *testing.T) {
 	if stderr != "" {
 		t.Fatalf("expected empty stderr, got %q", stderr)
 	}
-	if !strings.Contains(stdout, "conflicts: 8") {
+	if !strings.Contains(stdout, "skipped: 7, conflicts: 1") {
 		t.Fatalf("expected merge conflict summary, got %q", stdout)
 	}
 
@@ -357,7 +359,7 @@ func TestGenerateSwaggerOverwriteReplacesExistingFile(t *testing.T) {
 	if stderr != "" {
 		t.Fatalf("expected empty stderr, got %q", stderr)
 	}
-	if !strings.Contains(stdout, "skipped: ") || !strings.Contains(stdout, "overwritten: ") || strings.Contains(stdout, "overwritten: 8") {
+	if !strings.Contains(stdout, "Files written: 0, skipped: 7, conflicts: 0, overwritten: 1\n") {
 		t.Fatalf("expected overwrite summary, got %q", stdout)
 	}
 
@@ -388,7 +390,7 @@ func TestGenerateSwaggerRejectsUnknownIfExistsStrategy(t *testing.T) {
 
 func TestGenerateSwaggerInitRendersProjectAndOverlay(t *testing.T) {
 
-	registryRoot := writeGenerateInitTemplateCatalogFixture(t)
+	registryRoot, _ := writeGenerateInitTemplateCatalogFixture(t)
 	dest := t.TempDir()
 	source := filepath.Join("..", "..", "internal", "codegen", "testdata", "petstore-swagger2.yaml")
 
@@ -441,7 +443,7 @@ func TestGenerateSwaggerInitRendersProjectAndOverlay(t *testing.T) {
 
 func TestGenerateSwaggerInitRejectsExistingDestinationWithoutExplicitIfExists(t *testing.T) {
 
-	registryRoot := writeGenerateInitTemplateCatalogFixture(t)
+	registryRoot, _ := writeGenerateInitTemplateCatalogFixture(t)
 	dest := t.TempDir()
 	writeGenerateFile(t, dest, "existing.txt", "keep\n")
 	source := filepath.Join("..", "..", "internal", "codegen", "testdata", "petstore-swagger2.yaml")
@@ -468,7 +470,7 @@ func TestGenerateSwaggerInitRejectsExistingDestinationWithoutExplicitIfExists(t 
 
 func TestGenerateSwaggerInitAllowsExistingDestinationWithExplicitIfExists(t *testing.T) {
 
-	registryRoot := writeGenerateInitTemplateCatalogFixture(t)
+	registryRoot, _ := writeGenerateInitTemplateCatalogFixture(t)
 	dest := t.TempDir()
 	writeGenerateFile(t, dest, "build.sbt", "old\n")
 	source := filepath.Join("..", "..", "internal", "codegen", "testdata", "petstore-swagger2.yaml")
@@ -489,7 +491,7 @@ func TestGenerateSwaggerInitAllowsExistingDestinationWithExplicitIfExists(t *tes
 	if stderr != "" {
 		t.Fatalf("expected empty stderr, got %q", stderr)
 	}
-	if !strings.Contains(stdout, "overwritten:") {
+	if !strings.Contains(stdout, "Files written: 10, skipped: 0, conflicts: 0, overwritten: 1\n") {
 		t.Fatalf("expected overwrite summary, got %q", stdout)
 	}
 
@@ -502,7 +504,10 @@ func TestGenerateSwaggerInitAllowsExistingDestinationWithExplicitIfExists(t *tes
 	}
 }
 
-func writeGenerateInitTemplateCatalogFixture(t *testing.T) string {
+// writeGenerateInitTemplateCatalogFixture writes the template pack that
+// generate --init renders and a registry that names it, and returns the root of
+// the registry and the root of the pack.
+func writeGenerateInitTemplateCatalogFixture(t *testing.T) (string, string) {
 	t.Helper()
 
 	packRoot := t.TempDir()
@@ -552,7 +557,7 @@ packs:
     source: local:`+packRoot+`
 `)
 
-	return registryRoot
+	return registryRoot, packRoot
 }
 
 func writeGenerateFile(t *testing.T, root string, name string, content string) {

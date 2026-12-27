@@ -27,10 +27,6 @@ linters:
       - path: _test\.go
         linters:
           - dupl
-      # Deduplication across the three generate commands is tracked separately in BCKLG-1467.
-      - path: ^cmd/galaxio/generate_(har|postman|swagger)\.go$
-        linters:
-          - dupl
       # libopenapi v2 and v3 define distinct Path/PathItem/Operation types without a shared interface.
       - path: ^internal/codegen/parser/swagger\.go$
         linters:

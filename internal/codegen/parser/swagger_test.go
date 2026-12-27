@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 
 	"github.com/galax-io/galaxio-cli/internal/codegen"
@@ -382,6 +383,52 @@ func TestSwaggerParserParseSupportsOpenAPIExamplesAndWebhooksOnly(t *testing.T) 
 			t.Fatalf("expected no groups for webhooks-only document, got %#v", spec.Groups)
 		}
 	})
+}
+
+func TestSwaggerParserParseKeepsTheSourceOrderOfSwagger2AuthSchemes(t *testing.T) {
+	const parses = 20
+
+	oneLine := `{"swagger":"2.0","info":{"title":"Order","version":"1"},"paths":{},"securityDefinitions":{` +
+		`"zulu":{"type":"basic"},"alpha":{"type":"basic"},"mike":{"type":"basic"},` +
+		`"bravo":{"type":"basic"},"yankee":{"type":"basic"},"charlie":{"type":"basic"}}}`
+
+	for _, tt := range []struct {
+		name  string
+		input []byte
+		want  []string
+	}{
+		{
+			name:  "yaml",
+			input: readTestFixture(t, "petstore-swagger2.yaml"),
+			want:  []string{"bearerAuth", "basicAuth", "apiKeyAuth"},
+		},
+		{
+			name:  "json in one line",
+			input: []byte(oneLine),
+			want:  []string{"zulu", "alpha", "mike", "bravo", "yankee", "charlie"},
+		},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			for range parses {
+				spec, err := NewSwaggerParser().Parse(context.Background(), tt.input)
+				if err != nil {
+					t.Fatalf("Parse() error = %v", err)
+				}
+				if got := authSchemeKeys(spec.AuthSchemes); !slices.Equal(got, tt.want) {
+					t.Fatalf("auth schemes = %v, want %v", got, tt.want)
+				}
+			}
+		})
+	}
+}
+
+func authSchemeKeys(schemes []codegen.AuthScheme) []string {
+	keys := make([]string, 0, len(schemes))
+	for _, scheme := range schemes {
+		keys = append(keys, scheme.Key)
+	}
+
+	return keys
 }
 
 func readTestFixture(t *testing.T, name string) []byte {

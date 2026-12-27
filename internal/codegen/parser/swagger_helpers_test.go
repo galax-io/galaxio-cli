@@ -2,6 +2,7 @@ package parser
 
 import (
 	"context"
+	"slices"
 	"testing"
 
 	"github.com/galax-io/galaxio-cli/internal/codegen"
@@ -140,6 +141,22 @@ func TestNormalizeAuthTypeCoversBranches(t *testing.T) {
 				t.Fatalf("normalizeAuthType() = %q, want %q", got, tt.want)
 			}
 		})
+	}
+}
+
+func TestExtractAuthSchemesKeepsTheOrderOfAModelWithoutASource(t *testing.T) {
+	t.Parallel()
+
+	want := []string{"zulu", "alpha", "mike"}
+	definitions := liborderedmap.New[string, *v2.SecurityScheme]()
+	for _, key := range want {
+		definitions.Set(key, &v2.SecurityScheme{Type: "basic"})
+	}
+
+	schemes := extractAuthSchemes(&v2.SecurityDefinitions{Definitions: definitions})
+
+	if got := authSchemeKeys(schemes); !slices.Equal(got, want) {
+		t.Fatalf("auth schemes = %v, want %v", got, want)
 	}
 }
 

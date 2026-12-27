@@ -13,10 +13,23 @@ import (
 	cgtemplates "github.com/galax-io/galaxio-cli/internal/codegen/templates"
 )
 
+// Kind tells what a generated file holds.
+type Kind int
+
+const (
+	// KindActions is a file of requests or the authentication placeholder.
+	KindActions Kind = iota + 1
+	// KindScenario is a file with a scenario.
+	KindScenario
+	// KindBody is a file with the body of a request.
+	KindBody
+)
+
 // OutputFile describes one generated file.
 type OutputFile struct {
 	Path    string
 	Content []byte
+	Kind    Kind
 }
 
 // RenderOptions configures the generated source layout.
@@ -83,6 +96,7 @@ func (r *Renderer) Render(spec *codegen.Spec, opts RenderOptions) ([]OutputFile,
 		files = append(files, OutputFile{
 			Path:    path.Join("cases", "AuthActions.scala"),
 			Content: content,
+			Kind:    KindActions,
 		})
 	}
 
@@ -115,6 +129,7 @@ func (r *Renderer) renderGroup(spec *codegen.Spec, group codegen.Group, pkg stri
 			bodyFiles = append(bodyFiles, OutputFile{
 				Path:    path.Join("resources", "bodies", requestView.BodyFile),
 				Content: content,
+				Kind:    KindBody,
 			})
 		}
 	}
@@ -143,10 +158,12 @@ func (r *Renderer) renderGroup(spec *codegen.Spec, group codegen.Group, pkg stri
 		{
 			Path:    path.Join("cases", groupName+"Actions.scala"),
 			Content: actionsContent,
+			Kind:    KindActions,
 		},
 		{
 			Path:    path.Join("scenarios", groupName+"Scenario.scala"),
 			Content: scenarioContent,
+			Kind:    KindScenario,
 		},
 	}
 	files = append(files, bodyFiles...)

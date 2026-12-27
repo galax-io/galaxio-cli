@@ -50,6 +50,8 @@ If you use a custom or local template registry, pass `--registry` alongside `--i
 
 ## Handle re-generation into an existing directory
 
+When you run the same command again, files that already match are skipped. The strategy applies to files whose content differs.
+
 When `--dest` already contains generated files, pick the `--if-exists` strategy that matches your workflow:
 
 - **Keep handwritten changes safe for manual review** (default `suffix` writes `*.generated.scala` / `*.generated.json` alongside existing files):
