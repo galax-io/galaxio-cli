@@ -2,6 +2,7 @@ package renderer
 
 import (
 	"context"
+	"maps"
 	"os"
 	"path/filepath"
 	"strings"
@@ -91,6 +92,29 @@ func TestRendererRenderFromSwaggerFixtureProducesScalaOutputs(t *testing.T) {
 	assertHasFileContaining(t, files, "resources/bodies/placeOrder.json", `"shipDate": "${shipDate}"`)
 	assertHasFileContaining(t, files, "resources/bodies/createUsersWithListInput.json", `"username": "${itemUsername}"`)
 	assertHasFileContaining(t, files, "cases/AuthActions.scala", "Suggested schemes from the source spec")
+}
+
+func TestRendererRenderTellsTheKindOfEveryFile(t *testing.T) {
+	t.Parallel()
+
+	files, err := NewRenderer().Render(testSpec(), RenderOptions{Package: "org.galaxio.performance"})
+	if err != nil {
+		t.Fatalf("Render() error = %v", err)
+	}
+
+	got := make(map[string]Kind, len(files))
+	for _, file := range files {
+		got[file.Path] = file.Kind
+	}
+	want := map[string]Kind{
+		"cases/AuthActions.scala":          KindActions,
+		"cases/PetAdminActions.scala":      KindActions,
+		"resources/bodies/createPet.json":  KindBody,
+		"scenarios/PetAdminScenario.scala": KindScenario,
+	}
+	if !maps.Equal(got, want) {
+		t.Fatalf("kinds = %v, want %v", got, want)
+	}
 }
 
 func TestRendererRenderRejectsInvalidInputs(t *testing.T) {

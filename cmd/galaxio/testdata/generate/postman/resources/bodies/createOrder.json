@@ -1,0 +1,4 @@
+{
+  "sku": "${sku}",
+  "quantity": ${quantity}
+}

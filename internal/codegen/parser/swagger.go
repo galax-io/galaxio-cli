@@ -1,10 +1,12 @@
 package parser
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"net/url"
 	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/galax-io/galaxio-cli/internal/codegen"
@@ -98,6 +100,10 @@ func parseV3Document(document libopenapi.Document) (*codegen.Spec, error) {
 	return spec, nil
 }
 
+// extractAuthSchemes returns the schemes in the order of the source document.
+// libopenapi builds them concurrently and keeps them in the order they were
+// finished, so that order is not used. A model built without a source document
+// keeps its own order.
 func extractAuthSchemes(definitions *v2.SecurityDefinitions) []codegen.AuthScheme {
 	if definitions == nil || definitions.Definitions == nil {
 		return nil
@@ -113,7 +119,37 @@ func extractAuthSchemes(definitions *v2.SecurityDefinitions) []codegen.AuthSchem
 		})
 	}
 
+	positions := authSchemePositions(definitions)
+	slices.SortStableFunc(authSchemes, func(a, b codegen.AuthScheme) int {
+		return cmp.Or(
+			cmp.Compare(positions[a.Key].line, positions[b.Key].line),
+			cmp.Compare(positions[a.Key].column, positions[b.Key].column),
+		)
+	})
+
 	return authSchemes
+}
+
+// sourcePosition is a place in the source document.
+type sourcePosition struct {
+	line   int
+	column int
+}
+
+// authSchemePositions returns the place of every scheme key in the source
+// document, and nothing for a model built without one.
+func authSchemePositions(definitions *v2.SecurityDefinitions) map[string]sourcePosition {
+	source := definitions.GoLow()
+	if source == nil {
+		return nil
+	}
+
+	positions := make(map[string]sourcePosition)
+	for key := range source.Definitions.KeysFromOldest() {
+		positions[key.Value] = sourcePosition{line: key.KeyNode.Line, column: key.KeyNode.Column}
+	}
+
+	return positions
 }
 
 func extractAuthSchemesV3(definitions *orderedmap.Map[string, *v3.SecurityScheme]) []codegen.AuthScheme {

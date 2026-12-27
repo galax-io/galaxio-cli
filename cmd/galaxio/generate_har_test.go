@@ -125,14 +125,14 @@ func TestGenerateHARSupportsJSONOutput(t *testing.T) {
 		t.Fatalf("expected empty stderr, got %q", stderr)
 	}
 
-	var result generateHAROutput
+	var result generateOutput
 	if err := json.Unmarshal([]byte(stdout), &result); err != nil {
 		t.Fatalf("decode json output: %v; output %q", err, stdout)
 	}
 	if result.Template != "scala-sbt" {
 		t.Fatalf("expected template scala-sbt, got %q", result.Template)
 	}
-	if result.IncludeStatic {
+	if result.IncludeStatic == nil || *result.IncludeStatic {
 		t.Fatalf("expected includeStatic false by default, got %#v", result)
 	}
 	if result.Actions != 1 || result.Scenarios != 1 || result.BodyFiles != 1 {

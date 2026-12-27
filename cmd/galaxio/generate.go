@@ -1,10 +1,20 @@
 package main
 
 import (
+	"context"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
 	"strings"
 
+	"github.com/galax-io/galaxio-cli/internal/codegen"
+	"github.com/galax-io/galaxio-cli/internal/codegen/parser"
+	"github.com/galax-io/galaxio-cli/internal/codegen/project"
 	"github.com/spf13/cobra"
 )
+
+const generateTemplateScalaSBT = "scala-sbt"
 
 type generateOptions struct {
 	from        string
@@ -46,7 +56,7 @@ func newGenerateCommand() *cobra.Command {
 		},
 	}
 
-	cmd.PersistentFlags().StringVar(&opts.from, "from", "", "path to the source Swagger file")
+	cmd.PersistentFlags().StringVar(&opts.from, "from", "", "path to the source file: Swagger or OpenAPI, HAR, or Postman collection")
 	cmd.PersistentFlags().StringVar(&opts.template, "template", opts.template, "Gatling DSL template pack")
 	cmd.PersistentFlags().StringVar(&opts.dest, "dest", opts.dest, "output directory")
 	cmd.PersistentFlags().StringVar(&opts.pkg, "package", opts.pkg, "base package for generated code")
@@ -61,4 +71,212 @@ func newGenerateCommand() *cobra.Command {
 	cmd.AddCommand(newGeneratePostmanCommand(opts))
 
 	return cmd
+}
+
+// generateFormat is one input format of generate: the word its messages use and
+// the parser that reads it.
+type generateFormat struct {
+	name   string
+	parser parser.Parser
+	// includeStatic is the --include-static of a format that has the flag, and
+	// nil for the others.
+	includeStatic *bool
+}
+
+type generateOutput struct {
+	Template         string   `json:"template"`
+	Source           string   `json:"source"`
+	Destination      string   `json:"destination"`
+	Package          string   `json:"package"`
+	IfExists         string   `json:"ifExists"`
+	Warnings         []string `json:"warnings,omitempty"`
+	Init             bool     `json:"init"`
+	IncludeStatic    *bool    `json:"includeStatic,omitempty"`
+	Actions          int      `json:"actions"`
+	Scenarios        int      `json:"scenarios"`
+	BodyFiles        int      `json:"bodyFiles"`
+	FilesWritten     int      `json:"filesWritten"`
+	FilesSkipped     int      `json:"filesSkipped"`
+	FilesConflicted  int      `json:"filesConflicted"`
+	FilesOverwritten int      `json:"filesOverwritten"`
+}
+
+// newGenerateFormatCommand completes cmd, which holds the texts of a format, to
+// a command that generates from the format choose returns. choose is called once
+// the flags are parsed.
+func newGenerateFormatCommand(opts *generateOptions, cmd *cobra.Command, choose func() generateFormat) *cobra.Command {
+	var output outputFormat
+
+	cmd.Args = cobra.NoArgs
+	cmd.RunE = func(cmd *cobra.Command, args []string) error {
+		if err := validateGenerateTemplateOptions(*opts); err != nil {
+			return err
+		}
+		opts.ifExistsSet = cmd.Flags().Changed("if-exists")
+
+		result, err := runGenerate(cmd.Context(), *opts, choose())
+		if err != nil {
+			return err
+		}
+		if err := writeGenerateWarnings(cmd.ErrOrStderr(), result.Warnings); err != nil {
+			return err
+		}
+
+		return writeStatus(cmd, output, result, result.writeText)
+	}
+
+	addOutputFlag(cmd, &output)
+
+	return cmd
+}
+
+func (o generateOutput) writeText(w io.Writer) error {
+	_, err := fmt.Fprintf(
+		w,
+		"Generated %d action files, %d scenario files, %d body files in %s\nFiles written: %d, skipped: %d, conflicts: %d, overwritten: %d\n",
+		o.Actions,
+		o.Scenarios,
+		o.BodyFiles,
+		o.Destination,
+		o.FilesWritten,
+		o.FilesSkipped,
+		o.FilesConflicted,
+		o.FilesOverwritten,
+	)
+	return err
+}
+
+func validateGenerateTemplateOptions(opts generateOptions) error {
+	if strings.TrimSpace(opts.from) == "" {
+		return UsageError{Err: fmt.Errorf("required flag(s) \"from\" not set")}
+	}
+	if strings.TrimSpace(opts.template) != generateTemplateScalaSBT {
+		return UsageError{Err: fmt.Errorf("unknown generate template %q", opts.template)}
+	}
+	if err := codegen.ValidateIfExistsStrategy(opts.ifExists); err != nil {
+		return UsageError{Err: err}
+	}
+	return nil
+}
+
+func runGenerate(ctx context.Context, opts generateOptions, format generateFormat) (generateOutput, error) {
+	payload, err := os.ReadFile(opts.from)
+	if err != nil {
+		return generateOutput{}, fmt.Errorf("read %s input: %w", format.name, err)
+	}
+
+	spec, err := format.parser.Parse(ctx, payload)
+	if err != nil {
+		return generateOutput{}, fmt.Errorf("parse %s input: %w", format.name, err)
+	}
+
+	target := project.Options{Destination: opts.dest, Package: opts.pkg, IfExists: opts.ifExists}
+	if opts.init {
+		target.Scaffold, err = generateScaffold(opts)
+		if err != nil {
+			return generateOutput{}, fmt.Errorf("write generated files: %w", err)
+		}
+	}
+
+	summary, err := project.Write(ctx, spec, target)
+	if err != nil {
+		return generateOutput{}, err
+	}
+
+	return generateOutput{
+		Template:         opts.template,
+		Source:           opts.from,
+		Destination:      summary.Destination,
+		Package:          opts.pkg,
+		IfExists:         opts.ifExists,
+		Warnings:         summary.Warnings,
+		Init:             opts.init,
+		IncludeStatic:    format.includeStatic,
+		Actions:          summary.Actions,
+		Scenarios:        summary.Scenarios,
+		BodyFiles:        summary.BodyFiles,
+		FilesWritten:     summary.Written,
+		FilesSkipped:     summary.Skipped,
+		FilesConflicted:  summary.Conflicted,
+		FilesOverwritten: summary.Overwritten,
+	}, nil
+}
+
+// generateScaffold returns the project template of --init with its values. It
+// refuses a destination with files in it unless --if-exists is given.
+func generateScaffold(opts generateOptions) (*project.Scaffold, error) {
+	occupied, err := dirHasEntries(opts.dest)
+	if err != nil {
+		return nil, err
+	}
+	if occupied && !opts.ifExistsSet {
+		return nil, fmt.Errorf("destination %q already contains files; rerun with --if-exists to allow project regeneration", opts.dest)
+	}
+
+	values, err := resolveGenerateTemplateValues(opts)
+	if err != nil {
+		return nil, err
+	}
+	registry, err := resolveTemplateRegistry(opts.registry)
+	if err != nil {
+		return nil, err
+	}
+
+	return &project.Scaffold{
+		Registry: registry,
+		Template: templateRefForGenerateTemplate(opts.template),
+		Values:   values,
+	}, nil
+}
+
+func writeGenerateWarnings(stderr io.Writer, warnings []string) error {
+	for _, warning := range warnings {
+		if _, err := fmt.Fprintln(stderr, warning); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func resolveGenerateTemplateValues(opts generateOptions) (map[string]string, error) {
+	values, err := loadTemplateValues(opts.valuesFile)
+	if err != nil {
+		return nil, err
+	}
+	setValues, err := parseTemplateValues(opts.values)
+	if err != nil {
+		return nil, err
+	}
+	for key, value := range setValues {
+		values[key] = value
+	}
+
+	if strings.TrimSpace(values["Name"]) == "" {
+		values["Name"] = filepath.Base(opts.dest)
+	}
+	if strings.TrimSpace(values["NameWord"]) == "" {
+		values["NameWord"] = codegen.DeriveNameWord(values["Name"])
+	}
+	values["Package"] = opts.pkg
+	values["PackagePath"] = strings.ReplaceAll(opts.pkg, ".", "/")
+
+	return values, nil
+}
+
+func templateRefForGenerateTemplate(templateName string) string {
+	if strings.Contains(templateName, "/") {
+		return templateName
+	}
+	return "gatling/" + templateName
+}
+
+func dirHasEntries(path string) (bool, error) {
+	entries, err := os.ReadDir(path)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return false, nil
+		}
+		return false, err
+	}
+	return len(entries) > 0, nil
 }

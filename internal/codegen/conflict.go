@@ -45,8 +45,11 @@ func ValidateIfExistsStrategy(strategy string) error {
 	}
 }
 
-// WriteFileWithStrategy writes content to targetPath honoring the selected conflict strategy.
-func WriteFileWithStrategy(targetPath string, content []byte, strategy string) (ConflictResult, error) {
+// WriteFileWithStrategy writes content to targetPath honoring the selected
+// conflict strategy. A file that already holds content is skipped, and so is a
+// *.generated sibling that does. A file it creates gets the permissions of mode;
+// an existing file keeps its own.
+func WriteFileWithStrategy(targetPath string, content []byte, mode os.FileMode, strategy string) (ConflictResult, error) {
 	if err := ValidateIfExistsStrategy(strategy); err != nil {
 		return ConflictResult{}, err
 	}
@@ -60,32 +63,37 @@ func WriteFileWithStrategy(targetPath string, content []byte, strategy string) (
 		if !os.IsNotExist(err) {
 			return ConflictResult{}, err
 		}
-		if err := os.WriteFile(targetPath, content, 0o644); err != nil {
+		if err := os.WriteFile(targetPath, content, mode); err != nil {
 			return ConflictResult{}, err
 		}
 		return ConflictResult{Path: targetPath, WrittenPath: targetPath, Status: ConflictStatusWritten}, nil
 	}
 
+	skipped := ConflictResult{Path: targetPath, WrittenPath: targetPath, Status: ConflictStatusSkipped}
+	if bytes.Equal(existing, content) {
+		return skipped, nil
+	}
+
 	switch strategy {
 	case IfExistsSuffix:
 		generatedPath := generatedSiblingPath(targetPath)
-		if err := os.WriteFile(generatedPath, content, 0o644); err != nil {
+		if sibling, err := os.ReadFile(generatedPath); err == nil && bytes.Equal(sibling, content) {
+			return skipped, nil
+		}
+		if err := os.WriteFile(generatedPath, content, mode); err != nil {
 			return ConflictResult{}, err
 		}
 		return ConflictResult{Path: targetPath, WrittenPath: generatedPath, Status: ConflictStatusWritten}, nil
 	case IfExistsMerge:
 		merged := mergeConflictContent(content, existing)
-		if err := os.WriteFile(targetPath, merged, 0o644); err != nil {
+		if err := os.WriteFile(targetPath, merged, mode); err != nil {
 			return ConflictResult{}, err
 		}
 		return ConflictResult{Path: targetPath, WrittenPath: targetPath, Status: ConflictStatusConflict}, nil
 	case IfExistsSkip:
-		return ConflictResult{Path: targetPath, WrittenPath: targetPath, Status: ConflictStatusSkipped}, nil
+		return skipped, nil
 	case IfExistsOverwrite:
-		if bytes.Equal(existing, content) {
-			return ConflictResult{Path: targetPath, WrittenPath: targetPath, Status: ConflictStatusSkipped}, nil
-		}
-		if err := os.WriteFile(targetPath, content, 0o644); err != nil {
+		if err := os.WriteFile(targetPath, content, mode); err != nil {
 			return ConflictResult{}, err
 		}
 		return ConflictResult{Path: targetPath, WrittenPath: targetPath, Status: ConflictStatusOverwritten}, nil

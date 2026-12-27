@@ -98,7 +98,7 @@ func TestGeneratePostmanSupportsJSONOutput(t *testing.T) {
 		t.Fatalf("expected empty stderr, got %q", stderr)
 	}
 
-	var result generatePostmanOutput
+	var result generateOutput
 	if err := json.Unmarshal([]byte(stdout), &result); err != nil {
 		t.Fatalf("decode json output: %v; output %q", err, stdout)
 	}
