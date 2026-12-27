@@ -85,6 +85,61 @@ func TestGenerateFirstRunWritesTheRecordedFiles(t *testing.T) {
 	}
 }
 
+func TestGenerateNamesARelativeDestinationByItsAbsolutePath(t *testing.T) {
+	isolateCLI(t)
+
+	input, err := filepath.Abs(postmanInput)
+	if err != nil {
+		t.Fatalf("resolve the input: %v", err)
+	}
+
+	for _, destination := range []struct {
+		name      string
+		flags     []string
+		directory string
+	}{
+		{name: "default"},
+		{name: "relative", flags: []string{"--dest", "out"}, directory: "out"},
+	} {
+		for _, output := range []struct {
+			format string
+			names  string
+		}{
+			{format: outputText, names: " body files in %s\n"},
+			{format: outputJSON, names: `,"destination":%q,`},
+		} {
+			t.Run(destination.name+" "+output.format, func(t *testing.T) {
+				work := t.TempDir()
+				t.Chdir(work)
+
+				stdout := mustGenerate(t, append([]string{"postman", "--from", input, "-o", output.format}, destination.flags...)...)
+
+				if want := fmt.Sprintf(output.names, filepath.Join(work, destination.directory)); !strings.Contains(stdout, want) {
+					t.Errorf("stdout = %q, want it to contain %q", stdout, want)
+				}
+			})
+		}
+	}
+}
+
+func TestGenerateInitReportsTheOptionsItWasGiven(t *testing.T) {
+	isolateCLI(t)
+
+	registryRoot, _ := writeGenerateInitTemplateCatalogFixture(t)
+	destination := t.TempDir()
+
+	stdout := mustGenerate(t, "postman", "--from", postmanInput, "--dest", destination, "--package", "org.example",
+		"--if-exists", "merge", "--init", "--registry", "local:"+registryRoot, "-o", "json")
+
+	want := fmt.Sprintf(`{"template":"scala-sbt","source":%q,"destination":%q,"package":"org.example",`+
+		`"ifExists":"merge","init":true,"actions":3,"scenarios":2,"bodyFiles":1,`+
+		`"filesWritten":%d,"filesSkipped":0,"filesConflicted":0,"filesOverwritten":0}`+"\n",
+		postmanInput, destination, len(renderedProject(t, destination)))
+	if stdout != want {
+		t.Errorf("stdout = %q, want %q", stdout, want)
+	}
+}
+
 func TestGenerateInitWithUnreadableValuesCreatesNoDestination(t *testing.T) {
 	isolateCLI(t)
 
