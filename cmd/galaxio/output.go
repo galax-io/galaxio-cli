@@ -42,6 +42,34 @@ func addOutputFlag(cmd *cobra.Command, format *outputFormat) {
 	cmd.Flags().VarP(format, "output", "o", "output format: text or json")
 }
 
+// writeResult prints what cmd was asked for, value as json or text, in the
+// format of -o. --quiet keeps it: without it the call would answer nothing.
+func writeResult(cmd *cobra.Command, format outputFormat, value any, text func(io.Writer) error) error {
+	if format == outputJSON {
+		return writeJSON(cmd.OutOrStdout(), value)
+	}
+
+	return text(cmd.OutOrStdout())
+}
+
+// writeStatus prints how the work of cmd ended, value as json or text, in the
+// format of -o. --quiet drops the text and keeps the json.
+func writeStatus(cmd *cobra.Command, format outputFormat, value any, text func(io.Writer) error) error {
+	return writeResult(cmd, format, value, func(io.Writer) error {
+		return unlessQuiet(cmd, text)
+	})
+}
+
+// unlessQuiet prints text to the standard output of cmd, or nothing under
+// --quiet.
+func unlessQuiet(cmd *cobra.Command, text func(io.Writer) error) error {
+	if isQuiet(cmd) {
+		return nil
+	}
+
+	return text(cmd.OutOrStdout())
+}
+
 func writeJSON(writer io.Writer, value any) error {
 	payload, err := encodeJSON(value)
 	if err != nil {

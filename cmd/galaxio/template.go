@@ -29,12 +29,7 @@ func newTemplateCommand() *cobra.Command {
 			"  galaxio template init gatling/scala-sbt --values ./template-values.yaml",
 			"  galaxio template clear-cache",
 		}, "\n"),
-		Args: func(cmd *cobra.Command, args []string) error {
-			if err := cobra.NoArgs(cmd, args); err != nil {
-				return UsageError{Err: err}
-			}
-			return nil
-		},
+		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return cmd.Help()
 		},
@@ -57,12 +52,7 @@ func newTemplateListCommand() *cobra.Command {
 		Use:   "list",
 		Short: "List available templates.",
 		Long:  "List templates from a Galaxio template registry.",
-		Args: func(cmd *cobra.Command, args []string) error {
-			if err := cobra.NoArgs(cmd, args); err != nil {
-				return UsageError{Err: err}
-			}
-			return nil
-		},
+		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			registrySource, err := resolveTemplateRegistry(registry)
 			if err != nil {
@@ -76,11 +66,9 @@ func newTemplateListCommand() *cobra.Command {
 			}
 			verboseLog(cmd, "resolved %d template(s)", len(templates))
 
-			if output == outputJSON {
-				return writeJSON(cmd.OutOrStdout(), templates)
-			}
-
-			return writeTemplateList(cmd.OutOrStdout(), templates)
+			return writeResult(cmd, output, templates, func(w io.Writer) error {
+				return writeTemplateList(w, templates)
+			})
 		},
 	}
 
@@ -98,12 +86,7 @@ func newTemplateConfigureCommand() *cobra.Command {
 		Use:   "configure",
 		Short: "Configure template registry settings.",
 		Long:  "Configure persistent template registry settings for galaxio template commands.",
-		Args: func(cmd *cobra.Command, args []string) error {
-			if err := cobra.NoArgs(cmd, args); err != nil {
-				return UsageError{Err: err}
-			}
-			return nil
-		},
+		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if registry != "" {
 				cfg, err := loadConfig()
@@ -153,12 +136,7 @@ fails; use --overwrite to replace them without a question.`,
 			"  galaxio template init gatling/scala-sbt --values ./template-values.yaml",
 			"  galaxio template init gatling/scala-sbt --destination ./perf --overwrite",
 		}, "\n"),
-		Args: func(cmd *cobra.Command, args []string) error {
-			if err := cobra.ExactArgs(1)(cmd, args); err != nil {
-				return UsageError{Err: err}
-			}
-			return nil
-		},
+		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			registrySource, err := resolveTemplateRegistry(registry)
 			if err != nil {
@@ -213,15 +191,11 @@ fails; use --overwrite to replace them without a question.`,
 				Source:      template.Source,
 				Status:      templateInitStatusComingSoon,
 			}
-			if output == outputJSON {
-				return writeJSON(cmd.OutOrStdout(), result)
-			}
 
-			if isQuiet(cmd) {
-				return nil
-			}
-			_, err = fmt.Fprintf(cmd.OutOrStdout(), "Template %s is coming soon\n", template.Name)
-			return err
+			return writeStatus(cmd, output, result, func(w io.Writer) error {
+				_, err := fmt.Fprintf(w, "Template %s is coming soon\n", result.Template)
+				return err
+			})
 		},
 	}
 
@@ -280,22 +254,17 @@ func newTemplateClearCacheCommand() *cobra.Command {
 		Use:   "clear-cache",
 		Short: "Clear cached template sources.",
 		Long:  "Clear cached remote template sources downloaded for template rendering.",
-		Args: func(cmd *cobra.Command, args []string) error {
-			if err := cobra.NoArgs(cmd, args); err != nil {
-				return UsageError{Err: err}
-			}
-			return nil
-		},
+		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			path, err := templatecatalog.ClearCache()
 			if err != nil {
 				return err
 			}
-			if isQuiet(cmd) {
-				return nil
-			}
-			_, err = fmt.Fprintf(cmd.OutOrStdout(), "Cleared template cache: %s\n", path)
-			return err
+
+			return unlessQuiet(cmd, func(w io.Writer) error {
+				_, err := fmt.Fprintf(w, "Cleared template cache: %s\n", path)
+				return err
+			})
 		},
 	}
 
@@ -309,12 +278,7 @@ func newTemplateValidateCommand() *cobra.Command {
 		Use:   "validate <source>",
 		Short: "Validate a template pack.",
 		Long:  "Validate a Galaxio template pack and its template manifests.",
-		Args: func(cmd *cobra.Command, args []string) error {
-			if err := cobra.ExactArgs(1)(cmd, args); err != nil {
-				return UsageError{Err: err}
-			}
-			return nil
-		},
+		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			source := args[0]
 			verboseLog(cmd, "validating template pack source: %s", source)
@@ -322,18 +286,13 @@ func newTemplateValidateCommand() *cobra.Command {
 				return err
 			}
 
-			if output == outputJSON {
-				return writeJSON(cmd.OutOrStdout(), templateValidateOutput{
-					Source: source,
-					Status: "valid",
-				})
-			}
-
-			if isQuiet(cmd) {
-				return nil
-			}
-			_, err := fmt.Fprintf(cmd.OutOrStdout(), "Template pack %s is valid\n", source)
-			return err
+			return writeStatus(cmd, output, templateValidateOutput{
+				Source: source,
+				Status: "valid",
+			}, func(w io.Writer) error {
+				_, err := fmt.Fprintf(w, "Template pack %s is valid\n", source)
+				return err
+			})
 		},
 	}
 
@@ -366,14 +325,10 @@ func printTemplateConfig(cmd *cobra.Command, override string) error {
 }
 
 func printTemplateInitResult(cmd *cobra.Command, result templatecatalog.RenderResult, output outputFormat) error {
-	if output == outputJSON {
-		return writeJSON(cmd.OutOrStdout(), result)
-	}
-	if isQuiet(cmd) {
-		return nil
-	}
-	_, err := fmt.Fprintf(cmd.OutOrStdout(), "Rendered %s to %s (%d files)\n", result.Template, result.Destination, result.Files)
-	return err
+	return writeStatus(cmd, output, result, func(w io.Writer) error {
+		_, err := fmt.Fprintf(w, "Rendered %s to %s (%d files)\n", result.Template, result.Destination, result.Files)
+		return err
+	})
 }
 
 func loadTemplateValues(path string) (map[string]string, error) {

@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"io"
 	"os"
 
 	"github.com/galax-io/galaxio-cli/internal/selfupdate"
@@ -22,12 +23,7 @@ func newUpdateCommand() *cobra.Command {
 		Use:   "update",
 		Short: "Update galaxio to a newer release.",
 		Long:  "Update galaxio by downloading a verified binary from GitHub Releases.",
-		Args: func(cmd *cobra.Command, args []string) error {
-			if err := cobra.NoArgs(cmd, args); err != nil {
-				return UsageError{Err: err}
-			}
-			return nil
-		},
+		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			executable, err := os.Executable()
 			if err != nil {
@@ -58,25 +54,16 @@ func newUpdateCommand() *cobra.Command {
 }
 
 func printUpdateResult(cmd *cobra.Command, result selfupdate.Result, output outputFormat) error {
-	if output == outputJSON {
-		return writeJSON(cmd.OutOrStdout(), result)
-	}
-
-	if isQuiet(cmd) {
-		return nil
-	}
-	switch {
-	case result.Updated:
-		_, err := fmt.Fprintf(cmd.OutOrStdout(), "Updated galaxio from %s to %s\n", result.CurrentVersion, result.TargetVersion)
+	return writeStatus(cmd, output, result, func(w io.Writer) error {
+		var err error
+		switch {
+		case result.Updated:
+			_, err = fmt.Fprintf(w, "Updated galaxio from %s to %s\n", result.CurrentVersion, result.TargetVersion)
+		case result.DryRun && result.AssetName != "":
+			_, err = fmt.Fprintf(w, "Update available: %s -> %s (%s)\n", result.CurrentVersion, result.TargetVersion, result.AssetName)
+		default:
+			_, err = fmt.Fprintf(w, "galaxio is already up to date (%s)\n", result.CurrentVersion)
+		}
 		return err
-	case result.DryRun && result.AssetName != "":
-		_, err := fmt.Fprintf(cmd.OutOrStdout(), "Update available: %s -> %s (%s)\n", result.CurrentVersion, result.TargetVersion, result.AssetName)
-		return err
-	case result.DryRun:
-		_, err := fmt.Fprintf(cmd.OutOrStdout(), "galaxio is already up to date (%s)\n", result.CurrentVersion)
-		return err
-	default:
-		_, err := fmt.Fprintf(cmd.OutOrStdout(), "galaxio is already up to date (%s)\n", result.CurrentVersion)
-		return err
-	}
+	})
 }

@@ -40,12 +40,7 @@ func newGenerateCommand() *cobra.Command {
 			"  galaxio generate swagger --from ./petstore.yaml --dest ./out",
 			"  galaxio generate swagger --from ./petstore.yaml --package org.example.performance --output json",
 		}, "\n"),
-		Args: func(cmd *cobra.Command, args []string) error {
-			if err := cobra.NoArgs(cmd, args); err != nil {
-				return UsageError{Err: err}
-			}
-			return nil
-		},
+		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return cmd.Help()
 		},

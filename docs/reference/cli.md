@@ -34,7 +34,7 @@ Every command inherits these flags:
 
 | Flag | Short | Type | Default | Behavior |
 | --- | --- | --- | --- | --- |
-| `--help` | `-h` | `bool` | `false` | Print command help to `stdout` and exit `0`. |
+| `--help` | `-h` | `bool` | `false` | Print command help to `stdout` and exit `0`. An invalid flag value, such as an unsupported `-o`, is still rejected with exit `2`. |
 | `--no-color` | — | `bool` | `false` | Disable ANSI colour sequences in output. Also enabled when `NO_COLOR` is non-empty. |
 | `--quiet` | `-q` | `bool` | `false` | Suppress non-essential `stdout` output (and the `report` progress block). Cannot be combined with `--verbose`. |
 | `--verbose` | `-v` | `bool` | `false` | Write `[verbose] ...` diagnostics to `stderr`. Cannot be combined with `--quiet`. |

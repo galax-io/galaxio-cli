@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"io"
 
 	"github.com/galax-io/galaxio-cli/internal/buildinfo"
 	"github.com/spf13/cobra"
@@ -14,24 +15,18 @@ func newVersionCommand() *cobra.Command {
 		Use:   "version",
 		Short: "Print version information.",
 		Long:  "Print version, commit, and build date information for the galaxio binary.",
-		Args: func(cmd *cobra.Command, args []string) error {
-			if err := cobra.NoArgs(cmd, args); err != nil {
-				return UsageError{Err: err}
-			}
-			return nil
-		},
+		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			info := versionInfo()
-			if output == outputJSON {
-				return writeJSON(cmd.OutOrStdout(), versionOutput{
-					Version: info.CleanVersion(),
-					Commit:  info.Commit,
-					Date:    info.Date,
-				})
-			}
 
-			_, err := fmt.Fprintln(cmd.OutOrStdout(), info.String())
-			return err
+			return writeResult(cmd, output, versionOutput{
+				Version: info.CleanVersion(),
+				Commit:  info.Commit,
+				Date:    info.Date,
+			}, func(w io.Writer) error {
+				_, err := fmt.Fprintln(w, info.String())
+				return err
+			})
 		},
 	}
 
