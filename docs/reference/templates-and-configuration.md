@@ -147,7 +147,7 @@ files:
 - Inputs resolve as: manifest `inputs.<key>.default` → `--values` YAML file (non-string values converted to strings) → `--set Key=Value`.
 - All path segments (`files[].to`, relative file paths) and file contents are evaluated with Go `text/template` and fail if a referenced input key is missing.
 - `files[].to`, after its values are substituted, must stay inside the destination directory, and `files[].from` inside the template directory, the one that holds `galaxio-template.yaml`. `..` is allowed while the path stays inside, and an absolute path is read as a path inside that directory.
-- A symbolic link in a template is followed only while it leads to a place inside the template directory.
+- A symbolic link in a template is followed only while it leads to a place inside the template directory. The rendered file gets the content and the permissions of the file the link leads to.
 - A rendered file name must stay inside the directory its `to` names.
 - A template that breaks one of these rules is refused with exit code `1`, and nothing is written.
 - `files[].if` is optional. When non-empty, it is rendered as a `go-template` expression: `""`, `"0"`, `"false"`, `"no"`, and `"off"` (case-insensitive, trimmed) evaluate to false (skip mapping); any other value evaluates to true.
@@ -195,7 +195,7 @@ examples/templates/
 - Derived template inputs injected automatically: `Name` (defaults to the base directory name of `--dest` if unset), `NameWord` (when unset, defaults to the lowercased concatenation of the words of `Name`, or `generated` if empty), `Package` (`--package`), and `PackagePath` (`--package` with `.` replaced by `/`).
 - Rendered Scala package when `--init` is active: `<--package>.<NameWord>`.
 - If `--dest` is non-empty when `--init` is passed, `--if-exists` must be explicitly specified on the command line; otherwise the command fails with exit `1`.
-- Files of the template keep their permissions, such as the executable bit; a file that already exists keeps its own.
+- An executable file of the template stays executable, and every other file gets the usual permissions; a file that already exists keeps its own.
 
 ### Conflict Resolution Strategies (`--if-exists`)
 

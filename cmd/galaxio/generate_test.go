@@ -552,6 +552,45 @@ func TestGenerateInitKeepsThePermissionsOfTheTemplate(t *testing.T) {
 	}
 }
 
+func TestGenerateInitRewritesAReadOnlyFileOfTheTemplate(t *testing.T) {
+	for _, tt := range []struct {
+		strategy string
+		written  string
+	}{
+		{strategy: "suffix", written: "notes.generated.txt"},
+		{strategy: "merge", written: "notes.txt"},
+		{strategy: "overwrite", written: "notes.txt"},
+	} {
+		t.Run(tt.strategy, func(t *testing.T) {
+			isolateCLI(t)
+
+			registryRoot, packRoot := writeGenerateInitTemplateCatalogFixture(t)
+			writeGenerateFile(t, packRoot, "scala-sbt/files/notes.txt", "{{ .Name }}\n")
+			if err := os.Chmod(filepath.Join(packRoot, "scala-sbt", "files", "notes.txt"), 0o444); err != nil {
+				t.Fatalf("make the template file read-only: %v", err)
+			}
+			destination := t.TempDir()
+
+			for _, name := range []string{"first", "second", "third"} {
+				mustGenerate(t, "postman", "--from", postmanInput, "--dest", destination, "--init", "--if-exists", tt.strategy,
+					"--registry", "local:"+registryRoot, "--set", "NameWord=svc", "--set", "Name="+name)
+			}
+
+			content, err := os.ReadFile(filepath.Join(destination, tt.written))
+			if err != nil {
+				t.Fatalf("read the rewritten file: %v", err)
+			}
+			if !strings.Contains(string(content), "third\n") {
+				t.Errorf("%s = %q, want the text of the third run in it", tt.written, content)
+			}
+			got, want := permissions(t, filepath.Join(destination, "notes.txt")), permissions(t, filepath.Join(destination, "build.sbt"))
+			if got != want {
+				t.Errorf("permissions of notes.txt = %v, want %v as build.sbt has", got, want)
+			}
+		})
+	}
+}
+
 func permissions(t *testing.T, path string) os.FileMode {
 	t.Helper()
 

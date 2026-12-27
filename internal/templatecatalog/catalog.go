@@ -794,7 +794,7 @@ func renderTree(templateRoot string, sourceRoot string, targetRoot string, data 
 		if err != nil {
 			return err
 		}
-		info, err := entry.Info()
+		info, err := os.Stat(path)
 		if err != nil {
 			return err
 		}

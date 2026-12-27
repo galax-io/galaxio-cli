@@ -59,8 +59,12 @@ type Summary struct {
 	Warnings []string
 }
 
-// generatedMode is the permissions of the files the renderer makes.
-const generatedMode fs.FileMode = 0o644
+const (
+	// generatedMode is the permissions of the files the renderer makes.
+	generatedMode fs.FileMode = 0o644
+	// executableBits are the permissions a file of the template adds to them.
+	executableBits fs.FileMode = 0o111
+)
 
 // file is one file of a project that is not written yet.
 type file struct {
@@ -172,8 +176,9 @@ func (s *Scaffold) render(ctx context.Context) ([]file, error) {
 	return readFiles(directory)
 }
 
-// readFiles returns every file under root with its slash-separated path and its
-// permissions.
+// readFiles returns every file under root with its slash-separated path. An
+// executable file stays executable; its other permissions are those of a
+// generated file, so that a later run can write it again.
 func readFiles(root string) ([]file, error) {
 	var files []file
 	err := filepath.WalkDir(root, func(name string, entry fs.DirEntry, err error) error {
@@ -189,7 +194,7 @@ func readFiles(root string) ([]file, error) {
 			return err
 		}
 		relative, err := filepath.Rel(root, name)
-		files = append(files, file{path: filepath.ToSlash(relative), content: content, mode: info.Mode().Perm()})
+		files = append(files, file{path: filepath.ToSlash(relative), content: content, mode: generatedMode | info.Mode()&executableBits})
 		return err
 	})
 

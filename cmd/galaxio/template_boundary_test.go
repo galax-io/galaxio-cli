@@ -7,6 +7,7 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -73,6 +74,34 @@ func TestTemplateInitFollowsLinksThatStayInTheTemplate(t *testing.T) {
 			}
 			assertFile(t, filepath.Join(destination, "link.txt"), "shared\n")
 		})
+	}
+}
+
+func TestTemplateInitGivesALinkedFileThePermissionsOfItsTarget(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Windows has no executable bit")
+	}
+
+	root := t.TempDir()
+	registry, template := writeBoundaryCatalog(t, root, "pack", "tpl", filesEntry("files", "."))
+	writeTestFile(t, template, "files/run.sh", "#!/bin/sh\n")
+	if err := os.Chmod(filepath.Join(template, "files", "run.sh"), 0o755); err != nil {
+		t.Fatalf("make the template file executable: %v", err)
+	}
+	writeTestLink(t, "a.txt", filepath.Join(template, "files", "link.txt"))
+	writeTestLink(t, "run.sh", filepath.Join(template, "files", "link.sh"))
+	destination := filepath.Join(root, "work", "dest")
+
+	code, _, stderr := runCLI("template", "init", "pack/tpl", "--registry", registry, "-d", destination)
+
+	if code != exitOK || stderr != "" {
+		t.Fatalf("exit code = %d, stderr %q", code, stderr)
+	}
+	for link, target := range map[string]string{"link.txt": "a.txt", "link.sh": "run.sh"} {
+		got, want := permissions(t, filepath.Join(destination, link)), permissions(t, filepath.Join(destination, target))
+		if got != want {
+			t.Errorf("permissions of %s = %v, want %v as %s has", link, got, want, target)
+		}
 	}
 }
 
