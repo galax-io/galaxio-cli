@@ -195,6 +195,7 @@ examples/templates/
 - Derived template inputs injected automatically: `Name` (defaults to the base directory name of `--dest` if unset), `NameWord` (when unset, defaults to the lowercased concatenation of the words of `Name`, or `generated` if empty), `Package` (`--package`), and `PackagePath` (`--package` with `.` replaced by `/`).
 - Rendered Scala package when `--init` is active: `<--package>.<NameWord>`.
 - If `--dest` is non-empty when `--init` is passed, `--if-exists` must be explicitly specified on the command line; otherwise the command fails with exit `1`.
+- Files of the template keep their permissions, such as the executable bit; a file that already exists keeps its own.
 
 ### Conflict Resolution Strategies (`--if-exists`)
 
@@ -204,3 +205,5 @@ examples/templates/
 | `merge` | Overwrites target file with `<<<< generated` / `====` / `>>>> existing` conflict markers. | `filesConflicted` |
 | `skip` | Leaves existing file untouched and writes `warning: skipped existing file <path>` to `stderr`. | `filesSkipped` |
 | `overwrite` | Replaces existing file; skips write (no warning, increments `filesSkipped`) if byte content is identical. | `filesOverwritten` (or `filesSkipped` if identical) |
+
+A file whose content already equals the generated one is left untouched and counted in `filesSkipped`, whatever the strategy; only `skip` warns about it. `suffix` also leaves an identical `<name>.generated.<ext>` untouched.
