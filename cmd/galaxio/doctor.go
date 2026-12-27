@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"io"
 
 	"github.com/galax-io/galaxio-cli/internal/templatecatalog"
 	"github.com/spf13/cobra"
@@ -9,63 +10,39 @@ import (
 
 func newDoctorCommand() *cobra.Command {
 	var registry string
-	var output string
+	var output outputFormat
 
 	cmd := &cobra.Command{
 		Use:   "doctor",
 		Short: "Check galaxio configuration and dependencies.",
 		Long:  "Check galaxio configuration, template registry access, and template pack manifests.",
-		Args: func(cmd *cobra.Command, args []string) error {
-			if err := cobra.NoArgs(cmd, args); err != nil {
-				return UsageError{Err: err}
-			}
-			return nil
-		},
+		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			if err := validateOutputFormat(output); err != nil {
-				return err
-			}
 			registrySource, err := resolveTemplateRegistry(registry)
 			if err != nil {
-				return RuntimeError{Err: err}
+				return err
 			}
 			verboseLog(cmd, "checking registry: %s", registrySource)
 
 			fetcher := templatecatalog.SourceFetcher{}
 			templates, err := fetcher.ListTemplates(cmd.Context(), registrySource)
 			if err != nil {
-				return RuntimeError{Err: err}
+				return err
 			}
 
-			if output == outputJSON {
-				if err := writeJSON(cmd.OutOrStdout(), doctorOutput{
-					Registry:        registrySource,
-					Status:          "ok",
-					TemplateEntries: len(templates),
-				}); err != nil {
-					return RuntimeError{Err: err}
-				}
-				return nil
-			}
-
-			if isQuiet(cmd) {
-				return nil
-			}
-			_, err = fmt.Fprintf(cmd.OutOrStdout(), "OK template registry: %s\n", registrySource)
-			if err != nil {
-				return RuntimeError{Err: err}
-			}
-			_, err = fmt.Fprintf(cmd.OutOrStdout(), "OK template entries: %d\n", len(templates))
-			if err != nil {
-				return RuntimeError{Err: err}
-			}
-
-			return nil
+			return writeStatus(cmd, output, doctorOutput{
+				Registry:        registrySource,
+				Status:          "ok",
+				TemplateEntries: len(templates),
+			}, func(w io.Writer) error {
+				_, err := fmt.Fprintf(w, "OK template registry: %s\nOK template entries: %d\n", registrySource, len(templates))
+				return err
+			})
 		},
 	}
 
 	cmd.Flags().StringVar(&registry, "registry", "", "template registry source")
-	cmd.Flags().StringVarP(&output, "output", "o", outputText, "output format: text or json")
+	addOutputFlag(cmd, &output)
 
 	return cmd
 }

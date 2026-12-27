@@ -29,12 +29,7 @@ func newTemplateCommand() *cobra.Command {
 			"  galaxio template init gatling/scala-sbt --values ./template-values.yaml",
 			"  galaxio template clear-cache",
 		}, "\n"),
-		Args: func(cmd *cobra.Command, args []string) error {
-			if err := cobra.NoArgs(cmd, args); err != nil {
-				return UsageError{Err: err}
-			}
-			return nil
-		},
+		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return cmd.Help()
 		},
@@ -51,51 +46,34 @@ func newTemplateCommand() *cobra.Command {
 
 func newTemplateListCommand() *cobra.Command {
 	var registry string
-	var output string
+	var output outputFormat
 
 	cmd := &cobra.Command{
 		Use:   "list",
 		Short: "List available templates.",
 		Long:  "List templates from a Galaxio template registry.",
-		Args: func(cmd *cobra.Command, args []string) error {
-			if err := cobra.NoArgs(cmd, args); err != nil {
-				return UsageError{Err: err}
-			}
-			return nil
-		},
+		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			if err := validateOutputFormat(output); err != nil {
-				return err
-			}
 			registrySource, err := resolveTemplateRegistry(registry)
 			if err != nil {
-				return RuntimeError{Err: err}
+				return err
 			}
 			verboseLog(cmd, "using registry source: %s", registrySource)
 
 			templates, err := (templatecatalog.SourceFetcher{}).ListTemplates(cmd.Context(), registrySource)
 			if err != nil {
-				return RuntimeError{Err: err}
+				return err
 			}
 			verboseLog(cmd, "resolved %d template(s)", len(templates))
 
-			if output == outputJSON {
-				if err := writeJSON(cmd.OutOrStdout(), templates); err != nil {
-					return RuntimeError{Err: err}
-				}
-				return nil
-			}
-
-			if err := writeTemplateList(cmd.OutOrStdout(), templates); err != nil {
-				return RuntimeError{Err: err}
-			}
-
-			return nil
+			return writeResult(cmd, output, templates, func(w io.Writer) error {
+				return writeTemplateList(w, templates)
+			})
 		},
 	}
 
 	cmd.Flags().StringVar(&registry, "registry", "", "template registry source")
-	cmd.Flags().StringVarP(&output, "output", "o", outputText, "output format: text or json")
+	addOutputFlag(cmd, &output)
 
 	return cmd
 }
@@ -108,21 +86,16 @@ func newTemplateConfigureCommand() *cobra.Command {
 		Use:   "configure",
 		Short: "Configure template registry settings.",
 		Long:  "Configure persistent template registry settings for galaxio template commands.",
-		Args: func(cmd *cobra.Command, args []string) error {
-			if err := cobra.NoArgs(cmd, args); err != nil {
-				return UsageError{Err: err}
-			}
-			return nil
-		},
+		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if registry != "" {
 				cfg, err := loadConfig()
 				if err != nil {
-					return RuntimeError{Err: fmt.Errorf("load config: %w", err)}
+					return fmt.Errorf("load config: %w", err)
 				}
 				cfg.Template.Registry = registry
 				if err := saveConfig(cfg); err != nil {
-					return RuntimeError{Err: fmt.Errorf("save config: %w", err)}
+					return fmt.Errorf("save config: %w", err)
 				}
 			}
 
@@ -143,7 +116,7 @@ func newTemplateConfigureCommand() *cobra.Command {
 func newTemplateInitCommand() *cobra.Command {
 	var registry string
 	var destination string
-	var output string
+	var output outputFormat
 	var valuesFile string
 	var values []string
 	var overwrite bool
@@ -163,19 +136,11 @@ fails; use --overwrite to replace them without a question.`,
 			"  galaxio template init gatling/scala-sbt --values ./template-values.yaml",
 			"  galaxio template init gatling/scala-sbt --destination ./perf --overwrite",
 		}, "\n"),
-		Args: func(cmd *cobra.Command, args []string) error {
-			if err := cobra.ExactArgs(1)(cmd, args); err != nil {
-				return UsageError{Err: err}
-			}
-			return nil
-		},
+		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			if err := validateOutputFormat(output); err != nil {
-				return err
-			}
 			registrySource, err := resolveTemplateRegistry(registry)
 			if err != nil {
-				return RuntimeError{Err: err}
+				return err
 			}
 			verboseLog(cmd, "using registry source: %s", registrySource)
 			renderValues, err := loadTemplateValues(valuesFile)
@@ -196,7 +161,7 @@ fails; use --overwrite to replace them without a question.`,
 				if errors.Is(err, templatecatalog.ErrTemplateNotFound) {
 					return UsageError{Err: err}
 				}
-				return RuntimeError{Err: err}
+				return err
 			}
 			verboseLog(cmd, "found template %s (source: %s, placeholder: %v)", template.Name, template.Source, template.Placeholder)
 			if !template.Placeholder {
@@ -211,10 +176,10 @@ fails; use --overwrite to replace them without a question.`,
 				})
 				var existing templatecatalog.ExistingFilesError
 				if errors.As(err, &existing) {
-					return RuntimeError{Err: fmt.Errorf("%w; use --overwrite to replace them", err)}
+					return fmt.Errorf("%w; use --overwrite to replace them", err)
 				}
 				if err != nil {
-					return RuntimeError{Err: err}
+					return err
 				}
 				return printTemplateInitResult(cmd, result, output)
 			}
@@ -226,27 +191,17 @@ fails; use --overwrite to replace them without a question.`,
 				Source:      template.Source,
 				Status:      templateInitStatusComingSoon,
 			}
-			if output == outputJSON {
-				if err := writeJSON(cmd.OutOrStdout(), result); err != nil {
-					return RuntimeError{Err: err}
-				}
-				return nil
-			}
 
-			if isQuiet(cmd) {
-				return nil
-			}
-			_, err = fmt.Fprintf(cmd.OutOrStdout(), "Template %s is coming soon\n", template.Name)
-			if err != nil {
-				return RuntimeError{Err: err}
-			}
-			return nil
+			return writeStatus(cmd, output, result, func(w io.Writer) error {
+				_, err := fmt.Fprintf(w, "Template %s is coming soon\n", result.Template)
+				return err
+			})
 		},
 	}
 
 	cmd.Flags().StringVar(&registry, "registry", "", "template registry source")
 	cmd.Flags().StringVarP(&destination, "destination", "d", ".", "directory to render the template into")
-	cmd.Flags().StringVarP(&output, "output", "o", outputText, "output format: text or json")
+	addOutputFlag(cmd, &output)
 	cmd.Flags().StringVar(&valuesFile, "values", "", "YAML file with template values")
 	cmd.Flags().StringArrayVar(&values, "set", nil, "template value in Key=Value form")
 	cmd.Flags().BoolVar(&overwrite, "overwrite", false, "replace existing files that differ from the template without asking")
@@ -299,25 +254,17 @@ func newTemplateClearCacheCommand() *cobra.Command {
 		Use:   "clear-cache",
 		Short: "Clear cached template sources.",
 		Long:  "Clear cached remote template sources downloaded for template rendering.",
-		Args: func(cmd *cobra.Command, args []string) error {
-			if err := cobra.NoArgs(cmd, args); err != nil {
-				return UsageError{Err: err}
-			}
-			return nil
-		},
+		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			path, err := templatecatalog.ClearCache()
 			if err != nil {
-				return RuntimeError{Err: err}
+				return err
 			}
-			if isQuiet(cmd) {
-				return nil
-			}
-			_, err = fmt.Fprintf(cmd.OutOrStdout(), "Cleared template cache: %s\n", path)
-			if err != nil {
-				return RuntimeError{Err: err}
-			}
-			return nil
+
+			return unlessQuiet(cmd, func(w io.Writer) error {
+				_, err := fmt.Fprintf(w, "Cleared template cache: %s\n", path)
+				return err
+			})
 		},
 	}
 
@@ -325,52 +272,31 @@ func newTemplateClearCacheCommand() *cobra.Command {
 }
 
 func newTemplateValidateCommand() *cobra.Command {
-	var output string
+	var output outputFormat
 
 	cmd := &cobra.Command{
 		Use:   "validate <source>",
 		Short: "Validate a template pack.",
 		Long:  "Validate a Galaxio template pack and its template manifests.",
-		Args: func(cmd *cobra.Command, args []string) error {
-			if err := cobra.ExactArgs(1)(cmd, args); err != nil {
-				return UsageError{Err: err}
-			}
-			return nil
-		},
+		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			if err := validateOutputFormat(output); err != nil {
-				return err
-			}
-
 			source := args[0]
 			verboseLog(cmd, "validating template pack source: %s", source)
 			if err := (templatecatalog.SourceFetcher{}).ValidateSource(cmd.Context(), source); err != nil {
-				return RuntimeError{Err: err}
+				return err
 			}
 
-			if output == outputJSON {
-				if err := writeJSON(cmd.OutOrStdout(), templateValidateOutput{
-					Source: source,
-					Status: "valid",
-				}); err != nil {
-					return RuntimeError{Err: err}
-				}
-				return nil
-			}
-
-			if isQuiet(cmd) {
-				return nil
-			}
-			_, err := fmt.Fprintf(cmd.OutOrStdout(), "Template pack %s is valid\n", source)
-			if err != nil {
-				return RuntimeError{Err: err}
-			}
-
-			return nil
+			return writeStatus(cmd, output, templateValidateOutput{
+				Source: source,
+				Status: "valid",
+			}, func(w io.Writer) error {
+				_, err := fmt.Fprintf(w, "Template pack %s is valid\n", source)
+				return err
+			})
 		},
 	}
 
-	cmd.Flags().StringVarP(&output, "output", "o", outputText, "output format: text or json")
+	addOutputFlag(cmd, &output)
 
 	return cmd
 }
@@ -385,30 +311,24 @@ type templateValidateOutput struct {
 func printTemplateConfig(cmd *cobra.Command, override string) error {
 	path, err := configPath()
 	if err != nil {
-		return RuntimeError{Err: err}
+		return err
 	}
 	registry, err := resolveTemplateRegistry(override)
 	if err != nil {
-		return RuntimeError{Err: err}
+		return err
 	}
 	if _, err := fmt.Fprintf(cmd.OutOrStdout(), "config: %s\n", path); err != nil {
-		return RuntimeError{Err: err}
+		return err
 	}
-	if _, err := fmt.Fprintf(cmd.OutOrStdout(), "registry: %s\n", registry); err != nil {
-		return RuntimeError{Err: err}
-	}
-	return nil
+	_, err = fmt.Fprintf(cmd.OutOrStdout(), "registry: %s\n", registry)
+	return err
 }
 
-func printTemplateInitResult(cmd *cobra.Command, result templatecatalog.RenderResult, output string) error {
-	if output == outputJSON {
-		return writeJSON(cmd.OutOrStdout(), result)
-	}
-	if isQuiet(cmd) {
-		return nil
-	}
-	_, err := fmt.Fprintf(cmd.OutOrStdout(), "Rendered %s to %s (%d files)\n", result.Template, result.Destination, result.Files)
-	return err
+func printTemplateInitResult(cmd *cobra.Command, result templatecatalog.RenderResult, output outputFormat) error {
+	return writeStatus(cmd, output, result, func(w io.Writer) error {
+		_, err := fmt.Fprintf(w, "Rendered %s to %s (%d files)\n", result.Template, result.Destination, result.Files)
+		return err
+	})
 }
 
 func loadTemplateValues(path string) (map[string]string, error) {

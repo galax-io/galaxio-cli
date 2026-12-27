@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"io"
 	"os"
 
 	"github.com/galax-io/galaxio-cli/internal/selfupdate"
@@ -12,7 +13,7 @@ type updateOptions struct {
 	repo    string
 	version string
 	dryRun  bool
-	output  string
+	output  outputFormat
 }
 
 func newUpdateCommand() *cobra.Command {
@@ -22,20 +23,11 @@ func newUpdateCommand() *cobra.Command {
 		Use:   "update",
 		Short: "Update galaxio to a newer release.",
 		Long:  "Update galaxio by downloading a verified binary from GitHub Releases.",
-		Args: func(cmd *cobra.Command, args []string) error {
-			if err := cobra.NoArgs(cmd, args); err != nil {
-				return UsageError{Err: err}
-			}
-			return nil
-		},
+		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			if err := validateOutputFormat(opts.output); err != nil {
-				return err
-			}
-
 			executable, err := os.Executable()
 			if err != nil {
-				return RuntimeError{Err: fmt.Errorf("resolve executable path: %w", err)}
+				return fmt.Errorf("resolve executable path: %w", err)
 			}
 
 			result, err := selfupdate.Updater{}.Run(cmd.Context(), selfupdate.Options{
@@ -46,47 +38,32 @@ func newUpdateCommand() *cobra.Command {
 				DryRun:         opts.dryRun,
 			})
 			if err != nil {
-				return RuntimeError{Err: err}
+				return err
 			}
 
-			if err := printUpdateResult(cmd, result, opts.output); err != nil {
-				return RuntimeError{Err: err}
-			}
-			return nil
+			return printUpdateResult(cmd, result, opts.output)
 		},
 	}
 
 	cmd.Flags().StringVar(&opts.repo, "repo", "galax-io/galaxio-cli", "GitHub repository to update from")
 	cmd.Flags().StringVar(&opts.version, "version", "", "target version to install")
 	cmd.Flags().BoolVar(&opts.dryRun, "dry-run", false, "check for an update without installing it")
-	cmd.Flags().StringVarP(&opts.output, "output", "o", outputText, "output format: text or json")
+	addOutputFlag(cmd, &opts.output)
 
 	return cmd
 }
 
-func printUpdateResult(cmd *cobra.Command, result selfupdate.Result, output string) error {
-	if err := validateOutputFormat(output); err != nil {
+func printUpdateResult(cmd *cobra.Command, result selfupdate.Result, output outputFormat) error {
+	return writeStatus(cmd, output, result, func(w io.Writer) error {
+		var err error
+		switch {
+		case result.Updated:
+			_, err = fmt.Fprintf(w, "Updated galaxio from %s to %s\n", result.CurrentVersion, result.TargetVersion)
+		case result.DryRun && result.AssetName != "":
+			_, err = fmt.Fprintf(w, "Update available: %s -> %s (%s)\n", result.CurrentVersion, result.TargetVersion, result.AssetName)
+		default:
+			_, err = fmt.Fprintf(w, "galaxio is already up to date (%s)\n", result.CurrentVersion)
+		}
 		return err
-	}
-	if output == outputJSON {
-		return writeJSON(cmd.OutOrStdout(), result)
-	}
-
-	if isQuiet(cmd) {
-		return nil
-	}
-	switch {
-	case result.Updated:
-		_, err := fmt.Fprintf(cmd.OutOrStdout(), "Updated galaxio from %s to %s\n", result.CurrentVersion, result.TargetVersion)
-		return err
-	case result.DryRun && result.AssetName != "":
-		_, err := fmt.Fprintf(cmd.OutOrStdout(), "Update available: %s -> %s (%s)\n", result.CurrentVersion, result.TargetVersion, result.AssetName)
-		return err
-	case result.DryRun:
-		_, err := fmt.Fprintf(cmd.OutOrStdout(), "galaxio is already up to date (%s)\n", result.CurrentVersion)
-		return err
-	default:
-		_, err := fmt.Fprintf(cmd.OutOrStdout(), "galaxio is already up to date (%s)\n", result.CurrentVersion)
-		return err
-	}
+	})
 }

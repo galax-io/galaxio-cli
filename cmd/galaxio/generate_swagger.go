@@ -48,22 +48,14 @@ type generateExecutionSummary struct {
 }
 
 func newGenerateSwaggerCommand(opts *generateOptions) *cobra.Command {
-	var output string
+	var output outputFormat
 
 	cmd := &cobra.Command{
 		Use:   "swagger",
 		Short: "Generate Gatling scripts from Swagger 2.0.",
 		Long:  "Generate Scala/sbt Gatling source files from a Swagger 2.0 specification.",
-		Args: func(cmd *cobra.Command, args []string) error {
-			if err := cobra.NoArgs(cmd, args); err != nil {
-				return UsageError{Err: err}
-			}
-			return nil
-		},
+		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			if err := validateOutputFormat(output); err != nil {
-				return err
-			}
 			if err := validateGenerateTemplateOptions(*opts); err != nil {
 				return err
 			}
@@ -74,40 +66,28 @@ func newGenerateSwaggerCommand(opts *generateOptions) *cobra.Command {
 				return err
 			}
 			if err := writeGenerateWarnings(cmd.ErrOrStderr(), result.Warnings); err != nil {
-				return RuntimeError{Err: err}
+				return err
 			}
 
-			if output == outputJSON {
-				if err := writeJSON(cmd.OutOrStdout(), result); err != nil {
-					return RuntimeError{Err: err}
-				}
-				return nil
-			}
-
-			if isQuiet(cmd) {
-				return nil
-			}
-
-			if _, err := fmt.Fprintf(
-				cmd.OutOrStdout(),
-				"Generated %d action files, %d scenario files, %d body files in %s\nFiles written: %d, skipped: %d, conflicts: %d, overwritten: %d\n",
-				result.Actions,
-				result.Scenarios,
-				result.BodyFiles,
-				result.Destination,
-				result.FilesWritten,
-				result.FilesSkipped,
-				result.FilesConflicted,
-				result.FilesOverwritten,
-			); err != nil {
-				return RuntimeError{Err: err}
-			}
-
-			return nil
+			return writeStatus(cmd, output, result, func(w io.Writer) error {
+				_, err := fmt.Fprintf(
+					w,
+					"Generated %d action files, %d scenario files, %d body files in %s\nFiles written: %d, skipped: %d, conflicts: %d, overwritten: %d\n",
+					result.Actions,
+					result.Scenarios,
+					result.BodyFiles,
+					result.Destination,
+					result.FilesWritten,
+					result.FilesSkipped,
+					result.FilesConflicted,
+					result.FilesOverwritten,
+				)
+				return err
+			})
 		},
 	}
 
-	cmd.Flags().StringVarP(&output, "output", "o", outputText, "output format: text or json")
+	addOutputFlag(cmd, &output)
 
 	return cmd
 }
@@ -128,12 +108,12 @@ func validateGenerateTemplateOptions(opts generateOptions) error {
 func runGenerateSwagger(ctx context.Context, opts generateOptions) (generateSwaggerOutput, error) {
 	payload, err := os.ReadFile(opts.from)
 	if err != nil {
-		return generateSwaggerOutput{}, RuntimeError{Err: fmt.Errorf("read swagger input: %w", err)}
+		return generateSwaggerOutput{}, fmt.Errorf("read swagger input: %w", err)
 	}
 
 	spec, err := parser.NewSwaggerParser().Parse(ctx, payload)
 	if err != nil {
-		return generateSwaggerOutput{}, RuntimeError{Err: fmt.Errorf("parse swagger input: %w", err)}
+		return generateSwaggerOutput{}, fmt.Errorf("parse swagger input: %w", err)
 	}
 
 	summary, err := renderAndWriteSpec(ctx, opts, spec)
@@ -173,17 +153,17 @@ func renderAndWriteSpec(ctx context.Context, opts generateOptions, spec *codegen
 
 	files, err := renderer.NewRenderer().Render(spec, renderer.RenderOptions{Package: renderPackage})
 	if err != nil {
-		return nil, RuntimeError{Err: fmt.Errorf("render generated files: %w", err)}
+		return nil, fmt.Errorf("render generated files: %w", err)
 	}
 
 	conflictSummary, err := writeGeneratedProject(ctx, opts, files)
 	if err != nil {
-		return nil, RuntimeError{Err: fmt.Errorf("write generated files: %w", err)}
+		return nil, fmt.Errorf("write generated files: %w", err)
 	}
 
 	absDest, err := filepath.Abs(opts.dest)
 	if err != nil {
-		return nil, RuntimeError{Err: fmt.Errorf("resolve destination: %w", err)}
+		return nil, fmt.Errorf("resolve destination: %w", err)
 	}
 
 	actions, scenarios, bodyFiles := countGeneratedFiles(files)

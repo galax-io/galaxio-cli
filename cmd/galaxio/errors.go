@@ -35,6 +35,18 @@ func (e RuntimeError) Unwrap() error {
 	return e.Err
 }
 
+// typedError gives an error a command returned the type its exit code is read
+// from. A usage error, wrapped in another or not, is left as it is; any other
+// error is a RuntimeError.
+func typedError(err error) error {
+	var usageErr UsageError
+	if err == nil || errors.As(err, &usageErr) {
+		return err
+	}
+
+	return RuntimeError{Err: err}
+}
+
 func exitCode(err error) int {
 	if err == nil {
 		return exitOK

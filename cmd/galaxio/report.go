@@ -312,36 +312,29 @@ func validateReportFormats(list string) error {
 }
 
 // runReport locates, opens and reads one run. An unsupported tool or invalid
-// option is a UsageError; everything that fails while reading a valid invocation
-// is a RuntimeError whose message names the path, directory or version at fault.
+// option, an empty path among them, is a UsageError; every other error is a
+// failure to read a valid invocation, names the path, directory or version at
+// fault, and is given its type at the boundary, as any command's is.
+//
+// The options are settled before a run is looked for, so that a rank or a
+// boundary no summary can be computed at is not reported against a good log.
+//
+// What qualifies the numbers — a version newer than any recording, requests
+// with no recorded end — is a warning on Stderr, printed even when Quiet is set.
+// A log cut short still has a report worth printing, the counts of what it did
+// hold: runReport prints it and returns the error too, as it does for a summary
+// that is not complete. Any other failure of the read prints no report. A report
+// that cannot be written is one more error beside those, never instead of them.
 func runReport(ctx context.Context, opts reportOptions) (reportOutput, error) {
 	if !slices.Contains(reportTools, opts.Tool) {
 		return reportOutput{}, UsageError{Err: fmt.Errorf("unsupported tool %q: accepted tools: %s", opts.Tool, strings.Join(reportTools, ", "))}
 	}
 
-	// An argument that is there and empty names no run. The zero value of every
-	// configuration field and every unset shell variable is the empty string,
-	// and reading the default results root for one would answer confidently
-	// about a run nobody asked for.
 	if opts.PathSet && strings.TrimSpace(opts.Path) == "" {
 		return reportOutput{}, UsageError{Err: report.ErrNoPath}
 	}
 
-	// The options are settled before a run is looked for: a rank or a boundary
-	// no summary can be computed at is this invocation's fault, not the log's,
-	// so it must not be reported against a log that is perfectly good. The
-	// flags refuse both as they are parsed; this holds the same for the seam
-	// runReport is, which the products of #52 will fold over too.
-	options := report.DefaultOptions()
-	if len(opts.Percentiles) > 0 {
-		options.Percentiles = opts.Percentiles
-	}
-
-	if opts.Bounds != (report.Bands{}) {
-		options.Bands = opts.Bounds
-	}
-
-	options, err := options.Normalize()
+	options, err := summaryOptions(opts)
 	if err != nil {
 		return reportOutput{}, UsageError{Err: err}
 	}
@@ -363,12 +356,12 @@ func runReport(ctx context.Context, opts reportOptions) (reportOutput, error) {
 	}
 	loc, err := report.Locate(opts.Path)
 	if err != nil {
-		return reportOutput{}, RuntimeError{Err: err}
+		return reportOutput{}, err
 	}
 
 	src, err := report.Open(loc)
 	if err != nil {
-		return reportOutput{}, RuntimeError{Err: err}
+		return reportOutput{}, err
 	}
 	out := reportOutput{Location: loc, Run: src.Reader.Run(), Format: src.Format}
 	if len(products) != 0 {
@@ -376,16 +369,54 @@ func runReport(ctx context.Context, opts reportOptions) (reportOutput, error) {
 	}
 	defer func() { _ = src.Close() }()
 
-	// A version newer than any recording is read, and the warning travels in
-	// the run description too. It is printed even under --quiet because it is
-	// not informational: it qualifies every number below it.
 	for _, w := range out.Run.Warnings {
 		_, _ = fmt.Fprintf(opts.Stderr, "report: warning: %s\n", printable(w.String()))
 	}
 
-	// The progress block is drawn from the walk's own ticks and erased as soon
-	// as the walk returns — complete, cut short, damaged or interrupted — so it
-	// is gone before any warning, error or report is written.
+	summary, scanErr := scanWithProgress(ctx, opts, loc.Log, src, options)
+	out.Summary = summary
+
+	if scanErr != nil && !isCutShort(scanErr) {
+		return out, scanErr
+	}
+
+	if n := summary.Untimed(); n > 0 {
+		_, _ = fmt.Fprintf(opts.Stderr, "report: warning: %s\n", untimedWarning(n))
+	}
+
+	failed := errors.Join(scanErr, summaryFailures(summary, loc.Log))
+
+	if !opts.Quiet {
+		text := formatReport(out, opts.Verbose) + "\n" + formatSummary(out.Summary, opts.Color)
+		if _, err := io.WriteString(opts.Stdout, text); err != nil {
+			return out, errors.Join(fmt.Errorf("writing report: %w", err), failed)
+		}
+	}
+
+	return out, failed
+}
+
+// summaryOptions returns the options of the summary opts asks for. The flags
+// refuse a bad rank or boundary as they are parsed; this refuses one from a
+// caller that passed no flags.
+func summaryOptions(opts reportOptions) (report.Options, error) {
+	options := report.DefaultOptions()
+	if len(opts.Percentiles) > 0 {
+		options.Percentiles = opts.Percentiles
+	}
+
+	if opts.Bounds != (report.Bands{}) {
+		options.Bands = opts.Bounds
+	}
+
+	return options.Normalize()
+}
+
+// scanWithProgress reads the run in log, drawing the progress block from the
+// walk's own ticks when opts allow it. The block is erased as soon as the walk
+// returns — complete, cut short, damaged or interrupted — so that it is gone
+// before any warning, error or report is written. An error names the log.
+func scanWithProgress(ctx context.Context, opts reportOptions, log string, src *report.Source, options report.Options) (report.Summary, error) {
 	var block *progress
 
 	var tick func(report.Summary)
@@ -396,55 +427,25 @@ func runReport(ctx context.Context, opts reportOptions) (reportOutput, error) {
 			clock = time.Now
 		}
 
-		block = newProgress(opts.Stderr, loc.Log, src, clock, opts.BlockColor)
+		block = newProgress(opts.Stderr, log, src, clock, opts.BlockColor)
 		tick = block.tick
 	}
 
-	summary, scanErr := src.Scan(ctx, options, tick)
+	summary, err := src.Scan(ctx, options, tick)
 	block.erase()
 
-	out.Summary = summary
-
-	// The log is named here, once, so that the failure reads the same whether
-	// it travels alone or beside a write that also failed. Wrapping keeps the
-	// chain, so a caller can still ask whether the run was merely cut short.
-	if scanErr != nil {
-		scanErr = fmt.Errorf("%s: %w", loc.Log, scanErr)
+	if err != nil {
+		return summary, fmt.Errorf("%s: %w", log, err)
 	}
 
-	// A log cut short still has a report worth printing: the counts of what it
-	// did hold, which is what the run recorded before it was killed. Any other
-	// failure leaves nothing to stand behind, and nothing is printed.
+	return summary, nil
+}
+
+// isCutShort reports whether err says that the log ends before the run does.
+func isCutShort(err error) bool {
 	var cutShort *gatling.TruncationError
-	if scanErr != nil && !errors.As(scanErr, &cutShort) {
-		return out, RuntimeError{Err: scanErr}
-	}
 
-	// Like a version warning, this qualifies the numbers below it, so it is
-	// printed even under --quiet.
-	if n := summary.Untimed(); n > 0 {
-		_, _ = fmt.Fprintf(opts.Stderr, "report: warning: %s\n", untimedWarning(n))
-	}
-
-	// The summary is printed before any failure it carries is returned, so that
-	// a run that spans no time still shows its counts.
-	failed := errors.Join(scanErr, summaryFailures(summary, loc.Log))
-
-	if !opts.Quiet {
-		// The description, a blank line and the summary go out in one write, so
-		// that a reader that went away is reported once.
-		if _, err := io.WriteString(opts.Stdout, formatReport(out, opts.Verbose)+"\n"+formatSummary(out.Summary, opts.Color)); err != nil {
-			// Every failure matters: the write is why the user sees nothing,
-			// and the rest are why the run is not a complete one.
-			return out, RuntimeError{Err: errors.Join(fmt.Errorf("writing report: %w", err), failed)}
-		}
-	}
-
-	if failed != nil {
-		return out, RuntimeError{Err: failed}
-	}
-
-	return out, nil
+	return errors.As(err, &cutShort)
 }
 
 // runReportExport reads the run once, renders the selected legacy files, and
@@ -455,14 +456,14 @@ func runReportExport(ctx context.Context, opts reportOptions, out reportOutput, 
 		out.Summary = collected.Summary
 	}
 	if err := errors.Join(scanErr, src.Close()); err != nil {
-		return out, RuntimeError{Err: fmt.Errorf("%s: %w", out.Location.Log, err)}
+		return out, fmt.Errorf("%s: %w", out.Location.Log, err)
 	}
 	documents, err := legacy.Render(collected, products)
 	if err != nil {
-		return out, RuntimeError{Err: fmt.Errorf("%s: %w", out.Location.Log, err)}
+		return out, fmt.Errorf("%s: %w", out.Location.Log, err)
 	}
 	if err := legacy.Publish(out.Location.Dir, documents, opts.Overwrite); err != nil {
-		return out, RuntimeError{Err: err}
+		return out, err
 	}
 	return out, nil
 }
