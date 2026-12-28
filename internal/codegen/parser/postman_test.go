@@ -360,6 +360,16 @@ func TestPostmanParserParseReadsARawBodyOfAForm(t *testing.T) {
 	}
 }
 
+func TestPostmanParserParseTakesTheTypeOfARawBodyFromItsLanguage(t *testing.T) {
+	t.Parallel()
+
+	_, request := parsePostmanRequest(t, `{"method":"POST","url":{"path":["orders"]},"body":{"mode":"raw","raw":"<order/>","options":{"raw":{"language":"xml"}}}}`)
+
+	if request.MediaType != "application/xml" {
+		t.Errorf("media type = %q, want application/xml", request.MediaType)
+	}
+}
+
 func TestPostmanParserParseReadsAPathVariableThatIsNoString(t *testing.T) {
 	t.Parallel()
 
