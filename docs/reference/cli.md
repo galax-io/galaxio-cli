@@ -486,15 +486,15 @@ All `generate` subcommands (`swagger`, `har`, `postman`) inherit these flags:
 | `--template` | `string` | `scala-sbt` | Target Gatling DSL template pack. Only `scala-sbt` is accepted. |
 | `--dest` | `string` | `.` | Output directory. |
 | `--package` | `string` | `com.example.perf` | Base JVM/Scala package for generated files. |
-| `--if-exists` | `string` | `suffix` | Conflict resolution strategy: `suffix`, `merge`, `skip`, `overwrite`. |
-| `--init` | `bool` | `false` | Render the full `gatling/scala-sbt` project scaffold and overlay generated files into it. |
+| `--if-exists` | `string` | `suffix` | [Conflict resolution strategy](templates-and-configuration.md#conflict-resolution-strategies---if-exists): `suffix`, `merge`, `skip`, `overwrite`. |
+| `--init` | `bool` | `false` | Render the full `gatling/scala-sbt` project scaffold, overlay generated files into it, and make its simulations run the generated scenario. |
 | `--registry` | `string` | `""` | Registry source used when `--init` is set. |
 | `--values` | `string` | `""` | YAML template values file used when `--init` is set. |
 | `--set` | `[]string` | `nil` | `Key=Value` template overrides used when `--init` is set. |
 
 #### `galaxio generate swagger`
 
-Generate Scala/sbt Gatling action, scenario, and body files from a Swagger 2.0 or OpenAPI 3.x specification (YAML or JSON).
+Generate Scala/sbt Gatling action, scenario, body, and value files from a Swagger 2.0 or OpenAPI 3.x specification (YAML or JSON).
 
 **Signature**
 
@@ -514,7 +514,7 @@ Positional arguments are not accepted.
 
 **Output**
 
-- Warnings (e.g., skipped files under `--if-exists skip`) are written to `stderr`.
+- Warnings are written to `stderr`, each after `warning: `: the [parts of a request that are not generated](templates-and-configuration.md#what-is-not-generated), a template whose simulations do not run the generated scenario, and files skipped under `--if-exists skip`.
 - `-o text` (suppressed by `--quiet`):
   ```text
   Generated <actions> action files, <scenarios> scenario files, <bodyFiles> body files in <absDest>
@@ -528,18 +528,18 @@ Positional arguments are not accepted.
     "destination": "/abs/path/to/out",
     "package": "com.example.perf",
     "ifExists": "suffix",
-    "warnings": ["warning: skipped existing file ..."],
+    "warnings": ["POST /profile: the form field \"address\" is an object and is not generated"],
     "init": false,
     "actions": 4,
     "scenarios": 3,
     "bodyFiles": 1,
-    "filesWritten": 8,
+    "filesWritten": 12,
     "filesSkipped": 0,
     "filesConflicted": 0,
     "filesOverwritten": 0
   }
   ```
-  (`warnings` is omitted when empty.)
+  (`warnings` is omitted when empty. `actions`, `scenarios`, and `bodyFiles` count neither the files of values nor `AllScenario.scala`; the `files*` counters do, and with `--init` they count the files of the template too.)
 
 **Errors / Exit codes**
 
