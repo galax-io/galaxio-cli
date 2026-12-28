@@ -109,6 +109,23 @@ func TestSwaggerParserParseWarnsAboutAFormWithoutFields(t *testing.T) {
 	}
 }
 
+func TestSwaggerParserParseWarnsAboutABodyWithoutSchemaAndExample(t *testing.T) {
+	t.Parallel()
+
+	for _, mediaType := range []string{"application/json", "application/octet-stream", "multipart/form-data"} {
+		t.Run(mediaType, func(t *testing.T) {
+			t.Parallel()
+
+			spec, request := parseV3Body(t, mediaType, "")
+
+			want := []string{"POST /orders/{id}: the body " + mediaType + " has no schema and no example and is not generated"}
+			if !slices.Equal(spec.Warnings, want) || request.Body != nil {
+				t.Errorf("warnings = %q with body %v, want %q and none", spec.Warnings, request.Body, want)
+			}
+		})
+	}
+}
+
 func TestSwaggerParserParseBuildsABodyWithoutASchemaFromItsExample(t *testing.T) {
 	t.Parallel()
 
