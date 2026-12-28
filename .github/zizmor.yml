@@ -9,3 +9,9 @@ rules:
       # actionlint 1.7.12 requires './...' and rejects zizmor's '$/...' syntax.
       - ci.yml
       - release.yml
+  unpinned-uses:
+    config:
+      policies:
+        # The command is checked in the demo-repository of today; the call gets no secrets and may only read.
+        galax-io/demo-repository/.github/workflows/candidate-cli.yml: ref-pin
+        "*": hash-pin
