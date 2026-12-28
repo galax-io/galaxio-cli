@@ -149,9 +149,9 @@ func formatCases(t *testing.T) []formatCase {
 			text: "Template pack " + pack + " is valid\n",
 			json: fmt.Sprintf(`{"source":%q,"status":"valid"}`+"\n", pack),
 		},
-		generateCase(t, "swagger", swaggerInput, "", 4, 3, 1, 8),
+		generateCase(t, "swagger", swaggerInput, "", 4, 3, 1, 12),
 		generateCase(t, "har", harInput, `"includeStatic":false,`, 1, 1, 0, 2),
-		generateCase(t, "postman", postmanInput, "", 3, 2, 1, 6),
+		generateCase(t, "postman", postmanInput, "", 3, 2, 1, 9),
 	}
 }
 

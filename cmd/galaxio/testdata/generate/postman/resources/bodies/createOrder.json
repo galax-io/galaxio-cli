@@ -1,4 +1,4 @@
 {
-  "sku": "${sku}",
-  "quantity": ${quantity}
+  "sku": #{sku.jsonStringify()},
+  "quantity": #{quantity}
 }

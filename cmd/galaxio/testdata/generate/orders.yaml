@@ -1,0 +1,129 @@
+openapi: 3.0.3
+info:
+  title: Orders
+  version: 1.0.0
+servers:
+  - url: http://localhost:8080
+paths:
+  /anything/orders:
+    get:
+      tags: [orders]
+      operationId: listOrders
+      parameters:
+        - name: status
+          in: query
+          example: new
+          schema: {type: string}
+        - name: limit
+          in: query
+          schema: {type: integer, default: 10}
+        - name: sort
+          in: query
+          schema: {type: string, enum: [date, total]}
+        - name: page
+          in: query
+          schema: {type: integer}
+      responses:
+        "200": {description: Orders}
+    post:
+      tags: [orders]
+      operationId: createOrder
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                item: {type: string, example: "Say \"hi\"\nC:\\temp"}
+                quantity: {type: integer, format: int64, example: 3000000000}
+                price: {type: number, example: 1.5}
+                gift: {type: boolean, example: false}
+                customer:
+                  type: object
+                  properties:
+                    name: {type: string, example: Анна}
+                    email: {type: string, format: email}
+                tags:
+                  type: array
+                  items: {type: string}
+                  example: [fast, fragile]
+      responses:
+        "400": {description: Bad request}
+        "200": {description: Created}
+  /anything/orders/{orderId}:
+    parameters:
+      - name: orderId
+        in: path
+        required: true
+        example: 42
+        schema: {type: integer}
+    get:
+      tags: [orders]
+      operationId: getOrder
+      responses:
+        "200": {description: Order}
+    delete:
+      tags: [orders]
+      operationId: deleteOrder
+      parameters:
+        - name: X-Trace-Id
+          in: header
+          example: trace-1
+          schema: {type: string}
+      responses:
+        "200": {description: Deleted}
+  /anything/login:
+    post:
+      tags: [accounts]
+      operationId: login
+      requestBody:
+        content:
+          application/x-www-form-urlencoded:
+            schema:
+              type: object
+              properties:
+                user: {type: string, example: anna}
+                password: {type: string, format: password, example: a&b=c}
+      responses:
+        "200": {description: Session}
+  /anything/profile:
+    get:
+      tags: [accounts]
+      operationId: getProfile
+      parameters:
+        - name: session
+          in: cookie
+          example: s-1
+          schema: {type: string}
+        - name: theme
+          in: cookie
+          example: dark
+          schema: {type: string}
+      responses:
+        "200": {description: Profile}
+  /anything/avatar:
+    post:
+      tags: [accounts]
+      operationId: uploadAvatar
+      requestBody:
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              properties:
+                title: {type: string, example: Me}
+                file: {type: string, format: binary}
+      responses:
+        "200": {description: Uploaded}
+  /anything/notes:
+    post:
+      tags: [accounts]
+      operationId: createNote
+      requestBody:
+        content:
+          application/xml:
+            schema: {type: string}
+            example: <note>Hi</note>
+      responses:
+        "200": {description: Created}

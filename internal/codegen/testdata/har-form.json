@@ -1,0 +1,332 @@
+{
+  "log": {
+    "version": "1.2",
+    "creator": {
+      "name": "sample",
+      "version": "1"
+    },
+    "pages": [
+      {
+        "title": "Shop"
+      }
+    ],
+    "entries": [
+      {
+        "startedDateTime": "2026-12-28T10:00:00.000Z",
+        "time": 10,
+        "request": {
+          "method": "GET",
+          "url": "https://shop.example.com/anything/orders?status=new%20one&limit=10&tag=a%26b&tag=c",
+          "httpVersion": "HTTP/1.1",
+          "cookies": [
+            {
+              "name": "sessionid",
+              "value": "har-session-value"
+            },
+            {
+              "name": "theme",
+              "value": "har-theme-value"
+            }
+          ],
+          "headers": [
+            {
+              "name": "Accept",
+              "value": "application/json"
+            },
+            {
+              "name": "Authorization",
+              "value": "Bearer har-bearer-value"
+            },
+            {
+              "name": "Cookie",
+              "value": "sessionid=har-session-value; theme=har-theme-value"
+            }
+          ],
+          "queryString": [
+            {
+              "name": "status",
+              "value": "new one"
+            },
+            {
+              "name": "limit",
+              "value": "10"
+            },
+            {
+              "name": "tag",
+              "value": "a&b"
+            },
+            {
+              "name": "tag",
+              "value": "c"
+            }
+          ],
+          "headersSize": -1,
+          "bodySize": -1
+        },
+        "response": {
+          "status": 200,
+          "statusText": "",
+          "httpVersion": "HTTP/1.1",
+          "headers": [],
+          "content": {
+            "size": 0,
+            "mimeType": "application/json"
+          },
+          "headersSize": -1,
+          "bodySize": -1
+        }
+      },
+      {
+        "startedDateTime": "2026-12-28T10:00:00.000Z",
+        "time": 10,
+        "request": {
+          "method": "GET",
+          "url": "https://shop.example.com/anything/search?q=caf%C3%A9&api_key=har-api-key-value",
+          "httpVersion": "HTTP/1.1",
+          "cookies": [],
+          "headers": [],
+          "queryString": [],
+          "headersSize": -1,
+          "bodySize": -1
+        },
+        "response": {
+          "status": 200,
+          "statusText": "",
+          "httpVersion": "HTTP/1.1",
+          "headers": [],
+          "content": {
+            "size": 0,
+            "mimeType": "application/json"
+          },
+          "headersSize": -1,
+          "bodySize": -1
+        }
+      },
+      {
+        "startedDateTime": "2026-12-28T10:00:00.000Z",
+        "time": 10,
+        "request": {
+          "method": "POST",
+          "url": "https://shop.example.com/status/302/login",
+          "httpVersion": "HTTP/1.1",
+          "cookies": [],
+          "headers": [
+            {
+              "name": "Content-Type",
+              "value": "application/x-www-form-urlencoded"
+            },
+            {
+              "name": "X-Request",
+              "value": "login #{1}"
+            }
+          ],
+          "queryString": [],
+          "headersSize": -1,
+          "bodySize": -1,
+          "postData": {
+            "mimeType": "application/x-www-form-urlencoded",
+            "params": [
+              {
+                "name": "user",
+                "value": "anna"
+              },
+              {
+                "name": "password",
+                "value": "har-password-value"
+              },
+              {
+                "name": "csrftoken",
+                "value": "har-csrf-value"
+              },
+              {
+                "name": "note",
+                "value": "a b&c=d"
+              }
+            ],
+            "text": "user=anna&password=har-password-value&csrftoken=har-csrf-value&note=a+b%26c%3Dd"
+          }
+        },
+        "response": {
+          "status": 302,
+          "statusText": "",
+          "httpVersion": "HTTP/1.1",
+          "headers": [],
+          "content": {
+            "size": 0,
+            "mimeType": "application/json"
+          },
+          "headersSize": -1,
+          "bodySize": -1
+        }
+      },
+      {
+        "startedDateTime": "2026-12-28T10:00:00.000Z",
+        "time": 10,
+        "request": {
+          "method": "POST",
+          "url": "https://shop.example.com/anything/avatar",
+          "httpVersion": "HTTP/1.1",
+          "cookies": [],
+          "headers": [
+            {
+              "name": "Content-Type",
+              "value": "multipart/form-data; boundary=recorded"
+            }
+          ],
+          "queryString": [],
+          "headersSize": -1,
+          "bodySize": -1,
+          "postData": {
+            "mimeType": "multipart/form-data; boundary=recorded",
+            "params": [
+              {
+                "name": "title",
+                "value": "Me"
+              },
+              {
+                "name": "photo",
+                "fileName": "me.png",
+                "contentType": "image/png"
+              }
+            ],
+            "text": ""
+          }
+        },
+        "response": {
+          "status": 200,
+          "statusText": "",
+          "httpVersion": "HTTP/1.1",
+          "headers": [],
+          "content": {
+            "size": 0,
+            "mimeType": "application/json"
+          },
+          "headersSize": -1,
+          "bodySize": -1
+        }
+      },
+      {
+        "startedDateTime": "2026-12-28T10:00:00.000Z",
+        "time": 10,
+        "request": {
+          "method": "POST",
+          "url": "https://shop.example.com/anything/accounts",
+          "httpVersion": "HTTP/1.1",
+          "cookies": [],
+          "headers": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ],
+          "queryString": [],
+          "headersSize": -1,
+          "bodySize": -1,
+          "postData": {
+            "mimeType": "application/json",
+            "text": "{\"item\":\"say \\\"#{hi}\\\"\",\"total\":10.5,\"account\":{\"password\":\"har-body-password\",\"name\":\"anna\",\"pin\":null}}"
+          }
+        },
+        "response": {
+          "status": 200,
+          "statusText": "",
+          "httpVersion": "HTTP/1.1",
+          "headers": [],
+          "content": {
+            "size": 0,
+            "mimeType": "application/json"
+          },
+          "headersSize": -1,
+          "bodySize": -1
+        }
+      },
+      {
+        "startedDateTime": "2026-12-28T10:00:00.000Z",
+        "time": 10,
+        "request": {
+          "method": "POST",
+          "url": "https://shop.example.com/anything/notes",
+          "httpVersion": "HTTP/1.1",
+          "cookies": [],
+          "headers": [
+            {
+              "name": "Content-Type",
+              "value": "text/plain"
+            }
+          ],
+          "queryString": [],
+          "headersSize": -1,
+          "bodySize": -1,
+          "postData": {
+            "mimeType": "text/plain",
+            "text": "remember #{this} and ${that}"
+          }
+        },
+        "response": {
+          "status": 200,
+          "statusText": "",
+          "httpVersion": "HTTP/1.1",
+          "headers": [],
+          "content": {
+            "size": 0,
+            "mimeType": "application/json"
+          },
+          "headersSize": -1,
+          "bodySize": -1
+        }
+      },
+      {
+        "startedDateTime": "2026-12-28T10:00:00.000Z",
+        "time": 10,
+        "request": {
+          "method": "GET",
+          "url": "https://shop.example.com/status/404/missing",
+          "httpVersion": "HTTP/1.1",
+          "cookies": [],
+          "headers": [],
+          "queryString": [],
+          "headersSize": -1,
+          "bodySize": -1
+        },
+        "response": {
+          "status": 404,
+          "statusText": "",
+          "httpVersion": "HTTP/1.1",
+          "headers": [],
+          "content": {
+            "size": 0,
+            "mimeType": "application/json"
+          },
+          "headersSize": -1,
+          "bodySize": -1
+        }
+      },
+      {
+        "startedDateTime": "2026-12-28T10:00:00.000Z",
+        "time": 10,
+        "request": {
+          "method": "GET",
+          "url": "https://auth.example.com/anything/ping",
+          "httpVersion": "HTTP/1.1",
+          "cookies": [],
+          "headers": [],
+          "queryString": [],
+          "headersSize": -1,
+          "bodySize": -1
+        },
+        "response": {
+          "status": 200,
+          "statusText": "",
+          "httpVersion": "HTTP/1.1",
+          "headers": [],
+          "content": {
+            "size": 0,
+            "mimeType": "application/json"
+          },
+          "headersSize": -1,
+          "bodySize": -1
+        }
+      }
+    ]
+  }
+}

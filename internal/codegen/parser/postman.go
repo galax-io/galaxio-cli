@@ -4,6 +4,9 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"net/url"
+	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/galax-io/galaxio-cli/internal/codegen"
@@ -29,17 +32,16 @@ func (p *PostmanParser) Parse(_ context.Context, data []byte) (*codegen.Spec, er
 		return nil, fmt.Errorf("decode postman collection: missing items")
 	}
 
-	vars := make(map[string]string, len(collection.Variables))
+	spec := &codegen.Spec{
+		Title:     collection.Info.Name,
+		Version:   "2.1.0",
+		Variables: make(map[string]codegen.Value, len(collection.Variables)),
+	}
 	for _, variable := range collection.Variables {
 		key := strings.TrimSpace(variable.Key)
-		if key != "" {
-			vars[key] = variable.Value
+		if key != "" && !variable.Disabled {
+			spec.Variables[key] = codegen.Value{Text: variable.Value, Origin: codegen.OriginVariable}
 		}
-	}
-
-	spec := &codegen.Spec{
-		Title:   collection.Info.Name,
-		Version: "2.1.0",
 	}
 	authSchemes := make([]codegen.AuthScheme, 0)
 	authSeen := make(map[string]struct{})
@@ -58,15 +60,13 @@ func (p *PostmanParser) Parse(_ context.Context, data []byte) (*codegen.Spec, er
 	}
 
 	defaultScripts := extractPreRequestScripts(collection.Events)
-	nameCounts := make(map[string]int)
 	for _, item := range collection.Items {
 		if err := walkPostmanItem(item, postmanWalkContext{
 			groupName:       "default",
 			authScopeName:   "collection",
 			inheritedAuth:   collection.Auth,
 			inheritedEvents: defaultScripts,
-			variables:       vars,
-			nameCounts:      nameCounts,
+			spec:            spec,
 			ensureGroup:     ensureGroup,
 			authSeen:        authSeen,
 			authSchemes:     &authSchemes,
@@ -97,8 +97,9 @@ type postmanInfo struct {
 }
 
 type postmanVariable struct {
-	Key   string `json:"key"`
-	Value string `json:"value"`
+	Key      string `json:"key"`
+	Value    string `json:"value"`
+	Disabled bool   `json:"disabled"`
 }
 
 type postmanItem struct {
@@ -118,13 +119,31 @@ type postmanRequest struct {
 }
 
 type postmanHeader struct {
-	Key   string `json:"key"`
-	Value string `json:"value"`
+	Key      string `json:"key"`
+	Value    string `json:"value"`
+	Disabled bool   `json:"disabled"`
 }
 
 type postmanBody struct {
-	Mode string `json:"mode"`
-	Raw  string `json:"raw"`
+	Mode       string             `json:"mode"`
+	Raw        string             `json:"raw"`
+	URLEncoded []postmanFormField `json:"urlencoded"`
+	FormData   []postmanFormField `json:"formdata"`
+	Options    postmanBodyOptions `json:"options"`
+	Disabled   bool               `json:"disabled"`
+}
+
+type postmanFormField struct {
+	Key      string `json:"key"`
+	Value    string `json:"value"`
+	Type     string `json:"type"`
+	Disabled bool   `json:"disabled"`
+}
+
+type postmanBodyOptions struct {
+	Raw struct {
+		Language string `json:"language"`
+	} `json:"raw"`
 }
 
 type postmanURL struct {
@@ -134,11 +153,14 @@ type postmanURL struct {
 	Query    []postmanQuery `json:"query"`
 	Protocol string         `json:"protocol"`
 	Port     string         `json:"port"`
+	// Variable holds the values of the :name segments of the path.
+	Variable []postmanVariable `json:"variable"`
 }
 
 type postmanQuery struct {
-	Key   string `json:"key"`
-	Value string `json:"value"`
+	Key      string `json:"key"`
+	Value    string `json:"value"`
+	Disabled bool   `json:"disabled"`
 }
 
 type postmanEvent struct {
@@ -168,8 +190,7 @@ type postmanWalkContext struct {
 	authScopeName   string
 	inheritedAuth   *postmanAuth
 	inheritedEvents []string
-	variables       map[string]string
-	nameCounts      map[string]int
+	spec            *codegen.Spec
 	ensureGroup     func(string) *codegen.Group
 	authSeen        map[string]struct{}
 	authSchemes     *[]codegen.AuthScheme
@@ -201,8 +222,7 @@ func walkPostmanItem(item postmanItem, ctx postmanWalkContext) error {
 				authScopeName:   currentScope,
 				inheritedAuth:   currentAuth,
 				inheritedEvents: currentEvents,
-				variables:       ctx.variables,
-				nameCounts:      ctx.nameCounts,
+				spec:            ctx.spec,
 				ensureGroup:     ctx.ensureGroup,
 				authSeen:        ctx.authSeen,
 				authSchemes:     ctx.authSchemes,
@@ -217,7 +237,7 @@ func walkPostmanItem(item postmanItem, ctx postmanWalkContext) error {
 		return nil
 	}
 
-	request := buildPostmanRequest(item, currentAuth, currentEvents, ctx.variables, ctx.nameCounts)
+	request := buildPostmanRequest(item, currentAuth, currentEvents, ctx.spec)
 	ctx.ensureGroup(ctx.groupName).Requests = append(ctx.ensureGroup(ctx.groupName).Requests, request)
 	if item.Request.Auth != nil {
 		scope := codegen.LowerCamel(item.Name)
@@ -229,28 +249,22 @@ func walkPostmanItem(item postmanItem, ctx postmanWalkContext) error {
 	return nil
 }
 
-func buildPostmanRequest(item postmanItem, inheritedAuth *postmanAuth, inheritedEvents []string, variables map[string]string, nameCounts map[string]int) codegen.Request {
+func buildPostmanRequest(item postmanItem, inheritedAuth *postmanAuth, inheritedEvents []string, spec *codegen.Spec) codegen.Request {
 	requestName := codegen.LowerCamel(item.Name)
 	if requestName == "" {
 		requestName = "request"
 	}
-	nameCounts[requestName]++
-	if nameCounts[requestName] > 1 {
-		requestName = fmt.Sprintf("%s%d", requestName, nameCounts[requestName])
-	}
 
-	requestPath := buildPostmanPath(item.Request.URL, variables)
+	address := readPostmanAddress(item.Request.URL, spec.Variables)
 	req := codegen.Request{
 		Method:  strings.ToUpper(strings.TrimSpace(item.Request.Method)),
-		Path:    requestPath,
+		Path:    address.path,
 		Name:    requestName,
 		Summary: item.Name,
+		Params:  address.params,
 	}
 	if req.Method == "" {
 		req.Method = "GET"
-	}
-	if req.Path == "" {
-		req.Path = "/"
 	}
 
 	for _, script := range inheritedEvents {
@@ -259,74 +273,190 @@ func buildPostmanRequest(item postmanItem, inheritedAuth *postmanAuth, inherited
 
 	for _, header := range item.Request.Header {
 		key := strings.TrimSpace(header.Key)
-		if key == "" {
+		if key == "" || header.Disabled {
+			continue
+		}
+		if strings.EqualFold(key, "Cookie") {
+			req.Params = append(req.Params, secretCookies(header.Value)...)
 			continue
 		}
 		req.Headers = append(req.Headers, codegen.Header{
 			Name:  key,
-			Value: mapPostmanVariables(header.Value),
+			Type:  "string",
+			Value: codegen.Value{Text: header.Value, Origin: codegen.OriginVariable},
 		})
 	}
 
-	for _, query := range item.Request.URL.Query {
-		key := strings.TrimSpace(query.Key)
-		if key == "" {
-			continue
-		}
-		req.Params = append(req.Params, codegen.Param{
-			Name:     key,
-			In:       "query",
-			Type:     "string",
-			Required: true,
-		})
+	left := addPostmanBody(&req, item.Request.Body)
+	auth := item.Request.Auth
+	if auth == nil {
+		auth = inheritedAuth
 	}
-
-	if body := buildPostmanBody(item.Request.Body); body != nil {
-		req.Body = body
-	}
-
-	if item.Request.Auth != nil {
-		req.Headers = append(req.Headers, postmanAuthHeaders(item.Request.Auth)...)
-	} else if inheritedAuth != nil {
-		req.Headers = append(req.Headers, postmanAuthHeaders(inheritedAuth)...)
+	for _, part := range append(left, addPostmanAuth(&req, auth)...) {
+		spec.Warnings = append(spec.Warnings, fmt.Sprintf("%s %s: the %s is not generated", req.Method, req.Path, part))
 	}
 
 	return req
 }
 
-func buildPostmanBody(body *postmanBody) *codegen.BodySchema {
-	if body == nil || strings.TrimSpace(body.Raw) == "" {
+// addPostmanBody adds the body of a request and returns what it leaves out: the
+// fields of a form become parameters, a text becomes a body.
+func addPostmanBody(request *codegen.Request, body *postmanBody) []string {
+	if body == nil || body.Disabled {
 		return nil
 	}
-	trimmed := mapPostmanVariables(body.Raw)
-	bodyType := "string"
-	if strings.HasPrefix(strings.TrimSpace(trimmed), "{") {
-		bodyType = "object"
-	} else if strings.HasPrefix(strings.TrimSpace(trimmed), "[") {
-		bodyType = "array"
+
+	switch body.Mode {
+	case "urlencoded":
+		addPostmanForm(request, codegen.MediaTypeForm, body.URLEncoded)
+	case "formdata":
+		addPostmanForm(request, codegen.MediaTypeMultipart, body.FormData)
+	case "raw", "":
+		request.Body = recordedBody(body.Raw, codegen.OriginVariable)
+		if request.Body != nil {
+			request.MediaType = recordedMediaType("", request.Headers, request.Body.Raw)
+			if hasHeader(request.Headers, "Content-Type") {
+				break
+			}
+			if declared, known := postmanLanguages[body.Options.Raw.Language]; known {
+				request.MediaType = requestMediaType(declared)
+			}
+		}
+	default:
+		return []string{body.Mode + " body"}
 	}
-	return &codegen.BodySchema{
-		Type:     bodyType,
-		Required: true,
-		Raw:      trimmed,
+
+	return nil
+}
+
+// postmanLanguages are the content types of the languages of a raw body.
+var postmanLanguages = map[string]string{
+	"json":       "application/json",
+	"xml":        "application/xml",
+	"html":       "text/html",
+	"javascript": "application/javascript",
+	"text":       "text/plain",
+}
+
+func hasHeader(headers []codegen.Header, name string) bool {
+	return slices.ContainsFunc(headers, func(header codegen.Header) bool { return strings.EqualFold(header.Name, name) })
+}
+
+func addPostmanForm(request *codegen.Request, mediaType string, fields []postmanFormField) {
+	var pairs []recordedPair
+	for _, field := range fields {
+		if field.Key != "" && !field.Disabled {
+			pairs = append(pairs, recordedPair{name: field.Key, value: field.Value, file: field.Type == "file"})
+		}
+	}
+	if len(pairs) == 0 {
+		return
+	}
+	request.MediaType = mediaType
+	request.Params = append(request.Params, recordedParams("formData", pairs, codegen.OriginVariable)...)
+}
+
+// postmanAddress is where a request goes, with its path and query parameters.
+type postmanAddress struct {
+	path   string
+	params []codegen.Param
+}
+
+// readPostmanAddress reads the path alone when the host is a variable of the
+// collection, which gives way to baseUrl, and otherwise the whole address
+// without its query, its fragment, its user and its password.
+func readPostmanAddress(source postmanURL, variables map[string]codegen.Value) postmanAddress {
+	var address postmanAddress
+	raw, _, _ := strings.Cut(strings.TrimSpace(source.Raw), "#")
+	raw, query, _ := strings.Cut(raw, "?")
+
+	if shouldUsePostmanRawURL(source, variables) {
+		scheme, rest, found := strings.Cut(raw, "://")
+		if found {
+			scheme += "://"
+		} else {
+			scheme, rest = "", raw
+		}
+		host, path, _ := strings.Cut(rest, "/")
+		host = host[strings.LastIndex(host, "@")+1:]
+		address.path = address.text(scheme+host) + address.segments(strings.Split(path, "/"), source.Variable)
+	} else {
+		address.path = address.segments(source.Path, source.Variable)
+	}
+	if address.path == "" {
+		address.path = "/"
+	}
+
+	pairs := decodePairs(query)
+	if source.Query != nil {
+		pairs = nil
+		for _, param := range source.Query {
+			if name := strings.TrimSpace(param.Key); name != "" && !param.Disabled {
+				pairs = append(pairs, recordedPair{name: name, value: unescape(param.Value, url.QueryUnescape)})
+			}
+		}
+	}
+	address.params = append(address.params, recordedParams("query", pairs, codegen.OriginVariable)...)
+
+	return address
+}
+
+// segments returns the segments of a path, each after a slash. A segment that
+// starts with a colon is a parameter, whose value is among values.
+func (a *postmanAddress) segments(segments []string, values []postmanVariable) string {
+	var builder strings.Builder
+	for _, segment := range segments {
+		segment = strings.TrimSpace(segment)
+		if segment == "" {
+			continue
+		}
+		builder.WriteByte('/')
+		if name, found := strings.CutPrefix(segment, ":"); found && name != "" {
+			builder.WriteString("{" + name + "}")
+			a.add(name, pathValue(name, values))
+			continue
+		}
+		builder.WriteString(a.text(segment))
+	}
+
+	return builder.String()
+}
+
+func pathValue(name string, values []postmanVariable) codegen.Value {
+	for _, value := range values {
+		if value.Key == name && value.Value != "" {
+			return codegen.Value{Text: value.Value, Origin: codegen.OriginVariable}
+		}
+	}
+
+	return codegen.Value{}
+}
+
+var postmanReference = regexp.MustCompile(`\{\{\s*([^{}]*?)\s*\}\}`)
+
+// text returns a part of an address with {name} for every {{name}}. A brace that
+// is no variable is encoded.
+func (a *postmanAddress) text(value string) string {
+	encode := strings.NewReplacer("{", "%7B", "}", "%7D")
+	var builder strings.Builder
+	for {
+		match := postmanReference.FindStringSubmatchIndex(value)
+		if match == nil {
+			builder.WriteString(encode.Replace(value))
+			return builder.String()
+		}
+		name := value[match[2]:match[3]]
+		builder.WriteString(encode.Replace(value[:match[0]]) + "{" + name + "}")
+		a.add(name, codegen.Value{Text: "{{" + name + "}}", Origin: codegen.OriginVariable})
+		value = value[match[1]:]
 	}
 }
 
-func buildPostmanPath(u postmanURL, variables map[string]string) string {
-	pathOnly := "/" + strings.Join(transformPostmanPathSegments(u.Path), "/")
-	pathOnly = strings.ReplaceAll(pathOnly, "//", "/")
-	pathOnly = mapPostmanVariables(pathOnly)
-	if pathOnly == "/" && strings.TrimSpace(u.Raw) == "" {
-		return "/"
-	}
-
-	if shouldUsePostmanRawURL(u, variables) {
-		return mapPostmanVariables(u.Raw)
-	}
-	return pathOnly
+func (a *postmanAddress) add(name string, value codegen.Value) {
+	a.params = append(a.params, codegen.Param{Name: name, In: "path", Type: "string", Required: true, Value: value})
 }
 
-func shouldUsePostmanRawURL(u postmanURL, variables map[string]string) bool {
+func shouldUsePostmanRawURL(u postmanURL, variables map[string]codegen.Value) bool {
 	raw := strings.TrimSpace(u.Raw)
 	if raw == "" {
 		return false
@@ -335,26 +465,12 @@ func shouldUsePostmanRawURL(u postmanURL, variables map[string]string) bool {
 		return true
 	}
 	if len(u.Host) == 1 {
-		host := strings.TrimSpace(u.Host[0])
-		if strings.HasPrefix(host, "{{") && strings.HasSuffix(host, "}}") {
-			key := strings.TrimSpace(strings.TrimSuffix(strings.TrimPrefix(host, "{{"), "}}"))
-			_, known := variables[key]
+		if match := postmanReference.FindStringSubmatch(u.Host[0]); match != nil && match[0] == strings.TrimSpace(u.Host[0]) {
+			_, known := variables[match[1]]
 			return !known
 		}
 	}
 	return false
-}
-
-func transformPostmanPathSegments(segments []string) []string {
-	out := make([]string, 0, len(segments))
-	for _, segment := range segments {
-		segment = strings.TrimSpace(segment)
-		if segment == "" {
-			continue
-		}
-		out = append(out, segment)
-	}
-	return out
 }
 
 func extractPreRequestScripts(events []postmanEvent) []string {
@@ -412,27 +528,50 @@ func normalizePostmanAuth(key string, auth *postmanAuth) codegen.AuthScheme {
 	}
 }
 
-func postmanAuthHeaders(auth *postmanAuth) []codegen.Header {
+// addPostmanAuth adds the authorization of a request and returns what it leaves
+// out. Whatever stands there is a secret: only a variable is named, and any other
+// value is left out.
+func addPostmanAuth(request *codegen.Request, auth *postmanAuth) []string {
 	if auth == nil {
 		return nil
 	}
-	switch strings.ToLower(strings.TrimSpace(auth.Type)) {
+
+	const authorization = "Authorization"
+	switch kind := strings.ToLower(strings.TrimSpace(auth.Type)); kind {
+	case "", "noauth":
 	case "bearer":
-		token := findPostmanAuthValue(auth.Bearer, "token")
-		if token == "" {
-			return nil
-		}
-		return []codegen.Header{{Name: "Authorization", Value: "Bearer " + mapPostmanVariables(token)}}
+		request.Headers = append(request.Headers, codegen.Header{
+			Name: authorization, Type: "string", Secret: true, Hint: "Bearer …",
+			Value: onlyVariable("Bearer ", findPostmanAuthValue(auth.Bearer, "token")),
+		})
+	case "basic":
+		request.Headers = append(request.Headers, codegen.Header{Name: authorization, Type: "string", Secret: true, Hint: "Basic …"})
 	case "apikey":
 		name := findPostmanAuthValue(auth.APIKey, "key")
-		value := findPostmanAuthValue(auth.APIKey, "value")
-		if name == "" || value == "" {
-			return nil
+		if name == "" {
+			return []string{"apikey authorization without a name"}
 		}
-		return []codegen.Header{{Name: name, Value: mapPostmanVariables(value)}}
+		value := onlyVariable("", findPostmanAuthValue(auth.APIKey, "value"))
+		if strings.EqualFold(findPostmanAuthValue(auth.APIKey, "in"), "query") {
+			request.Params = append(request.Params, codegen.Param{Name: name, In: "query", Type: "string", Value: value, Secret: true})
+			break
+		}
+		request.Headers = append(request.Headers, codegen.Header{Name: name, Type: "string", Value: value, Secret: true})
 	default:
-		return nil
+		return []string{kind + " authorization"}
 	}
+
+	return nil
+}
+
+// onlyVariable returns a secret with the word before it when it is one variable,
+// and no value otherwise.
+func onlyVariable(prefix string, secret string) codegen.Value {
+	if match := postmanReference.FindString(secret); match == "" || match != secret {
+		return codegen.Value{}
+	}
+
+	return codegen.Value{Text: prefix + secret, Origin: codegen.OriginVariable}
 }
 
 func findPostmanAuthValue(attrs []postmanAuthAttr, key string) string {
@@ -460,26 +599,4 @@ func postmanAuthRawValue(raw json.RawMessage) string {
 	}
 
 	return string(raw)
-}
-
-func mapPostmanVariables(value string) string {
-	var builder strings.Builder
-	for {
-		start := strings.Index(value, "{{")
-		if start < 0 {
-			builder.WriteString(value)
-			break
-		}
-		end := strings.Index(value[start+2:], "}}")
-		if end < 0 {
-			builder.WriteString(value)
-			break
-		}
-		end += start + 2
-		builder.WriteString(value[:start])
-		name := strings.TrimSpace(value[start+2 : end])
-		builder.WriteString("${" + codegen.LowerCamel(name) + "}")
-		value = value[end+2:]
-	}
-	return builder.String()
 }

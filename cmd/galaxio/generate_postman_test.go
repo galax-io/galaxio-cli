@@ -30,7 +30,7 @@ func TestGeneratePostmanWritesFilesAndPrintsSummary(t *testing.T) {
 	}
 	for _, want := range []string{
 		"Generated 3 action files, 2 scenario files, 1 body files",
-		"Files written: 6, skipped: 0, conflicts: 0, overwritten: 0",
+		"Files written: 9, skipped: 0, conflicts: 0, overwritten: 0",
 	} {
 		if !strings.Contains(stdout, want) {
 			t.Fatalf("expected summary output to contain %q, got %q", want, stdout)
@@ -58,10 +58,10 @@ func TestGeneratePostmanWritesFilesAndPrintsSummary(t *testing.T) {
 	for _, want := range []string{
 		`package org.example.postman.cases`,
 		`.post("/api/v1/orders")`,
-		`.header("X-Trace-Id", "${traceId}")`,
-		`.get("/api/v1/orders/${orderId}")`,
-		`.queryParam("expand", "${expand}")`,
-		`.body(ElFileBody("bodies/createOrder.json")).asJson`,
+		`.header("X-Trace-Id", "#{traceId}")`,
+		`.get("/api/v1/orders/#{orderId}")`,
+		`.queryParam("expand", "#{expand}")`,
+		".body(ElFileBody(\"bodies/createOrder.json\"))\n    .asJson",
 		`TODO prerequest script: pm.variables.set("traceId", "trace-456");`,
 	} {
 		if !strings.Contains(payload, want) {
@@ -73,7 +73,7 @@ func TestGeneratePostmanWritesFilesAndPrintsSummary(t *testing.T) {
 	if err != nil {
 		t.Fatalf("read generated body: %v", err)
 	}
-	if !strings.Contains(string(bodyPayload), `"sku": "${sku}"`) {
+	if !strings.Contains(string(bodyPayload), `"sku": #{sku.jsonStringify()}`) {
 		t.Fatalf("expected variable mapping in generated body, got %q", bodyPayload)
 	}
 }
@@ -108,8 +108,8 @@ func TestGeneratePostmanSupportsJSONOutput(t *testing.T) {
 	if result.Actions != 3 || result.Scenarios != 2 || result.BodyFiles != 1 {
 		t.Fatalf("unexpected counts: %#v", result)
 	}
-	if result.FilesWritten != 6 {
-		t.Fatalf("expected 6 files written, got %d", result.FilesWritten)
+	if result.FilesWritten != 9 {
+		t.Fatalf("expected 9 files written, got %d", result.FilesWritten)
 	}
 }
 
@@ -150,8 +150,8 @@ func TestGeneratePostmanSupportsZitadelFixture(t *testing.T) {
 	if code != exitOK {
 		t.Fatalf("expected exit code %d, got %d, stderr %q", exitOK, code, stderr)
 	}
-	if stderr != "" {
-		t.Fatalf("expected empty stderr, got %q", stderr)
+	if want := "warning: GET {your_zitadel_domain}/oidc/v1/userinfo: the oauth2 authorization is not generated\n"; stderr != want {
+		t.Fatalf("expected stderr %q, got %q", want, stderr)
 	}
 	if !strings.Contains(stdout, "Generated") {
 		t.Fatalf("expected generation summary, got %q", stdout)
@@ -174,9 +174,9 @@ func TestGeneratePostmanSupportsZitadelFixture(t *testing.T) {
 	}
 	payload := string(actions)
 	for _, want := range []string{
-		`.post("${yourZitadelDomain}/management/v1/projects")`,
+		`.post("#{yourZitadelDomain}/management/v1/projects")`,
 		`.get("http://localhost:3000/protected-get")`,
-		`.body(ElFileBody("bodies/addZitadelProject.json")).asJson`,
+		".body(ElFileBody(\"bodies/addZitadelProject.json\"))\n    .asJson",
 	} {
 		if !strings.Contains(payload, want) {
 			t.Fatalf("expected actions file to contain %q, got %q", want, payload)

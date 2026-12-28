@@ -23,7 +23,7 @@ func TestSwaggerParserParseRejectsInvalidDocument(t *testing.T) {
 func TestExtractGroupsHandlesNilPaths(t *testing.T) {
 	t.Parallel()
 
-	groups, err := extractGroups(nil)
+	groups, err := (&swaggerReader{}).extractGroups(nil)
 	if err != nil {
 		t.Fatalf("extractGroups(nil) error = %v", err)
 	}

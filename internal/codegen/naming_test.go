@@ -41,3 +41,34 @@ func TestSplitWords(t *testing.T) {
 		t.Fatalf("SplitWords() = %#v, want %#v", got, want)
 	}
 }
+
+func TestLowerCamelKeepsTheLettersOfEveryAlphabet(t *testing.T) {
+	t.Parallel()
+
+	for value, want := range map[string]string{
+		"создать заказ": "создатьЗаказ",
+		"Заказы":        "заказы",
+		"überweisung é": "überweisungÉ",
+		"создатьЗаказ":  "создатьЗаказ",
+	} {
+		if got := LowerCamel(value); got != want {
+			t.Errorf("LowerCamel(%q) = %q, want %q", value, got, want)
+		}
+	}
+}
+
+func TestSplitWordsBreaksAtEverythingButLettersAndDigits(t *testing.T) {
+	t.Parallel()
+
+	for value, want := range map[string]string{
+		"a+b=c":            "aBC",
+		"Price > 5 = ok":   "price5Ok",
+		"a`b|c~d^e$f":      "aBCDEF",
+		"$filter":          "filter",
+		"\u200bzero\u200b": "zero",
+	} {
+		if got := LowerCamel(value); got != want {
+			t.Errorf("LowerCamel(%q) = %q, want %q", value, got, want)
+		}
+	}
+}

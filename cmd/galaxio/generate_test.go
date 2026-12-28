@@ -307,8 +307,7 @@ func TestGenerateAgainWithSuffixCopiesOnlyTheEditedFile(t *testing.T) {
 			edited, generated := editOneFile(t, destination, "edited\n")
 			want := renderedProject(t, destination)
 			files := len(want)
-			extension := filepath.Ext(edited)
-			want[strings.TrimSuffix(edited, extension)+".generated"+extension] = generated
+			want[edited+".generated"] = generated
 
 			stdout := mustGenerate(t, args...)
 
@@ -432,7 +431,7 @@ func TestGenerateInitPrefersSetOverValues(t *testing.T) {
 }
 
 func TestGenerateInitKeepsTheTemplateFileOnASharedPathInALargerProject(t *testing.T) {
-	const files = 13
+	const files = 17
 
 	isolateCLI(t)
 

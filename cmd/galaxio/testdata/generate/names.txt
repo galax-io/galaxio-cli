@@ -1,0 +1,147 @@
+petstore-swagger2.json
+cases/AuthActions.scala
+  object AuthActions
+cases/PetActions.scala
+  object PetActions
+  val uploadFile
+  val updatePet
+  val addPet
+  val findPetsByStatus
+  val findPetsByTags
+  val getPetById
+  val updatePetWithForm
+  val deletePet
+cases/StoreActions.scala
+  object StoreActions
+  val getInventory
+  val placeOrder
+  val getOrderById
+  val deleteOrder
+cases/UserActions.scala
+  object UserActions
+  val createUsersWithListInput
+  val getUserByName
+  val updateUser
+  val deleteUser
+  val loginUser
+  val logoutUser
+  val createUsersWithArrayInput
+  val createUser
+resources/bodies/addPet.json
+resources/bodies/createUser.json
+resources/bodies/createUsersWithArrayInput.json
+resources/bodies/createUsersWithListInput.json
+resources/bodies/placeOrder.json
+resources/bodies/updatePet.json
+resources/bodies/updateUser.json
+scenarios/PetScenario.scala
+  object PetScenario
+  class PetScenario
+scenarios/StoreScenario.scala
+  object StoreScenario
+  class StoreScenario
+scenarios/UserScenario.scala
+  object UserScenario
+  class UserScenario
+
+petstore-swagger2.yaml
+cases/AuthActions.scala
+  object AuthActions
+cases/OrdersActions.scala
+  object OrdersActions
+  val getOrders
+cases/PetsActions.scala
+  object PetsActions
+  val listPets
+  val createPet
+cases/StatusActions.scala
+  object StatusActions
+  val getStatus
+resources/bodies/createPet.json
+scenarios/OrdersScenario.scala
+  object OrdersScenario
+  class OrdersScenario
+scenarios/PetsScenario.scala
+  object PetsScenario
+  class PetsScenario
+scenarios/StatusScenario.scala
+  object StatusScenario
+  class StatusScenario
+
+petstore-expanded.json
+cases/PetsActions.scala
+  object PetsActions
+  val findPets
+  val addPet
+  val findPetById
+  val deletePet
+resources/bodies/addPet.json
+scenarios/PetsScenario.scala
+  object PetsScenario
+  class PetsScenario
+
+petstore-openapi3.yaml
+cases/AuthActions.scala
+  object AuthActions
+cases/PetsActions.scala
+  object PetsActions
+  val listPets
+  val createPet
+  val deletePet
+resources/bodies/createPet.json
+scenarios/PetsScenario.scala
+  object PetsScenario
+  class PetsScenario
+
+petstore-openapi31.yaml
+cases/PetsActions.scala
+  object PetsActions
+  val upsertPet
+resources/bodies/upsertPet.json
+scenarios/PetsScenario.scala
+  object PetsScenario
+  class PetsScenario
+
+har-short.json
+cases/HttpbinOrgActions.scala
+  object HttpbinOrgActions
+  val getGet
+scenarios/HttpbinOrgScenario.scala
+  object HttpbinOrgScenario
+  class HttpbinOrgScenario
+
+har-application-json.json
+cases/HttpbinOrgActions.scala
+  object HttpbinOrgActions
+  val postPost
+resources/bodies/postPost.json
+scenarios/HttpbinOrgScenario.scala
+  object HttpbinOrgScenario
+  class HttpbinOrgScenario
+
+har-query-encoded.json
+cases/HttpbinOrgActions.scala
+  object HttpbinOrgActions
+  val getAnything
+scenarios/HttpbinOrgScenario.scala
+  object HttpbinOrgScenario
+  class HttpbinOrgScenario
+
+sample-collection.json
+cases/AuthActions.scala
+  object AuthActions
+cases/DefaultActions.scala
+  object DefaultActions
+  val healthCheck
+cases/OrdersActions.scala
+  object OrdersActions
+  val createOrder
+  val getOrder
+resources/bodies/createOrder.json
+scenarios/DefaultScenario.scala
+  object DefaultScenario
+  class DefaultScenario
+scenarios/OrdersScenario.scala
+  object OrdersScenario
+  class OrdersScenario
+

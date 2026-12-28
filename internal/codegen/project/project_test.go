@@ -148,7 +148,7 @@ func writeRegistry(t *testing.T) string {
 	writeTestFile(t, root, "pack/galaxio-pack.yaml",
 		"apiVersion: galaxio.io/v1\nkind: TemplatePack\nname: gatling\nversion: 0.1.0\ntemplates:\n  - name: scala-sbt\n    path: scala-sbt\n")
 	writeTestFile(t, root, "pack/scala-sbt/galaxio-template.yaml",
-		"apiVersion: galaxio.io/v1\nkind: Template\nname: scala-sbt\nengine: go-template\ninputs:\n  Name:\n    default: orders\nfiles:\n  - from: files\n    to: .\n")
+		"apiVersion: galaxio.io/v1\nkind: Template\nname: scala-sbt\nengine: go-template\ninputs:\n  Name:\n    default: orders\n  ScenarioObject:\n    default: HttpScenario\n  DebugRequests:\n    default: \"1\"\n  HttpExampleEnabled:\n    default: \"true\"\nfiles:\n  - from: files\n    to: .\n")
 	writeTestFile(t, root, "pack/scala-sbt/files/build.sbt", "name := \"orders\"\n")
 
 	return "local:" + filepath.Join(root, "registry")
