@@ -1,6 +1,7 @@
 package main
 
 import (
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -143,6 +144,52 @@ func TestGenerateRepeatsNoRecordedSecret(t *testing.T) {
 				if strings.Contains(stderr, secret) {
 					t.Errorf("stderr has the secret %s", secret)
 				}
+			}
+		})
+	}
+}
+
+// TestGenerateRepeatsNoSecretBehindAVariable covers a variable of a collection
+// that stands in a secret place only through a body or through another variable.
+func TestGenerateRepeatsNoSecretBehindAVariable(t *testing.T) {
+	isolateCLI(t)
+
+	for _, tt := range []struct {
+		name       string
+		collection string
+		secret     string
+	}{
+		{name: "a field of a JSON body", secret: "hidden-user-value", collection: `{
+  "info": {"name": "shop", "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"},
+  "variable": [{"key": "userValue", "value": "hidden-user-value"}],
+  "item": [{"name": "login", "request": {"method": "POST",
+    "header": [{"key": "Content-Type", "value": "application/json"}],
+    "body": {"mode": "raw", "raw": "{\"password\": \"{{userValue}}\"}"},
+    "url": {"raw": "http://localhost/login?q={{userValue}}", "protocol": "http", "host": ["localhost"], "path": ["login"],
+      "query": [{"key": "q", "value": "{{userValue}}"}]}}}]
+}`},
+		{name: "a variable inside a secret one", secret: "hidden-inner-value", collection: `{
+  "info": {"name": "shop", "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"},
+  "variable": [{"key": "authHeader", "value": "Bearer {{inner}}"}, {"key": "inner", "value": "hidden-inner-value"}],
+  "item": [{"name": "search", "request": {"method": "GET",
+    "header": [{"key": "Authorization", "value": "{{authHeader}}"}],
+    "url": {"raw": "http://localhost/search?q={{inner}}", "protocol": "http", "host": ["localhost"], "path": ["search"],
+      "query": [{"key": "q", "value": "{{inner}}"}]}}}]
+}`},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			directory := t.TempDir()
+			writeGenerateFile(t, directory, "collection.json", tt.collection)
+
+			files, stderr := generateSources(t, "postman", filepath.Join(directory, "collection.json"))
+
+			for path, content := range files {
+				if strings.Contains(content, tt.secret) {
+					t.Errorf("%s has the secret %s", path, tt.secret)
+				}
+			}
+			if strings.Contains(stderr, tt.secret) {
+				t.Errorf("stderr has the secret %s", tt.secret)
 			}
 		})
 	}
