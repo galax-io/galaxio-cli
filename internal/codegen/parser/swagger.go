@@ -380,6 +380,7 @@ func (r *swaggerReader) addRequestBodyV3(request *codegen.Request, requestBody *
 	}
 	sources := valueSources{}.addExamples(&highbase.Example{Value: mediaType.Example}, mediaType.Examples)
 	if mediaType.Schema == nil && len(sources) == 0 {
+		r.warn(request.Method+" "+request.Path, "the body %s has no schema and no example and is not generated", name)
 		return nil
 	}
 
