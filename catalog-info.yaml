@@ -11,6 +11,7 @@ metadata:
     galaxio.io/uses.templates-gatling: "template: renders the gatling pack"
     galaxio.io/plans.backend: "contract: pushes results of a finished run to the platform"
     galaxio.io/plans.opennfr: "contract: nfr-check of a finished run against a RequirementSet"
+    galaxio.io/uses.demo-repository: "ci: its new projects check a galaxio built from every commit of main before a release"
     galaxio.io/uses.spec-kit-galaxio-bootstrap: "process: created from the template, takes process updates via copier update"
 spec:
   type: tool
@@ -20,5 +21,6 @@ spec:
     - component:default/gatling-picatinny
     - component:default/parsec
     - component:default/galaxio-template-registry
+    - component:default/demo-repository
     - component:default/spec-kit-galaxio-bootstrap
     - component:default/templates-gatling
