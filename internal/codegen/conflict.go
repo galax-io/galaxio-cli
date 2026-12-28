@@ -76,14 +76,7 @@ func WriteFileWithStrategy(targetPath string, content []byte, mode os.FileMode, 
 
 	switch strategy {
 	case IfExistsSuffix:
-		generatedPath := generatedSiblingPath(targetPath)
-		if sibling, err := os.ReadFile(generatedPath); err == nil && bytes.Equal(sibling, content) {
-			return skipped, nil
-		}
-		if err := os.WriteFile(generatedPath, content, mode); err != nil {
-			return ConflictResult{}, err
-		}
-		return ConflictResult{Path: targetPath, WrittenPath: generatedPath, Status: ConflictStatusWritten}, nil
+		return WriteSibling(targetPath, content, mode)
 	case IfExistsMerge:
 		merged := mergeConflictContent(content, existing)
 		if err := os.WriteFile(targetPath, merged, mode); err != nil {
@@ -100,6 +93,23 @@ func WriteFileWithStrategy(targetPath string, content []byte, mode os.FileMode, 
 	default:
 		return ConflictResult{}, fmt.Errorf("unknown if-exists strategy %q", strategy)
 	}
+}
+
+// WriteSibling writes content to the copy of targetPath and leaves targetPath as
+// it is. A copy that already holds content is skipped.
+func WriteSibling(targetPath string, content []byte, mode os.FileMode) (ConflictResult, error) {
+	generatedPath := generatedSiblingPath(targetPath)
+	if sibling, err := os.ReadFile(generatedPath); err == nil && bytes.Equal(sibling, content) {
+		return ConflictResult{Path: targetPath, WrittenPath: targetPath, Status: ConflictStatusSkipped}, nil
+	}
+	if err := os.MkdirAll(filepath.Dir(targetPath), 0o755); err != nil {
+		return ConflictResult{}, err
+	}
+	if err := os.WriteFile(generatedPath, content, mode); err != nil {
+		return ConflictResult{}, err
+	}
+
+	return ConflictResult{Path: targetPath, WrittenPath: generatedPath, Status: ConflictStatusWritten}, nil
 }
 
 // generatedSiblingPath returns the path of the copy of a file. The copy of a

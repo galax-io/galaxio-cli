@@ -383,3 +383,38 @@ func TestGenerateWritesLongLinesAsTheFormatLeavesThem(t *testing.T) {
 
 	assertFile(t, filepath.Join(destination, "cases", "NodesActions.scala"), readGenerated(t, generateData+"names", "cases/NodesActions.scala"))
 }
+
+// TestGenerateAgainOverScenariosWithoutChains covers a project an earlier galaxio
+// generated, whose scenarios the scenario of all groups cannot run.
+func TestGenerateAgainOverScenariosWithoutChains(t *testing.T) {
+	isolateCLI(t)
+
+	registry := writeCurrentTemplate(t)
+	input := writeSpec(t, twoGroups)
+	all := simulations + "scenarios/AllScenario.scala"
+	for strategy, warning := range map[string]string{
+		"suffix": "AllScenario.scala is written as AllScenario.scala.generated",
+		"skip":   "AllScenario.scala is not written",
+	} {
+		destination, _ := generateProject(t, registry, input)
+		generated := readGenerated(t, destination, all)
+		if err := os.Remove(filepath.Join(destination, filepath.FromSlash(all))); err != nil {
+			t.Fatalf("remove %s: %v", all, err)
+		}
+		writeGenerateFile(t, destination, simulations+"scenarios/PetsScenario.scala", "class PetsScenario\n")
+
+		code, _, stderr := runCLI("generate", "swagger", "--from", input, "--dest", destination,
+			"--init", "--registry", registry, "--set", "Name=shop", "--if-exists", strategy)
+
+		if code != exitOK {
+			t.Fatalf("generate exited %d and reported %q", code, stderr)
+		}
+		if _, err := os.Stat(filepath.Join(destination, filepath.FromSlash(all))); !os.IsNotExist(err) {
+			t.Errorf("stat of %s with %s gave %v, want it not to exist", all, strategy, err)
+		}
+		if strategy == "suffix" {
+			assertFile(t, filepath.Join(destination, filepath.FromSlash(all+".generated")), generated)
+		}
+		assertContains(t, "stderr", stderr, "warning: "+warning+": PetsScenario.scala has no chain for it\n")
+	}
+}

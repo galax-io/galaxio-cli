@@ -4,6 +4,7 @@ package project
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io/fs"
 	"maps"
@@ -82,6 +83,8 @@ type file struct {
 	path    string
 	content []byte
 	mode    fs.FileMode
+	// held keeps the file out of the path the build reads.
+	held bool
 }
 
 // Write renders spec and writes the project opts describe. It renders everything
@@ -108,7 +111,14 @@ func Write(ctx context.Context, spec *codegen.Spec, opts Options) (Summary, erro
 		warnings = append(warnings, scaffold.missingInputs(inputs, output)...)
 	}
 
-	summary, err := writeFiles(opts.Destination, layOut(template, output.Files, opts.Scaffold), opts.IfExists)
+	files := layOut(template, output.Files, opts.Scaffold)
+	held, err := holdAllScenario(files, output, opts)
+	if err != nil {
+		return Summary{}, fmt.Errorf("write generated files: %w", err)
+	}
+	warnings = append(warnings, held...)
+
+	summary, err := writeFiles(opts.Destination, files, opts.IfExists)
 	if err != nil {
 		return Summary{}, fmt.Errorf("write generated files: %w", err)
 	}
@@ -156,6 +166,73 @@ func (s *Scaffold) missingInputs(declared []string, output renderer.Output) []st
 
 	return []string{fmt.Sprintf("template %s has no inputs %s: its simulations do not run the generated %s",
 		s.Template, strings.Join(missing, ", "), output.Scenario)}
+}
+
+// chainDeclaration is what the scenario of all groups needs a scenario of a
+// group to declare.
+const chainDeclaration = "val chain"
+
+// holdAllScenario keeps a new scenario of all groups out of the build when a
+// scenario of a group that stays on disk declares no chain for it, as one an
+// earlier galaxio generated: with suffix it is written as a copy, with skip not
+// at all. It marks the file in files and returns the warning.
+func holdAllScenario(files []file, output renderer.Output, opts Options) ([]string, error) {
+	if opts.IfExists != codegen.IfExistsSuffix && opts.IfExists != codegen.IfExistsSkip {
+		return nil, nil
+	}
+
+	all := -1
+	var groups []string
+	for _, generated := range output.Files {
+		current := opts.Scaffold.place(generated)
+		switch {
+		case generated.Kind == renderer.KindScenario:
+			groups = append(groups, current)
+		case generated.Path == path.Join("scenarios", output.Scenario+".scala"):
+			all = slices.IndexFunc(files, func(candidate file) bool { return candidate.path == current })
+		}
+	}
+	if all < 0 {
+		return nil, nil
+	}
+	if _, err := os.Stat(filepath.Join(opts.Destination, files[all].path)); !errors.Is(err, fs.ErrNotExist) {
+		return nil, err
+	}
+
+	for _, group := range groups {
+		existing, err := os.ReadFile(filepath.Join(opts.Destination, group))
+		if errors.Is(err, fs.ErrNotExist) {
+			continue
+		}
+		if err != nil {
+			return nil, err
+		}
+		if strings.Contains(string(existing), chainDeclaration) {
+			continue
+		}
+		name := path.Base(files[all].path)
+		files[all].held = true
+		outcome := "is not written"
+		if opts.IfExists == codegen.IfExistsSuffix {
+			outcome = "is written as " + name + ".generated"
+		}
+
+		return []string{fmt.Sprintf("%s %s: %s has no chain for it", name, outcome, path.Base(group))}, nil
+	}
+
+	return nil, nil
+}
+
+// writeFile writes one file of a project, a held one only beside its path.
+func writeFile(target string, current file, strategy string) (codegen.ConflictResult, error) {
+	switch {
+	case !current.held:
+		return codegen.WriteFileWithStrategy(target, current.content, current.mode, strategy)
+	case strategy == codegen.IfExistsSuffix:
+		return codegen.WriteSibling(target, current.content, current.mode)
+	default:
+		return codegen.ConflictResult{Path: target, WrittenPath: target, Status: codegen.ConflictStatusSkipped}, nil
+	}
 }
 
 // codePackage returns the package of the generated code.
@@ -257,7 +334,7 @@ func readFiles(root string) ([]file, error) {
 func writeFiles(destination string, files []file, strategy string) (Summary, error) {
 	var summary Summary
 	for _, current := range files {
-		result, err := codegen.WriteFileWithStrategy(filepath.Join(destination, current.path), current.content, current.mode, strategy)
+		result, err := writeFile(filepath.Join(destination, current.path), current, strategy)
 		if err != nil {
 			return Summary{}, err
 		}

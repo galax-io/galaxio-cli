@@ -281,4 +281,6 @@ These get no warning: the security schemes of an OpenAPI description, for which 
 | `skip` | Leaves existing file untouched and writes `warning: skipped existing file <path>` to `stderr`. | `filesSkipped` |
 | `overwrite` | Replaces existing file; skips write (no warning, increments `filesSkipped`) if byte content is identical. | `filesOverwritten` (or `filesSkipped` if identical) |
 
+A scenario of a group that stays on disk and has no `chain`, as one an earlier `galaxio` generated, cannot be run by `AllScenario`. When `AllScenario.scala` does not exist yet, `suffix` then writes it as `AllScenario.scala.generated` and `skip` does not write it, both with a warning: take over the new scenarios first.
+
 A file whose content already equals the generated one is left untouched and counted in `filesSkipped`, whatever the strategy; only `skip` warns about it. `suffix` also leaves an identical copy untouched.
