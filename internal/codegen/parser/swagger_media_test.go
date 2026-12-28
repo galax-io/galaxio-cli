@@ -152,3 +152,15 @@ func TestSwaggerParserParseReadsABodyThatIsNotJSONAsText(t *testing.T) {
 		})
 	}
 }
+
+func TestSwaggerParserParseReadsTheBodyOfASwagger2FormAsParameters(t *testing.T) {
+	t.Parallel()
+
+	request := parseV2(t, `"consumes":["application/x-www-form-urlencoded"],`,
+		`"parameters":[{"name":"body","in":"body",`+orderSchema+`}]`)
+
+	want := []codegen.Param{{Name: "item", In: "formData", Type: "string"}}
+	if !reflect.DeepEqual(request.Params, want) || request.Body != nil {
+		t.Errorf("params = %+v with body %v, want %+v and no body", request.Params, request.Body, want)
+	}
+}

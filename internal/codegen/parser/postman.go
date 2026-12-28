@@ -40,7 +40,7 @@ func (p *PostmanParser) Parse(_ context.Context, data []byte) (*codegen.Spec, er
 	for _, variable := range collection.Variables {
 		key := strings.TrimSpace(variable.Key)
 		if key != "" && !variable.Disabled {
-			spec.Variables[key] = codegen.Value{Text: variable.Value, Origin: codegen.OriginVariable}
+			spec.Variables[key] = codegen.Value{Text: string(variable.Value), Origin: codegen.OriginVariable}
 		}
 	}
 	authSchemes := make([]codegen.AuthScheme, 0)
@@ -97,9 +97,20 @@ type postmanInfo struct {
 }
 
 type postmanVariable struct {
-	Key      string `json:"key"`
-	Value    string `json:"value"`
-	Disabled bool   `json:"disabled"`
+	Key      string      `json:"key"`
+	Value    postmanText `json:"value"`
+	Disabled bool        `json:"disabled"`
+}
+
+// postmanText is the value of a variable, which a collection can write as any
+// JSON value.
+type postmanText string
+
+// UnmarshalJSON reads a value as its text: a number and a boolean as they are
+// written, null as none.
+func (t *postmanText) UnmarshalJSON(data []byte) error {
+	*t = postmanText(postmanAuthRawValue(data))
+	return nil
 }
 
 type postmanItem struct {
@@ -316,6 +327,9 @@ func addPostmanBody(request *codegen.Request, body *postmanBody) []string {
 		if request.Body != nil {
 			request.MediaType = recordedMediaType("", request.Headers, request.Body.Raw)
 			if hasHeader(request.Headers, "Content-Type") {
+				if codegen.IsForm(request.MediaType) {
+					return addPostmanRawForm(request)
+				}
 				break
 			}
 			if declared, known := postmanLanguages[body.Options.Raw.Language]; known {
@@ -325,6 +339,26 @@ func addPostmanBody(request *codegen.Request, body *postmanBody) []string {
 	default:
 		return []string{body.Mode + " body"}
 	}
+
+	return nil
+}
+
+// addPostmanRawForm reads a raw body written as a form into its fields, so that
+// a secret is told by the name of its field, and returns what it leaves out.
+func addPostmanRawForm(request *codegen.Request) []string {
+	text := request.Body.Raw
+	request.Body = nil
+
+	var pairs []recordedPair
+	if codegen.BaseMediaType(request.MediaType) == codegen.MediaTypeMultipart {
+		pairs = multipartPairs(request.MediaType, text)
+	} else {
+		pairs = decodePairs(text)
+	}
+	if len(pairs) == 0 {
+		return []string{"raw form body"}
+	}
+	request.Params = append(request.Params, recordedParams("formData", pairs, codegen.OriginVariable)...)
 
 	return nil
 }
@@ -425,7 +459,7 @@ func (a *postmanAddress) segments(segments []string, values []postmanVariable) s
 func pathValue(name string, values []postmanVariable) codegen.Value {
 	for _, value := range values {
 		if value.Key == name && value.Value != "" {
-			return codegen.Value{Text: value.Value, Origin: codegen.OriginVariable}
+			return codegen.Value{Text: string(value.Value), Origin: codegen.OriginVariable}
 		}
 	}
 
