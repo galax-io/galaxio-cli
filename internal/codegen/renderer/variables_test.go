@@ -1,6 +1,7 @@
 package renderer
 
 import (
+	"slices"
 	"strings"
 	"testing"
 
@@ -185,11 +186,11 @@ func TestRenderLeavesATooLongExampleToTheUser(t *testing.T) {
 	if want := `GET /orders: the value of query "x" is longer than 65535 bytes and is not generated`; len(output.Warnings) != 1 || output.Warnings[0] != want {
 		t.Errorf("warnings = %q, want %q", output.Warnings, want)
 	}
-	for _, file := range output.Files {
-		if file.Path == "feeders/OrdersFeeder.scala" {
-			assertEntries(t, entriesOf(t, string(file.Content)), "// TODO GET /orders, query \"x\": the specification has no value\n// \"x\" -> \"\",")
-		}
+	index := slices.IndexFunc(output.Files, func(file OutputFile) bool { return file.Path == "feeders/OrdersFeeder.scala" })
+	if index < 0 {
+		t.Fatal("no file of values was rendered")
 	}
+	assertEntries(t, entriesOf(t, string(output.Files[index].Content)), "// TODO GET /orders, query \"x\": the specification has no value\n// \"x\" -> \"\",")
 }
 
 func TestRenderSharesAVariableOnlyBetweenTheSameValues(t *testing.T) {
@@ -199,6 +200,9 @@ func TestRenderSharesAVariableOnlyBetweenTheSameValues(t *testing.T) {
 	above := codegen.Param{Name: "limit", In: "query", Type: "integer", Minimum: &five}
 	made := query("limit", "integer", codegen.Value{})
 	path := codegen.Param{Name: "limit", In: "path", Type: "integer"}
+	textPath := codegen.Param{Name: "limit", In: "path", Type: "string"}
+	uuidPath := codegen.Param{Name: "limit", In: "path", Type: "string", Format: "uuid"}
+	secretCookie := codegen.Param{Name: "page", In: "cookie", Type: "string", Secret: true, Value: recorded("abc")}
 
 	for _, tt := range []struct {
 		name   string
@@ -240,6 +244,27 @@ func TestRenderSharesAVariableOnlyBetweenTheSameValues(t *testing.T) {
 			},
 		},
 		{
+			name: "another type without a value", first: path, second: textPath,
+			want: []string{
+				"// TODO GET /a/{limit}, path \"limit\": the specification has no value\n// \"limit\" -> \"\",",
+				"// TODO GET /b/{limit}, path \"limit\": the specification has no value\n// \"secondLimit\" -> \"\",",
+			},
+		},
+		{
+			name: "another format without a value", first: textPath, second: uuidPath,
+			want: []string{
+				"// TODO GET /a/{limit}, path \"limit\": the specification has no value\n// \"limit\" -> \"\",",
+				"// TODO GET /b/{limit}, path \"limit\": the specification has no value\n// \"secondLimit\" -> \"\",",
+			},
+		},
+		{
+			name: "a secret left out and a recorded value", first: secretCookie, second: query("page", "string", recorded("2")),
+			want: []string{
+				"// TODO GET /a, cookie \"page\": a secret, put your own\n// \"page\" -> \"\",",
+				"// GET /b, query \"page\": recorded in the HAR\n\"secondPage\" -> \"2\",",
+			},
+		},
+		{
 			name: "another spelling of the name", first: query("$user-id", "string", example("7")), second: query("user_id", "string", example("7")),
 			want: []string{"// GET /a, query \"$user-id\": example from the specification\n// GET /b, query \"user_id\"\n\"userId\" -> \"7\","},
 		},
@@ -254,12 +279,15 @@ func TestRenderSharesAVariableOnlyBetweenTheSameValues(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			secondPath := "/b"
+			firstPath, secondPath := "/a", "/b"
+			if tt.first.In == "path" {
+				firstPath = "/a/{limit}"
+			}
 			if tt.second.In == "path" {
 				secondPath = "/b/{limit}"
 				tt.want[0] = strings.Replace(tt.want[0], "GET /b,", "GET /b/{limit},", 1)
 			}
-			assertEntries(t, feederEntries(t, request("first", "/a", tt.first), request("second", secondPath, tt.second)), tt.want...)
+			assertEntries(t, feederEntries(t, request("first", firstPath, tt.first), request("second", secondPath, tt.second)), tt.want...)
 		})
 	}
 }
@@ -281,6 +309,9 @@ func TestRenderKeepsTheVariablesOfGroupsApart(t *testing.T) {
 	param := func(value codegen.Value) codegen.Param {
 		return codegen.Param{Name: "id", In: "path", Type: "integer", Value: value}
 	}
+	typed := func(typ string, format string) codegen.Param {
+		return codegen.Param{Name: "id", In: "path", Type: typ, Format: format, Value: example("7")}
+	}
 	for _, tt := range []struct {
 		name   string
 		first  codegen.Param
@@ -291,6 +322,8 @@ func TestRenderKeepsTheVariablesOfGroupsApart(t *testing.T) {
 		{name: "another value", first: param(example("7")), second: param(example("8")), want: `"ordersId" -> 8,`},
 		{name: "no value", first: param(example("7")), second: param(codegen.Value{}), want: `// "ordersId" -> "",`},
 		{name: "no value of both", first: param(codegen.Value{}), second: param(codegen.Value{}), want: `// "ordersId" -> "",`},
+		{name: "another type of the same value", first: typed("integer", ""), second: typed("number", ""), want: `"ordersId" -> 7,`},
+		{name: "another format of the same value", first: typed("string", ""), second: typed("string", "uuid"), want: `"ordersId" -> "7",`},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
