@@ -170,7 +170,7 @@ func runGenerate(ctx context.Context, opts generateOptions, format generateForma
 		return generateOutput{}, fmt.Errorf("parse %s input: %w", format.name, err)
 	}
 
-	target := project.Options{Destination: opts.dest, Package: opts.pkg, IfExists: opts.ifExists}
+	target := project.Options{Destination: opts.dest, Package: opts.pkg, IfExists: opts.ifExists, Source: sourceName(opts.from)}
 	if opts.init {
 		target.Scaffold, err = generateScaffold(opts)
 		if err != nil {
@@ -229,8 +229,21 @@ func generateScaffold(opts generateOptions) (*project.Scaffold, error) {
 	}, nil
 }
 
+// sourceName returns the name of the source file for the generated files. A
+// stream has none.
+func sourceName(from string) string {
+	if info, err := os.Stat(from); err != nil || !info.Mode().IsRegular() {
+		return "the input"
+	}
+
+	return filepath.Base(from)
+}
+
+// writeGenerateWarnings prints the warnings, each with the word warning.
 func writeGenerateWarnings(stderr io.Writer, warnings []string) error {
+	const prefix = "warning: "
 	for _, warning := range warnings {
+		warning = prefix + strings.TrimPrefix(warning, prefix)
 		if _, err := fmt.Fprintln(stderr, warning); err != nil {
 			return err
 		}

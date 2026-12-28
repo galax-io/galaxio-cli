@@ -16,14 +16,16 @@ func TestRendererRenderMatchesGoldenFiles(t *testing.T) {
 	t.Parallel()
 
 	renderer := NewRenderer()
-	files, err := renderer.Render(testSpec(), RenderOptions{Package: "org.galaxio.performance"})
+	output, err := renderer.Render(testSpec(), RenderOptions{Package: "org.galaxio.performance", Source: "pets.yaml"})
 	if err != nil {
 		t.Fatalf("Render() error = %v", err)
 	}
+	files := output.Files
 
 	wantFiles := map[string]string{
 		"cases/AuthActions.scala":          "golden/cases/AuthActions.scala",
 		"cases/PetAdminActions.scala":      "golden/cases/PetAdminActions.scala",
+		"feeders/PetAdminFeeder.scala":     "golden/feeders/PetAdminFeeder.scala",
 		"resources/bodies/createPet.json":  "golden/resources/bodies/createPet.json",
 		"scenarios/PetAdminScenario.scala": "golden/scenarios/PetAdminScenario.scala",
 	}
@@ -62,10 +64,11 @@ func TestRendererRenderFromSwaggerFixtureProducesScalaOutputs(t *testing.T) {
 		t.Fatalf("Parse() error = %v", err)
 	}
 
-	files, err := NewRenderer().Render(spec, RenderOptions{Package: "org.example.petstore"})
+	output, err := NewRenderer().Render(spec, RenderOptions{Package: "org.example.petstore"})
 	if err != nil {
 		t.Fatalf("Render() error = %v", err)
 	}
+	files := output.Files
 
 	for _, wantPath := range []string{
 		"cases/AuthActions.scala",
@@ -87,20 +90,21 @@ func TestRendererRenderFromSwaggerFixtureProducesScalaOutputs(t *testing.T) {
 	}
 
 	assertHasFileContaining(t, files, "cases/PetActions.scala", "package org.example.petstore.cases")
-	assertHasFileContaining(t, files, "cases/PetActions.scala", `.body(ElFileBody("bodies/addPet.json")).asJson`)
+	assertHasFileContaining(t, files, "cases/PetActions.scala", ".body(ElFileBody(\"bodies/addPet.json\"))\n    .asJson")
 	assertHasFileContaining(t, files, "scenarios/UserScenario.scala", "object UserScenario")
-	assertHasFileContaining(t, files, "resources/bodies/placeOrder.json", `"shipDate": "${shipDate}"`)
-	assertHasFileContaining(t, files, "resources/bodies/createUsersWithListInput.json", `"username": "${itemUsername}"`)
+	assertHasFileContaining(t, files, "resources/bodies/placeOrder.json", `"shipDate": #{shipDate.jsonStringify()}`)
+	assertHasFileContaining(t, files, "resources/bodies/createUsersWithListInput.json", `"username": #{itemUsername.jsonStringify()}`)
 	assertHasFileContaining(t, files, "cases/AuthActions.scala", "Suggested schemes from the source spec")
 }
 
 func TestRendererRenderTellsTheKindOfEveryFile(t *testing.T) {
 	t.Parallel()
 
-	files, err := NewRenderer().Render(testSpec(), RenderOptions{Package: "org.galaxio.performance"})
+	output, err := NewRenderer().Render(testSpec(), RenderOptions{Package: "org.galaxio.performance"})
 	if err != nil {
 		t.Fatalf("Render() error = %v", err)
 	}
+	files := output.Files
 
 	got := make(map[string]Kind, len(files))
 	for _, file := range files {
@@ -109,6 +113,7 @@ func TestRendererRenderTellsTheKindOfEveryFile(t *testing.T) {
 	want := map[string]Kind{
 		"cases/AuthActions.scala":          KindActions,
 		"cases/PetAdminActions.scala":      KindActions,
+		"feeders/PetAdminFeeder.scala":     KindSupport,
 		"resources/bodies/createPet.json":  KindBody,
 		"scenarios/PetAdminScenario.scala": KindScenario,
 	}

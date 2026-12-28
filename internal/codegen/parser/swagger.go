@@ -3,6 +3,7 @@ package parser
 import (
 	"cmp"
 	"context"
+	"errors"
 	"fmt"
 	"net/url"
 	"regexp"
@@ -11,6 +12,7 @@ import (
 
 	"github.com/galax-io/galaxio-cli/internal/codegen"
 	"github.com/pb33f/libopenapi"
+	"github.com/pb33f/libopenapi/datamodel"
 	highbase "github.com/pb33f/libopenapi/datamodel/high/base"
 	v2 "github.com/pb33f/libopenapi/datamodel/high/v2"
 	v3 "github.com/pb33f/libopenapi/datamodel/high/v3"
@@ -31,7 +33,7 @@ func NewSwaggerParser() *SwaggerParser {
 
 // Parse converts Swagger/OpenAPI bytes into the codegen intermediate representation.
 func (p *SwaggerParser) Parse(_ context.Context, data []byte) (*codegen.Spec, error) {
-	document, err := libopenapi.NewDocument(data)
+	document, err := libopenapi.NewDocumentWithConfiguration(data, &datamodel.DocumentConfiguration{SkipCircularReferenceCheck: true})
 	if err != nil {
 		return nil, fmt.Errorf("create swagger document: %w", err)
 	}
@@ -46,6 +48,18 @@ func (p *SwaggerParser) Parse(_ context.Context, data []byte) (*codegen.Spec, er
 	}
 
 	return parseV2Document(document)
+}
+
+// swaggerReader reads the operations of one document.
+type swaggerReader struct {
+	// consumes are the content types of a Swagger 2 document.
+	consumes []string
+	warnings []string
+}
+
+// warn reports a part of a request that is not carried over.
+func (r *swaggerReader) warn(label string, format string, args ...any) {
+	r.warnings = append(r.warnings, label+": "+fmt.Sprintf(format, args...))
 }
 
 func parseV2Document(document libopenapi.Document) (*codegen.Spec, error) {
@@ -64,11 +78,13 @@ func parseV2Document(document libopenapi.Document) (*codegen.Spec, error) {
 
 	spec.AuthSchemes = extractAuthSchemes(model.Model.SecurityDefinitions)
 
-	groups, err := extractGroups(model.Model.Paths)
+	reader := &swaggerReader{consumes: model.Model.Consumes}
+	groups, err := reader.extractGroups(model.Model.Paths)
 	if err != nil {
 		return nil, err
 	}
 	spec.Groups = groups
+	spec.Warnings = reader.warnings
 
 	return spec, nil
 }
@@ -91,11 +107,13 @@ func parseV3Document(document libopenapi.Document) (*codegen.Spec, error) {
 		spec.AuthSchemes = extractAuthSchemesV3(model.Model.Components.SecuritySchemes)
 	}
 
-	groups, err := extractGroupsV3(model.Model.Paths)
+	reader := &swaggerReader{}
+	groups, err := reader.extractGroupsV3(model.Model.Paths)
 	if err != nil {
 		return nil, err
 	}
 	spec.Groups = groups
+	spec.Warnings = reader.warnings
 
 	return spec, nil
 }
@@ -170,7 +188,7 @@ func extractAuthSchemesV3(definitions *orderedmap.Map[string, *v3.SecurityScheme
 	return authSchemes
 }
 
-func extractGroups(paths *v2.Paths) ([]codegen.Group, error) {
+func (r *swaggerReader) extractGroups(paths *v2.Paths) ([]codegen.Group, error) {
 	if paths == nil || paths.PathItems == nil {
 		return nil, nil
 	}
@@ -196,7 +214,7 @@ func extractGroups(paths *v2.Paths) ([]codegen.Group, error) {
 				idx = len(groups) - 1
 			}
 
-			request, err := buildRequest(method, path, pathItem, operation)
+			request, err := r.buildRequest(method, path, pathItem, operation)
 			if err != nil {
 				return nil, fmt.Errorf("build request for %s %s: %w", strings.ToUpper(method), path, err)
 			}
@@ -211,7 +229,7 @@ func extractGroups(paths *v2.Paths) ([]codegen.Group, error) {
 	return groups, nil
 }
 
-func extractGroupsV3(paths *v3.Paths) ([]codegen.Group, error) {
+func (r *swaggerReader) extractGroupsV3(paths *v3.Paths) ([]codegen.Group, error) {
 	if paths == nil || paths.PathItems == nil {
 		return nil, nil
 	}
@@ -237,7 +255,7 @@ func extractGroupsV3(paths *v3.Paths) ([]codegen.Group, error) {
 				idx = len(groups) - 1
 			}
 
-			request, err := buildRequestV3(method, path, pathItem, operation)
+			request, err := r.buildRequestV3(method, path, pathItem, operation)
 			if err != nil {
 				return nil, fmt.Errorf("build request for %s %s: %w", strings.ToUpper(method), path, err)
 			}
@@ -252,7 +270,7 @@ func extractGroupsV3(paths *v3.Paths) ([]codegen.Group, error) {
 	return groups, nil
 }
 
-func buildRequest(method string, path string, pathItem *v2.PathItem, operation *v2.Operation) (codegen.Request, error) {
+func (r *swaggerReader) buildRequest(method string, path string, pathItem *v2.PathItem, operation *v2.Operation) (codegen.Request, error) {
 	request := codegen.Request{
 		Method:  strings.ToUpper(method),
 		Path:    path,
@@ -260,40 +278,28 @@ func buildRequest(method string, path string, pathItem *v2.PathItem, operation *
 		Summary: operation.Summary,
 	}
 
-	parameters := append([]*v2.Parameter{}, pathItem.Parameters...)
-	parameters = append(parameters, operation.Parameters...)
-
+	consumes := operation.Consumes
+	if len(consumes) == 0 {
+		consumes = r.consumes
+	}
+	parameters := mergeParameters(pathItem.Parameters, operation.Parameters, func(parameter *v2.Parameter) string {
+		return parameterKey(parameter.In, parameter.Name)
+	})
 	for _, parameter := range parameters {
-		if parameter == nil {
+		if parameter.In != "body" {
+			addParameter(&request, buildParameter(parameter))
 			continue
 		}
 
-		required := parameter.Required != nil && *parameter.Required
-		switch parameter.In {
-		case "header":
-			request.Headers = append(request.Headers, codegen.Header{
-				Name:     parameter.Name,
-				Required: required,
-			})
-		case "body":
-			if parameter.Schema == nil {
-				continue
-			}
-
-			body, err := buildBodySchema(parameter.Schema, "", required)
-			if err != nil {
-				return codegen.Request{}, fmt.Errorf("build body schema: %w", err)
-			}
-			request.Body = body
-		default:
-			request.Params = append(request.Params, codegen.Param{
-				Name:     parameter.Name,
-				In:       parameter.In,
-				Type:     parameter.Type,
-				Format:   parameter.Format,
-				Required: required,
-			})
+		request.MediaType = requestMediaType(selectMediaType(consumes))
+		body, err := buildBody(request.MediaType, parameter.Schema, parameter.Required != nil && *parameter.Required, nil)
+		if err != nil {
+			return codegen.Request{}, fmt.Errorf("build body schema: %w", err)
 		}
+		request.Body = body
+	}
+	if form := formMediaType(request.Params, consumes); form != "" {
+		request.MediaType = form
 	}
 
 	if operation.Responses != nil {
@@ -316,7 +322,7 @@ func buildRequest(method string, path string, pathItem *v2.PathItem, operation *
 	return request, nil
 }
 
-func buildRequestV3(method string, path string, pathItem *v3.PathItem, operation *v3.Operation) (codegen.Request, error) {
+func (r *swaggerReader) buildRequestV3(method string, path string, pathItem *v3.PathItem, operation *v3.Operation) (codegen.Request, error) {
 	request := codegen.Request{
 		Method:  strings.ToUpper(method),
 		Path:    path,
@@ -324,39 +330,21 @@ func buildRequestV3(method string, path string, pathItem *v3.PathItem, operation
 		Summary: operation.Summary,
 	}
 
-	parameters := append([]*v3.Parameter{}, pathItem.Parameters...)
-	parameters = append(parameters, operation.Parameters...)
-
+	parameters := mergeParameters(pathItem.Parameters, operation.Parameters, func(parameter *v3.Parameter) string {
+		return parameterKey(parameter.In, parameter.Name)
+	})
 	for _, parameter := range parameters {
-		if parameter == nil {
-			continue
+		param, err := r.buildParameterV3(request.Method+" "+request.Path, parameter)
+		if err != nil {
+			return codegen.Request{}, err
 		}
-
-		required := parameter.Required != nil && *parameter.Required
-		switch parameter.In {
-		case "header":
-			request.Headers = append(request.Headers, codegen.Header{
-				Name:     parameter.Name,
-				Required: required,
-			})
-		default:
-			paramType, paramFormat := extractV3ParameterSchema(parameter)
-			request.Params = append(request.Params, codegen.Param{
-				Name:     parameter.Name,
-				In:       parameter.In,
-				Type:     paramType,
-				Format:   paramFormat,
-				Required: required,
-			})
-		}
+		addParameter(&request, param)
 	}
 
 	if operation.RequestBody != nil {
-		body, err := buildRequestBodyV3(operation.RequestBody)
-		if err != nil {
+		if err := r.addRequestBodyV3(&request, operation.RequestBody); err != nil {
 			return codegen.Request{}, fmt.Errorf("build request body: %w", err)
 		}
-		request.Body = body
 	}
 
 	if operation.Responses != nil {
@@ -379,23 +367,177 @@ func buildRequestV3(method string, path string, pathItem *v3.PathItem, operation
 	return request, nil
 }
 
-func buildRequestBodyV3(requestBody *v3.RequestBody) (*codegen.BodySchema, error) {
-	if requestBody == nil {
-		return nil, nil
+// addRequestBodyV3 adds the body of an operation to request: the fields of a form
+// as parameters, anything else as a body.
+func (r *swaggerReader) addRequestBodyV3(request *codegen.Request, requestBody *v3.RequestBody) error {
+	name, mediaType := selectRequestBodyMediaType(requestBody.Content)
+	if mediaType == nil {
+		return nil
+	}
+	sources := valueSources{}.addExamples(&highbase.Example{Value: mediaType.Example}, mediaType.Examples)
+	if mediaType.Schema == nil && len(sources) == 0 {
+		return nil
 	}
 
-	mediaType := selectRequestBodyMediaType(requestBody.Content)
-	if mediaType == nil || mediaType.Schema == nil {
-		return nil, nil
+	request.MediaType = requestMediaType(name)
+	body, err := buildBody(request.MediaType, mediaType.Schema, requestBody.Required != nil && *requestBody.Required, sources)
+	if err != nil {
+		return err
 	}
+	if codegen.IsForm(request.MediaType) {
+		r.addForm(request, body)
+		return nil
+	}
+	request.Body = body
 
-	required := requestBody.Required != nil && *requestBody.Required
-	return buildBodySchema(mediaType.Schema, "", required)
+	return nil
 }
 
-func buildBodySchema(proxy *highbase.SchemaProxy, name string, required bool) (*codegen.BodySchema, error) {
+// addForm adds the fields of a form to request as parameters.
+func (r *swaggerReader) addForm(request *codegen.Request, form *codegen.BodySchema) {
+	label := request.Method + " " + request.Path
+	if len(form.Fields) == 0 {
+		r.warn(label, "the form has no fields and is not generated")
+	}
+	for _, field := range form.Fields {
+		param := formParam(field)
+		if param.Type == "object" {
+			r.warn(label, "the form field %q is an object and is not generated", field.Name)
+			continue
+		}
+		request.Params = append(request.Params, param)
+	}
+}
+
+// formParam returns a field of a form as a parameter. A binary text is a file.
+func formParam(field codegen.BodySchema) codegen.Param {
+	param := paramOf(field.Name, &field)
+	param.In = "formData"
+	param.Required = field.Required
+	if param.Format == "binary" {
+		param.Type, param.Format = "file", ""
+	}
+
+	return param
+}
+
+// buildBody returns the body of a request. A body that is no JSON and no form is
+// one text; without an example, it has a type only when its schema is no object
+// and no file.
+func buildBody(mediaType string, proxy *highbase.SchemaProxy, required bool, given valueSources) (*codegen.BodySchema, error) {
+	if proxy == nil && (codegen.IsJSON(mediaType) || codegen.IsForm(mediaType)) {
+		if len(given) == 0 {
+			return nil, nil
+		}
+		return given.schema("", required), nil
+	}
+
+	var body *codegen.BodySchema
+	if proxy != nil {
+		built, err := buildBodySchema(proxy, "", required, given...)
+		if err != nil {
+			return nil, err
+		}
+		if codegen.IsJSON(mediaType) || codegen.IsForm(mediaType) {
+			return built, nil
+		}
+		body = built
+		if schema := proxy.Schema(); schema != nil {
+			given = given.addSchema(schema)
+		}
+	}
+
+	if value := given.scalar(); value.Origin != "" {
+		return &codegen.BodySchema{Type: "string", Required: required, Value: value}, nil
+	}
+	if body == nil || body.Items != nil || body.Type == "object" || body.Type == "array" || body.Format == "binary" {
+		return &codegen.BodySchema{Required: required}, nil
+	}
+
+	return body, nil
+}
+
+// requestMediaType returns the content type a request is sent with, empty for
+// JSON. A range of types gives way to one of them.
+func requestMediaType(name string) string {
+	switch base := codegen.BaseMediaType(name); {
+	case base == "application/*+json", codegen.IsJSON(base) && !strings.HasSuffix(base, "+json"):
+		return ""
+	case base == "text/*":
+		return "text/plain"
+	case strings.Contains(base, "*"):
+		return "application/octet-stream"
+	default:
+		return strings.TrimSpace(name)
+	}
+}
+
+// selectMediaType returns the JSON of the content types, or else the first one.
+func selectMediaType(names []string) string {
+	for _, name := range names {
+		if requestMediaType(name) == "" {
+			return name
+		}
+	}
+	if len(names) == 0 {
+		return ""
+	}
+
+	return names[0]
+}
+
+// formMediaType returns the content type of a Swagger 2 form, or nothing without
+// one. A form is a form whatever consumes says.
+func formMediaType(params []codegen.Param, consumes []string) string {
+	form := ""
+	for _, param := range params {
+		if param.In != "formData" {
+			continue
+		}
+		if param.Type == "file" {
+			return codegen.MediaTypeMultipart
+		}
+		form = codegen.MediaTypeForm
+	}
+	if form != "" && slices.ContainsFunc(consumes, func(name string) bool {
+		return codegen.BaseMediaType(name) == codegen.MediaTypeMultipart
+	}) {
+		return codegen.MediaTypeMultipart
+	}
+
+	return form
+}
+
+// errRecursiveSchema reports a schema that contains itself.
+var errRecursiveSchema = errors.New("recursive schema")
+
+// buildBodySchema returns the tree of a schema, or nil without one. A field that
+// repeats a schema it is part of is left out; a schema that is nothing but its
+// own repeat has no type.
+// given are the values given from outside the schema.
+func buildBodySchema(proxy *highbase.SchemaProxy, name string, required bool, given ...valueSource) (*codegen.BodySchema, error) {
 	if proxy == nil {
 		return nil, nil
+	}
+
+	body, err := schemaWalk{}.build(proxy, name, required, given)
+	if errors.Is(err, errRecursiveSchema) {
+		return &codegen.BodySchema{Name: name, Required: required}, nil
+	}
+
+	return body, err
+}
+
+// schemaWalk holds the references that lead to the current schema.
+type schemaWalk []string
+
+func (w schemaWalk) build(proxy *highbase.SchemaProxy, name string, required bool, given valueSources) (*codegen.BodySchema, error) {
+	if proxy.IsReference() {
+		reference := proxy.GetReference()
+		if slices.Contains(w, reference) {
+			return nil, errRecursiveSchema
+		}
+		w = append(slices.Clip(w), reference)
 	}
 
 	schema := proxy.Schema()
@@ -406,80 +548,230 @@ func buildBodySchema(proxy *highbase.SchemaProxy, name string, required bool) (*
 		return nil, fmt.Errorf("schema resolved to nil")
 	}
 
+	sources := given.addSchema(schema)
 	body := &codegen.BodySchema{
 		Name:     name,
 		Type:     schemaType(schema),
 		Format:   schema.Format,
 		Required: required,
 	}
-
-	if schema.Properties != nil {
-		requiredFields := make(map[string]struct{}, len(schema.Required))
-		for _, fieldName := range schema.Required {
-			requiredFields[fieldName] = struct{}{}
-		}
-
-		for fieldName, fieldProxy := range schema.Properties.FromOldest() {
-			_, fieldRequired := requiredFields[fieldName]
-			field, err := buildBodySchema(fieldProxy, fieldName, fieldRequired)
-			if err != nil {
-				return nil, fmt.Errorf("build field %q: %w", fieldName, err)
-			}
-			if field != nil {
-				body.Fields = append(body.Fields, *field)
-			}
-		}
+	if schema.ContentMediaType == "application/octet-stream" {
+		body.Format = "binary"
 	}
+	hasItems := schema.Items != nil && schema.Items.IsA() && schema.Items.A != nil
 
-	if schema.Items != nil && schema.Items.IsA() && schema.Items.A != nil {
-		items, err := buildBodySchema(schema.Items.A, "", false)
+	switch {
+	case schema.Properties != nil:
+		return w.buildFields(body, schema, sources)
+	case hasItems:
+		items, err := w.build(schema.Items.A, "", false, sources.element())
 		if err != nil {
 			return nil, fmt.Errorf("build array items: %w", err)
 		}
 		body.Items = items
+	case body.Type == "" || body.Type == "object" || body.Type == "array":
+		if described := sources.schema(name, required); body.Type == "" || described.Type == body.Type {
+			described.Format = body.Format
+			return described, nil
+		}
+	default:
+		body.Value = sources.scalar()
+		body.Minimum, body.Maximum = numberLimits(schema, body.Type)
 	}
 
 	return body, nil
 }
 
-func extractV3ParameterSchema(parameter *v3.Parameter) (string, string) {
-	if parameter == nil {
-		return "", ""
-	}
-
-	if parameter.Schema != nil {
-		schema := parameter.Schema.Schema()
-		if schema != nil {
-			return schemaType(schema), schema.Format
+// buildFields adds the fields of schema to body.
+func (w schemaWalk) buildFields(body *codegen.BodySchema, schema *highbase.Schema, sources valueSources) (*codegen.BodySchema, error) {
+	for fieldName, fieldProxy := range schema.Properties.FromOldest() {
+		field, err := w.build(fieldProxy, fieldName, slices.Contains(schema.Required, fieldName), sources.field(fieldName))
+		if errors.Is(err, errRecursiveSchema) {
+			continue
 		}
-	}
-
-	if mediaType := selectRequestBodyMediaType(parameter.Content); mediaType != nil && mediaType.Schema != nil {
-		schema := mediaType.Schema.Schema()
-		if schema != nil {
-			return schemaType(schema), schema.Format
+		if err != nil {
+			return nil, fmt.Errorf("build field %q: %w", fieldName, err)
 		}
+		body.Fields = append(body.Fields, *field)
 	}
 
-	return "", ""
+	return body, nil
 }
 
-func selectRequestBodyMediaType(content *orderedmap.Map[string, *v3.MediaType]) *v3.MediaType {
-	if content == nil {
+// numberLimits returns the least and the greatest value of a number. The limits
+// an integer must not reach are moved to the next integer.
+func numberLimits(schema *highbase.Schema, schemaType string) (*float64, *float64) {
+	return numberLimit(schema.Minimum, schema.ExclusiveMinimum, schemaType, 1),
+		numberLimit(schema.Maximum, schema.ExclusiveMaximum, schemaType, -1)
+}
+
+func numberLimit(limit *float64, exclusive *highbase.DynamicValue[bool, float64], schemaType string, step float64) *float64 {
+	excluded := false
+	if exclusive != nil {
+		if exclusive.IsB() {
+			limit, excluded = &exclusive.B, true
+		} else {
+			excluded = exclusive.A
+		}
+	}
+	if limit == nil || !excluded || schemaType != "integer" {
+		return limit
+	}
+	moved := *limit + step
+
+	return &moved
+}
+
+// buildParameterV3 returns a parameter with the type and the value of its schema.
+func (r *swaggerReader) buildParameterV3(label string, parameter *v3.Parameter) (codegen.Param, error) {
+	sources := valueSources{}.addExamples(&highbase.Example{Value: parameter.Example}, parameter.Examples)
+	proxy := parameter.Schema
+	if proxy == nil {
+		if _, mediaType := selectRequestBodyMediaType(parameter.Content); mediaType != nil {
+			sources = sources.addExamples(&highbase.Example{Value: mediaType.Example}, mediaType.Examples)
+			proxy = mediaType.Schema
+		}
+	}
+
+	schema := sources.schema("", false)
+	if proxy != nil {
+		built, err := buildBodySchema(proxy, "", false, sources...)
+		if err != nil {
+			return codegen.Param{}, fmt.Errorf("build parameter %q: %w", parameter.Name, err)
+		}
+		schema = built
+	}
+
+	param := paramOf(parameter.Name, schema)
+	param.In = parameter.In
+	param.Required = parameter.Required != nil && *parameter.Required
+	if param.Type == "object" {
+		r.warn(label, "the %s parameter %q is an object and has no value", parameter.In, parameter.Name)
+	}
+
+	return param, nil
+}
+
+// paramOf returns a parameter with the element of the lists of schema.
+func paramOf(name string, schema *codegen.BodySchema) codegen.Param {
+	for schema.Items != nil {
+		schema = schema.Items
+	}
+
+	return codegen.Param{
+		Name: name, Type: schema.Type, Format: schema.Format, Value: schema.Value, Minimum: schema.Minimum, Maximum: schema.Maximum,
+	}
+}
+
+// buildParameter returns a Swagger 2 parameter with its type and value.
+func buildParameter(parameter *v2.Parameter) codegen.Param {
+	param := codegen.Param{
+		Name:     parameter.Name,
+		In:       parameter.In,
+		Type:     parameter.Type,
+		Format:   parameter.Format,
+		Required: parameter.Required != nil && *parameter.Required,
+	}
+	schema := &highbase.Schema{Default: parameter.Default, Enum: parameter.Enum}
+	schema.Minimum, schema.Maximum = floatOf(parameter.Minimum), floatOf(parameter.Maximum)
+	schema.ExclusiveMinimum = exclusiveOf(parameter.ExclusiveMinimum)
+	schema.ExclusiveMaximum = exclusiveOf(parameter.ExclusiveMaximum)
+
+	sources := valueSources{}.addSchema(schema)
+	for items := parameter.Items; items != nil && param.Type == "array"; items = items.Items {
+		param.Type, param.Format = items.Type, items.Format
+		sources = sources.element().addSchema(&highbase.Schema{Default: items.Default, Enum: items.Enum})
+	}
+	param.Value = sources.scalar()
+	param.Minimum, param.Maximum = numberLimits(schema, param.Type)
+
+	return param
+}
+
+func floatOf(value *int) *float64 {
+	if value == nil {
 		return nil
+	}
+	result := float64(*value)
+
+	return &result
+}
+
+func exclusiveOf(value *bool) *highbase.DynamicValue[bool, float64] {
+	if value == nil {
+		return nil
+	}
+
+	return &highbase.DynamicValue[bool, float64]{A: *value}
+}
+
+// addParameter puts a parameter where it is sent. An Accept or a Content-Type
+// without a value is left to the generated code, as OpenAPI says to ignore them.
+func addParameter(request *codegen.Request, param codegen.Param) {
+	if param.In != "header" {
+		request.Params = append(request.Params, param)
+		return
+	}
+
+	switch strings.ToLower(param.Name) {
+	case "accept", "content-type":
+		if param.Value.Origin == "" {
+			return
+		}
+	}
+	request.Headers = append(request.Headers, codegen.Header{
+		Name: param.Name, Type: param.Type, Format: param.Format, Required: param.Required,
+		Value: param.Value, Minimum: param.Minimum, Maximum: param.Maximum,
+	})
+}
+
+// mergeParameters returns the parameters of a path with those of its operation.
+// The operation replaces a parameter that key says is the same.
+func mergeParameters[P any](shared []*P, own []*P, key func(*P) string) []*P {
+	var merged []*P
+	positions := make(map[string]int)
+	for _, parameter := range slices.Concat(shared, own) {
+		if parameter == nil {
+			continue
+		}
+		name := key(parameter)
+		if position, found := positions[name]; found {
+			merged[position] = parameter
+			continue
+		}
+		positions[name] = len(merged)
+		merged = append(merged, parameter)
+	}
+
+	return merged
+}
+
+// parameterKey tells parameters apart: by their place and name, whose case a
+// header does not tell.
+func parameterKey(in string, name string) string {
+	if in == "header" {
+		name = strings.ToLower(name)
+	}
+
+	return in + " " + name
+}
+
+func selectRequestBodyMediaType(content *orderedmap.Map[string, *v3.MediaType]) (string, *v3.MediaType) {
+	if content == nil {
+		return "", nil
 	}
 
 	for _, mediaTypeName := range []string{"application/json", "application/*+json"} {
 		if mediaType, ok := content.Get(mediaTypeName); ok {
-			return mediaType
+			return mediaTypeName, mediaType
 		}
 	}
 
-	for _, mediaType := range content.FromOldest() {
-		return mediaType
+	for mediaTypeName, mediaType := range content.FromOldest() {
+		return mediaTypeName, mediaType
 	}
 
-	return nil
+	return "", nil
 }
 
 func schemaType(schema *highbase.Schema) string {
@@ -615,6 +907,11 @@ func basePathFromServers(servers []*v3.Server) string {
 		}
 
 		serverURL := strings.TrimSpace(server.URL)
+		if server.Variables != nil {
+			for name, variable := range server.Variables.FromOldest() {
+				serverURL = strings.ReplaceAll(serverURL, "{"+name+"}", variable.Default)
+			}
+		}
 		parsed, err := url.Parse(serverURL)
 		if err != nil {
 			if strings.HasPrefix(serverURL, "/") {

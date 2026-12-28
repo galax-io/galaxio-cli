@@ -1,0 +1,113 @@
+openapi: 3.0.3
+info:
+  title: Names
+  version: 1.0.0
+servers:
+  - url: https://api.example.com/{version}
+    variables:
+      version: {default: v1}
+paths:
+  /type:
+    get: {tags: [words], operationId: type, responses: {"200": {description: OK}}}
+  /2fa:
+    get: {tags: [words], operationId: 2fa, responses: {"200": {description: OK}}}
+  /http:
+    get: {tags: [words], operationId: http, responses: {"200": {description: OK}}}
+  /status:
+    get: {tags: [words], operationId: status, responses: {"200": {description: OK}}}
+  /to-string:
+    get: {tags: [words], operationId: toString, responses: {"200": {description: OK}}}
+  /list:
+    get: {tags: [words], operationId: listOrders, responses: {"200": {description: OK}}}
+  /заказы:
+    post:
+      tags: [Заказы]
+      operationId: создать заказ
+      parameters:
+        - {name: статус, in: query, example: новый, schema: {type: string}}
+      responses: {"200": {description: OK}}
+  /pets:
+    post:
+      requestBody:
+        content:
+          application/json:
+            schema: {type: object, properties: {name: {type: string}}}
+      responses: {"201": {description: Created}}
+  /pets/{id}:
+    post:
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: integer}}
+      requestBody:
+        content:
+          application/json:
+            schema: {type: object, properties: {tag: {type: string}}}
+      responses: {"200": {description: Changed}}
+  /auth/check:
+    get:
+      tags: [auth]
+      operationId: checkAuth
+      parameters:
+        - {name: $filter, in: query, schema: {type: string}}
+        - {name: user-id, in: query, schema: {type: string}}
+        - {name: user_id, in: query, schema: {type: integer}}
+        - {name: type, in: query, schema: {type: string}}
+        - {name: 2fa, in: query, schema: {type: string}}
+        - {name: X-API-Key, in: header, schema: {type: string}}
+      responses: {"200": {description: OK}}
+  /http/ping:
+    get: {tags: [http], operationId: ping, responses: {"200": {description: OK}}}
+  /all:
+    get: {tags: [all], operationId: getAll, responses: {"200": {description: OK}}}
+  /2024/report:
+    get: {tags: ["2024"], operationId: "a > b = c", responses: {"200": {description: OK}}}
+  /nodes:
+    post:
+      tags: [nodes]
+      operationId: createNode
+      requestBody:
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/Node"}
+      responses: {"200": {description: OK}}
+    trace: {tags: [nodes], operationId: traceNodes, responses: {"200": {description: OK}}}
+  /quotes:
+    post:
+      tags: [nodes]
+      operationId: createQuote
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                text: {type: string, example: "Say \"hi\"\nC:\\temp \\u0041 😀"}
+                big: {type: integer, example: "10,000"}
+                huge: {type: integer, example: 18446744073709551615}
+                any: {}
+      responses: {"200": {description: OK}}
+  /a/very/long/path/that/does/not/fit/into/one/line/of/the/generated/project/and/has/to/be/wrapped/by/the/generator/{identifier}/details:
+    get:
+      tags: [nodes]
+      operationId: getTheDetailsOfAVeryLongResourceNameThatDoesNotFitIntoOneLineOfTheGeneratedProjectAndHasToBeWrappedByTheGenerator
+      parameters:
+        - {name: identifier, in: path, required: true, schema: {type: string}}
+        - {name: a-very-long-cookie-name-for-the-first-value, in: cookie, schema: {type: string}}
+        - {name: a-very-long-cookie-name-for-the-second-value, in: cookie, schema: {type: string}}
+      responses: {"200": {description: OK}}
+components:
+  schemas:
+    Node:
+      type: object
+      properties:
+        name: {type: string}
+        children:
+          type: array
+          items: {$ref: "#/components/schemas/Node"}
+        left: {$ref: "#/components/schemas/Leaf"}
+        right: {$ref: "#/components/schemas/Leaf"}
+    Leaf:
+      type: object
+      properties:
+        title: {type: string}
+  securitySchemes:
+    bearerAuth: {type: http, scheme: bearer}

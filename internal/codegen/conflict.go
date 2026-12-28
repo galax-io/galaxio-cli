@@ -9,7 +9,7 @@ import (
 )
 
 const (
-	// IfExistsSuffix writes a sibling *.generated file when the target already exists.
+	// IfExistsSuffix writes a sibling *.generated.* or *.scala.generated file when the target already exists.
 	IfExistsSuffix = "suffix"
 	// IfExistsMerge writes conflict markers into the existing target file.
 	IfExistsMerge = "merge"
@@ -102,11 +102,13 @@ func WriteFileWithStrategy(targetPath string, content []byte, mode os.FileMode, 
 	}
 }
 
+// generatedSiblingPath returns the path of the copy of a file. The copy of a
+// Scala file is no Scala file: the project would have the same class twice.
 func generatedSiblingPath(targetPath string) string {
 	ext := filepath.Ext(targetPath)
 	base := strings.TrimSuffix(targetPath, ext)
-	if ext == "" {
-		return base + ".generated"
+	if ext == "" || ext == ".scala" {
+		return targetPath + ".generated"
 	}
 	return base + ".generated" + ext
 }

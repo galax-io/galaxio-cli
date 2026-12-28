@@ -6,10 +6,12 @@ import (
 	"context"
 	"fmt"
 	"io/fs"
+	"maps"
 	"os"
 	"path"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/galax-io/galaxio-cli/internal/codegen"
@@ -26,6 +28,8 @@ type Options struct {
 	Package string
 	// IfExists is the strategy for a file that exists with other content.
 	IfExists string
+	// Source names the API description in the generated files.
+	Source string
 	// Scaffold is the project template the files are laid over, or nil to
 	// write the generated files alone.
 	Scaffold *Scaffold
@@ -41,6 +45,13 @@ type Scaffold struct {
 	// name the directory of the generated sources.
 	Values map[string]string
 }
+
+// The inputs of a template that tell its simulations what to run.
+const (
+	inputScenario = "ScenarioObject"
+	inputRequests = "DebugRequests"
+	inputExample  = "HttpExampleEnabled"
+)
 
 // Summary reports what Write did.
 type Summary struct {
@@ -76,17 +87,28 @@ type file struct {
 // Write renders spec and writes the project opts describe. It renders everything
 // before it writes the first file.
 func Write(ctx context.Context, spec *codegen.Spec, opts Options) (Summary, error) {
-	generated, err := renderer.NewRenderer().Render(spec, renderer.RenderOptions{Package: opts.codePackage()})
+	output, err := renderer.NewRenderer().Render(spec, renderer.RenderOptions{
+		Package:  opts.codePackage(),
+		Source:   opts.Source,
+		Scaffold: opts.Scaffold != nil,
+	})
 	if err != nil {
 		return Summary{}, fmt.Errorf("render generated files: %w", err)
 	}
 
-	files, err := layOut(ctx, generated, opts.Scaffold)
-	if err != nil {
-		return Summary{}, fmt.Errorf("write generated files: %w", err)
+	warnings := output.Warnings
+	var template []file
+	if opts.Scaffold != nil {
+		scaffold := opts.Scaffold.running(output)
+		rendered, inputs, err := scaffold.render(ctx)
+		if err != nil {
+			return Summary{}, fmt.Errorf("write generated files: %w", err)
+		}
+		template = rendered
+		warnings = append(warnings, scaffold.missingInputs(inputs, output)...)
 	}
 
-	summary, err := writeFiles(opts.Destination, files, opts.IfExists)
+	summary, err := writeFiles(opts.Destination, layOut(template, output.Files, opts.Scaffold), opts.IfExists)
 	if err != nil {
 		return Summary{}, fmt.Errorf("write generated files: %w", err)
 	}
@@ -95,9 +117,45 @@ func Write(ctx context.Context, spec *codegen.Spec, opts Options) (Summary, erro
 	if err != nil {
 		return Summary{}, fmt.Errorf("resolve destination: %w", err)
 	}
-	summary.count(generated)
+	summary.Warnings = append(warnings, summary.Warnings...)
+	summary.count(output.Files)
 
 	return summary, nil
+}
+
+// running returns the scaffold with the inputs that make its simulations run the
+// generated scenario. An input the user gave stays; a scenario the user gave can
+// be the example of the template, so the example stays with it.
+func (s *Scaffold) running(output renderer.Output) *Scaffold {
+	if output.Requests == 0 {
+		return s
+	}
+
+	inputs := map[string]string{inputScenario: output.Scenario, inputRequests: strconv.Itoa(output.Requests), inputExample: "false"}
+	if _, given := s.Values[inputScenario]; given {
+		delete(inputs, inputExample)
+	}
+	maps.Copy(inputs, s.Values)
+
+	return &Scaffold{Registry: s.Registry, Template: s.Template, Values: inputs}
+}
+
+// missingInputs warns when the template does not declare the inputs that make
+// its simulations run the generated scenario.
+func (s *Scaffold) missingInputs(declared []string, output renderer.Output) []string {
+	if output.Requests == 0 {
+		return nil
+	}
+
+	missing := slices.DeleteFunc([]string{inputScenario, inputRequests, inputExample}, func(input string) bool {
+		return slices.Contains(declared, input)
+	})
+	if len(missing) == 0 {
+		return nil
+	}
+
+	return []string{fmt.Sprintf("template %s has no inputs %s: its simulations do not run the generated %s",
+		s.Template, strings.Join(missing, ", "), output.Scenario)}
 }
 
 // codePackage returns the package of the generated code.
@@ -125,22 +183,14 @@ func (s *Summary) count(generated []renderer.OutputFile) {
 
 // layOut returns the files of the project in the order of their paths. Where
 // the template and the generated code share a path, the template comes first.
-func layOut(ctx context.Context, generated []renderer.OutputFile, scaffold *Scaffold) ([]file, error) {
-	var files []file
-	if scaffold != nil {
-		template, err := scaffold.render(ctx)
-		if err != nil {
-			return nil, err
-		}
-		files = template
-	}
-
+func layOut(template []file, generated []renderer.OutputFile, scaffold *Scaffold) []file {
+	files := slices.Clone(template)
 	for _, output := range generated {
 		files = append(files, file{path: scaffold.place(output), content: output.Content, mode: generatedMode})
 	}
 	slices.SortStableFunc(files, func(a, b file) int { return strings.Compare(a.path, b.path) })
 
-	return files, nil
+	return files
 }
 
 // place returns the path of a generated file in the project. Without a template
@@ -156,24 +206,26 @@ func (s *Scaffold) place(output renderer.OutputFile) string {
 	}
 }
 
-// render returns the files of the template.
-func (s *Scaffold) render(ctx context.Context) ([]file, error) {
+// render returns the files of the template and the inputs it declares.
+func (s *Scaffold) render(ctx context.Context) ([]file, []string, error) {
 	directory, err := os.MkdirTemp("", "galaxio-generate-init-*")
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	defer func() { _ = os.RemoveAll(directory) }()
 
-	if _, err := (templatecatalog.SourceFetcher{}).Render(ctx, templatecatalog.RenderOptions{
+	result, err := (templatecatalog.SourceFetcher{}).Render(ctx, templatecatalog.RenderOptions{
 		RegistrySource: s.Registry,
 		TemplateName:   s.Template,
 		Destination:    directory,
 		Values:         s.Values,
-	}); err != nil {
-		return nil, err
+	})
+	if err != nil {
+		return nil, nil, err
 	}
+	files, err := readFiles(directory)
 
-	return readFiles(directory)
+	return files, result.Inputs, err
 }
 
 // readFiles returns every file under root with its slash-separated path. An

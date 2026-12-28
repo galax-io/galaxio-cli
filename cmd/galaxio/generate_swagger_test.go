@@ -48,7 +48,7 @@ func TestGenerateSwaggerWritesFilesAndPrintsSummary(t *testing.T) {
 	if !strings.Contains(stdout, "Generated 4 action files, 3 scenario files, 1 body files") {
 		t.Fatalf("expected summary output, got %q", stdout)
 	}
-	if !strings.Contains(stdout, "Files written: 8, skipped: 0, conflicts: 0, overwritten: 0") {
+	if !strings.Contains(stdout, "Files written: 12, skipped: 0, conflicts: 0, overwritten: 0") {
 		t.Fatalf("expected conflict summary output, got %q", stdout)
 	}
 
@@ -74,7 +74,7 @@ func TestGenerateSwaggerWritesFilesAndPrintsSummary(t *testing.T) {
 	if !strings.Contains(string(petsActions), `package org.example.performance.cases`) {
 		t.Fatalf("expected package declaration in actions file, got %q", petsActions)
 	}
-	if !strings.Contains(string(petsActions), `.body(ElFileBody("bodies/createPet.json")).asJson`) {
+	if !strings.Contains(string(petsActions), ".body(ElFileBody(\"bodies/createPet.json\"))\n    .asJson") {
 		t.Fatalf("expected body reference in actions file, got %q", petsActions)
 	}
 }
@@ -112,8 +112,8 @@ func TestGenerateSwaggerSupportsJSONOutput(t *testing.T) {
 	if result.Actions != 4 || result.Scenarios != 3 || result.BodyFiles != 1 {
 		t.Fatalf("unexpected counts: %#v", result)
 	}
-	if result.FilesWritten != 8 {
-		t.Fatalf("expected 8 files written, got %d", result.FilesWritten)
+	if result.FilesWritten != 12 {
+		t.Fatalf("expected 12 files written, got %d", result.FilesWritten)
 	}
 	if result.FilesSkipped != 0 || result.FilesConflicted != 0 || result.FilesOverwritten != 0 {
 		t.Fatalf("unexpected conflict stats: %#v", result)
@@ -162,7 +162,7 @@ func TestGenerateSwaggerSupportsOpenAPI3Input(t *testing.T) {
 	if !strings.Contains(string(petsActions), `package org.example.oas3.cases`) {
 		t.Fatalf("expected package declaration in actions file, got %q", petsActions)
 	}
-	if !strings.Contains(string(petsActions), `.body(ElFileBody("bodies/createPet.json")).asJson`) {
+	if !strings.Contains(string(petsActions), ".body(ElFileBody(\"bodies/createPet.json\"))\n    .asJson") {
 		t.Fatalf("expected body reference in actions file, got %q", petsActions)
 	}
 }
@@ -254,10 +254,10 @@ func TestGenerateSwaggerSuffixWritesGeneratedSiblingOnSecondRun(t *testing.T) {
 	if stderr != "" {
 		t.Fatalf("expected empty stderr, got %q", stderr)
 	}
-	if !strings.Contains(stdout, "Files written: 1, skipped: 7, conflicts: 0, overwritten: 0") {
+	if !strings.Contains(stdout, "Files written: 1, skipped: 11, conflicts: 0, overwritten: 0") {
 		t.Fatalf("expected suffix summary, got %q", stdout)
 	}
-	if _, err := os.Stat(filepath.Join(dest, "cases", "PetsActions.generated.scala")); err != nil {
+	if _, err := os.Stat(filepath.Join(dest, "cases", "PetsActions.scala.generated")); err != nil {
 		t.Fatalf("expected generated sibling file: %v", err)
 	}
 }
@@ -284,7 +284,7 @@ func TestGenerateSwaggerMergeWritesConflictMarkers(t *testing.T) {
 	if stderr != "" {
 		t.Fatalf("expected empty stderr, got %q", stderr)
 	}
-	if !strings.Contains(stdout, "skipped: 7, conflicts: 1") {
+	if !strings.Contains(stdout, "skipped: 11, conflicts: 1") {
 		t.Fatalf("expected merge conflict summary, got %q", stdout)
 	}
 
@@ -324,7 +324,7 @@ func TestGenerateSwaggerSkipLeavesOriginalUntouched(t *testing.T) {
 	if !strings.Contains(stderr, filepath.ToSlash(target)) && !strings.Contains(stderr, target) {
 		t.Fatalf("expected skipped file path in stderr, got %q", stderr)
 	}
-	if !strings.Contains(stdout, "skipped: 8") {
+	if !strings.Contains(stdout, "skipped: 12") {
 		t.Fatalf("expected skip summary, got %q", stdout)
 	}
 
@@ -359,7 +359,7 @@ func TestGenerateSwaggerOverwriteReplacesExistingFile(t *testing.T) {
 	if stderr != "" {
 		t.Fatalf("expected empty stderr, got %q", stderr)
 	}
-	if !strings.Contains(stdout, "Files written: 0, skipped: 7, conflicts: 0, overwritten: 1\n") {
+	if !strings.Contains(stdout, "Files written: 0, skipped: 11, conflicts: 0, overwritten: 1\n") {
 		t.Fatalf("expected overwrite summary, got %q", stdout)
 	}
 
@@ -412,7 +412,7 @@ func TestGenerateSwaggerInitRendersProjectAndOverlay(t *testing.T) {
 	}
 	for _, want := range []string{
 		"Generated 4 action files, 3 scenario files, 1 body files",
-		"Files written: 11, skipped: 0, conflicts: 0, overwritten: 0",
+		"Files written: 15, skipped: 0, conflicts: 0, overwritten: 0",
 	} {
 		if !strings.Contains(stdout, want) {
 			t.Fatalf("expected init summary to contain %q, got %q", want, stdout)
@@ -491,7 +491,7 @@ func TestGenerateSwaggerInitAllowsExistingDestinationWithExplicitIfExists(t *tes
 	if stderr != "" {
 		t.Fatalf("expected empty stderr, got %q", stderr)
 	}
-	if !strings.Contains(stdout, "Files written: 10, skipped: 0, conflicts: 0, overwritten: 1\n") {
+	if !strings.Contains(stdout, "Files written: 14, skipped: 0, conflicts: 0, overwritten: 1\n") {
 		t.Fatalf("expected overwrite summary, got %q", stdout)
 	}
 
@@ -537,6 +537,15 @@ inputs:
   PackagePath:
     type: string
     default: org/galaxio/performance
+  ScenarioObject:
+    type: string
+    default: HttpScenario
+  DebugRequests:
+    type: string
+    default: "1"
+  HttpExampleEnabled:
+    type: string
+    default: "true"
 files:
   - from: files
     to: .

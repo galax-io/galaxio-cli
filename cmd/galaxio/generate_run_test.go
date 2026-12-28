@@ -1,0 +1,262 @@
+package main
+
+import (
+	"encoding/json"
+	"fmt"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+)
+
+const (
+	generateData = "testdata/generate/"
+
+	simulations = "src/test/scala/com/example/perf/shop/"
+)
+
+// writeScenarioTemplate writes a template whose simulations run a scenario, as
+// the published one does, and returns the source of its registry. The template
+// has the named inputs next to those of every project.
+func writeScenarioTemplate(t *testing.T, inputs ...string) string {
+	t.Helper()
+
+	registryRoot, packRoot := writeGenerateInitTemplateCatalogFixture(t)
+	manifest := `apiVersion: galaxio.io/v1
+kind: Template
+name: scala-sbt
+engine: go-template
+inputs:
+  Name:
+    default: shop
+  NameWord:
+    default: shop
+  Package:
+    default: org.example
+  PackagePath:
+    default: org/example
+`
+	scenario, requests, example := "HttpScenario", "1", ""
+	for _, input := range inputs {
+		switch input {
+		case "ScenarioObject":
+			manifest += "  ScenarioObject:\n    default: HttpScenario\n"
+			scenario = "{{ .ScenarioObject }}"
+		case "DebugRequests":
+			manifest += "  DebugRequests:\n    default: \"1\"\n"
+			requests = "{{ .DebugRequests }}"
+		case "HttpExampleEnabled":
+			manifest += "  HttpExampleEnabled:\n    default: \"true\"\n"
+			example = "    if: '{{ .HttpExampleEnabled }}'\n"
+		}
+	}
+	writeGenerateFile(t, packRoot, "scala-sbt/galaxio-template.yaml", manifest+
+		"files:\n  - from: files\n    to: .\n  - from: examples/http\n    to: .\n"+example)
+
+	const directory = "/src/test/scala/{{ .PackagePath }}/{{ .NameWord }}/"
+	for _, simulation := range []string{"Debug", "Stability", "MaxPerformance"} {
+		writeGenerateFile(t, packRoot, "scala-sbt/files"+directory+simulation+".scala",
+			"setUp("+scenario+"().inject(profile))\nfailedRequests.count.lte(0)\nsuccessfulRequests.count.gte("+requests+")\n")
+	}
+	writeGenerateFile(t, packRoot, "scala-sbt/examples/http"+directory+"cases/HttpActions.scala", "object HttpActions\n")
+	writeGenerateFile(t, packRoot, "scala-sbt/examples/http"+directory+"scenarios/HttpScenario.scala", "object HttpScenario\n")
+
+	return "local:" + registryRoot
+}
+
+func writeCurrentTemplate(t *testing.T) string {
+	t.Helper()
+
+	return writeScenarioTemplate(t, "ScenarioObject", "DebugRequests", "HttpExampleEnabled")
+}
+
+// writeSpec writes an OpenAPI description with the given paths and returns its
+// path.
+func writeSpec(t *testing.T, paths string) string {
+	t.Helper()
+
+	return writeInput(t, "shop.yaml", "openapi: 3.0.3\ninfo: {title: Shop, version: 1.0.0}\npaths:\n"+paths)
+}
+
+func writeInput(t *testing.T, name string, content string) string {
+	t.Helper()
+
+	directory := t.TempDir()
+	writeGenerateFile(t, directory, name, content)
+
+	return filepath.Join(directory, name)
+}
+
+// generateProject runs generate with --init over the template of registry, and
+// returns the directory of the project and what the command reported.
+func generateProject(t *testing.T, registry string, input string, flags ...string) (string, string) {
+	t.Helper()
+
+	destination := t.TempDir()
+	code, _, stderr := runCLI(append([]string{"generate", "swagger", "--from", input, "--dest", destination,
+		"--init", "--registry", registry, "--set", "Name=shop"}, flags...)...)
+	if code != exitOK {
+		t.Fatalf("generate exited %d and reported %q", code, stderr)
+	}
+
+	return destination, stderr
+}
+
+func assertContains(t *testing.T, name string, content string, wants ...string) {
+	t.Helper()
+
+	for _, want := range wants {
+		if !strings.Contains(content, want) {
+			t.Errorf("%s = %q, want %q in it", name, content, want)
+		}
+	}
+}
+
+// assertSimulations checks which scenario the simulations of a project run and
+// how many successful requests Debug waits for.
+func assertSimulations(t *testing.T, destination string, scenario string, requests int) {
+	t.Helper()
+
+	for _, simulation := range []string{"Debug", "Stability", "MaxPerformance"} {
+		assertContains(t, simulation, readGenerated(t, destination, simulations+simulation+".scala"), "setUp("+scenario+"().inject(profile))\n")
+	}
+	assertContains(t, "Debug", readGenerated(t, destination, simulations+"Debug.scala"),
+		"failedRequests.count.lte(0)", fmt.Sprintf("successfulRequests.count.gte(%d)", requests))
+}
+
+// httpExample returns the files of the example of the template in a project.
+func httpExample(t *testing.T, destination string) []string {
+	t.Helper()
+
+	var found []string
+	for path := range renderedProject(t, destination) {
+		if strings.Contains(path, "/Http") {
+			found = append(found, path)
+		}
+	}
+	slices.Sort(found)
+
+	return found
+}
+
+const oneGroup = `  /pets:
+    get: {operationId: listPets, responses: {"200": {description: OK}}}
+    post: {operationId: createPet, responses: {"201": {description: OK}}}
+  /pets/{petId}:
+    get: {operationId: getPet, responses: {"200": {description: OK}}}
+`
+
+const twoGroups = `  /pets:
+    get: {tags: [pets], operationId: listPets, responses: {"200": {description: OK}}}
+  /orders:
+    get: {tags: [orders], operationId: listOrders, responses: {"200": {description: OK}}}
+  /pets/first:
+    get: {tags: [pets], operationId: getFirst, responses: {"200": {description: OK}}}
+`
+
+func TestGenerateInitRunsTheScenarioOfOneGroup(t *testing.T) {
+	isolateCLI(t)
+
+	destination, stderr := generateProject(t, writeCurrentTemplate(t), writeSpec(t, oneGroup))
+
+	if stderr != "" {
+		t.Errorf("stderr = %q, want nothing", stderr)
+	}
+	assertSimulations(t, destination, "PetsScenario", 3)
+	if found := httpExample(t, destination); len(found) != 0 {
+		t.Errorf("the project has the example of the template: %q", found)
+	}
+	assertContains(t, "PetsActions", readGenerated(t, destination, simulations+"cases/PetsActions.scala"), "val listPets", "val createPet", "val getPet")
+}
+
+func TestGenerateInitRunsEveryGroupInOneScenario(t *testing.T) {
+	isolateCLI(t)
+
+	destination, _ := generateProject(t, writeCurrentTemplate(t), writeSpec(t, twoGroups))
+
+	assertSimulations(t, destination, "AllScenario", 3)
+	assertFile(t, filepath.Join(destination, filepath.FromSlash(simulations+"scenarios/AllScenario.scala")), `package com.example.perf.shop.scenarios
+
+import io.gatling.core.Predef._
+import io.gatling.core.structure.ScenarioBuilder
+
+object AllScenario {
+  def apply(): ScenarioBuilder = new AllScenario().scn
+}
+
+class AllScenario {
+
+  val scn: ScenarioBuilder = scenario("All Scenario")
+    .exec(new PetsScenario().chain)
+    .exec(new OrdersScenario().chain)
+
+}
+`)
+}
+
+func TestGenerateInitCountsARequestThatWaitsForAValue(t *testing.T) {
+	isolateCLI(t)
+
+	destination, _ := generateProject(t, writeCurrentTemplate(t), writeSpec(t, oneGroup))
+
+	assertContains(t, "PetsFeeder", readGenerated(t, destination, simulations+"feeders/PetsFeeder.scala"), `// "petId" -> "",`)
+	assertSimulations(t, destination, "PetsScenario", 3)
+}
+
+func TestGenerateInitWarnsAboutATemplateThatTakesNoScenario(t *testing.T) {
+	isolateCLI(t)
+
+	const warning = "template gatling/scala-sbt has no inputs %s: its simulations do not run the generated PetsScenario"
+	for _, tt := range []struct {
+		name    string
+		inputs  []string
+		missing string
+	}{
+		{name: "none", missing: "ScenarioObject, DebugRequests, HttpExampleEnabled"},
+		{name: "without the scenario", inputs: []string{"DebugRequests", "HttpExampleEnabled"}, missing: "ScenarioObject"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			registry := writeScenarioTemplate(t, tt.inputs...)
+			input := writeSpec(t, oneGroup)
+			want := fmt.Sprintf(warning, tt.missing)
+
+			if _, stderr := generateProject(t, registry, input); stderr != "warning: "+want+"\n" {
+				t.Errorf("stderr = %q, want the warning %q", stderr, want)
+			}
+
+			code, stdout, _ := runCLI("generate", "swagger", "--from", input, "--dest", t.TempDir(), "--init", "--registry", registry, "-o", "json")
+			var output generateOutput
+			if err := json.Unmarshal([]byte(stdout), &output); err != nil || code != exitOK {
+				t.Fatalf("generate exited %d and printed %q: %v", code, stdout, err)
+			}
+			if !slices.Equal(output.Warnings, []string{want}) {
+				t.Errorf("warnings = %q, want %q", output.Warnings, want)
+			}
+		})
+	}
+}
+
+func TestGenerateInitPrefersTheScenarioOfTheUser(t *testing.T) {
+	isolateCLI(t)
+
+	values := writeInput(t, "values.yaml", "DebugRequests: \"7\"\nHttpExampleEnabled: \"true\"\n")
+	for _, tt := range []struct {
+		name     string
+		flags    []string
+		scenario string
+		requests int
+		example  int
+	}{
+		{name: "scenario", flags: []string{"--set", "ScenarioObject=HttpScenario"}, scenario: "HttpScenario", requests: 3, example: 2},
+		{name: "count and example", flags: []string{"--values", values}, scenario: "PetsScenario", requests: 7, example: 2},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			destination, _ := generateProject(t, writeCurrentTemplate(t), writeSpec(t, oneGroup), tt.flags...)
+
+			assertSimulations(t, destination, tt.scenario, tt.requests)
+			if found := httpExample(t, destination); len(found) != tt.example {
+				t.Errorf("files of the example = %q, want %d", found, tt.example)
+			}
+		})
+	}
+}

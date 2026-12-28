@@ -1,11 +1,12 @@
 package renderer
 
 import (
-	"bytes"
-	"encoding/json"
-	"fmt"
+	"net/http"
+	"path"
+	"regexp"
 	"strconv"
 	"strings"
+	"unicode/utf16"
 
 	"github.com/galax-io/galaxio-cli/internal/codegen"
 )
@@ -17,18 +18,31 @@ type actionsTemplateData struct {
 }
 
 type actionsRequestTemplateData struct {
-	Name     string
-	Builder  string
-	BodyFile string
+	Code     string
 	Comments []string
+}
+
+type feederTemplateData struct {
+	Package    string
+	Source     string
+	ObjectName string
+	ValueName  string
+	Entries    [][]string
 }
 
 type scenarioTemplateData struct {
 	Package      string
 	CasesImport  string
+	FeederImport string
 	ObjectName   string
-	ScenarioName string
-	ExecCalls    []string
+	Chain        string
+	Scenario     string
+}
+
+type allScenarioTemplateData struct {
+	Package    string
+	ObjectName string
+	Scenario   string
 }
 
 type authActionsTemplateData struct {
@@ -36,74 +50,379 @@ type authActionsTemplateData struct {
 	Schemes []codegen.AuthScheme
 }
 
-type bodyTemplateData struct {
-	Body *codegen.BodySchema
+// maxColumns is the longest line the scalafmt of the project template leaves in
+// one piece.
+const maxColumns = 128
+
+// expression is a piece of Scala: a call with arguments, or a text that is not
+// broken into lines.
+type expression struct {
+	text string
+	call bool
+	args []expression
 }
 
-func buildRequestTemplateData(spec *codegen.Spec, request codegen.Request) actionsRequestTemplateData {
-	name := codegen.LowerCamel(request.Name)
-	if name == "" {
-		name = "request"
+func plain(text string) expression {
+	return expression{text: text}
+}
+
+func call(name string, args ...expression) expression {
+	return expression{text: name, call: true, args: args}
+}
+
+// quoted returns a string of Scala with variables.
+func quoted(text fragments) expression {
+	return plain(scalaString(text.String()))
+}
+
+func (e expression) String() string {
+	if !e.call {
+		return e.text
+	}
+	args := make([]string, 0, len(e.args))
+	for _, arg := range e.args {
+		args = append(args, arg.String())
 	}
 
-	lines := []string{
-		fmt.Sprintf("http(%q)", requestLabel(request)),
-		fmt.Sprintf(".%s(%q)", strings.ToLower(request.Method), joinURLPath(spec.BasePath, request.Path)),
-	}
-	lines = append(lines, renderParamLines(request.Params)...)
-	lines = append(lines, renderHeaderLines(request.Headers)...)
+	return e.text + "(" + strings.Join(args, ", ") + ")"
+}
 
-	bodyFile := ""
-	if request.Body != nil {
-		bodyFile = codegen.LowerCamel(request.Name) + ".json"
-		lines = append(lines, fmt.Sprintf(".body(ElFileBody(%q)).asJson", "bodies/"+bodyFile))
-	}
-
-	if statusCode := primaryStatusCode(request.Responses); statusCode != "" {
-		lines = append(lines, fmt.Sprintf(".check(status is %s)", statusCode))
+// format returns the lines of the expression after prefix and before suffix, as
+// scalafmt leaves them: a call that does not fit into a line has every argument
+// on a line of its own.
+func (e expression) format(prefix string, indent int, suffix string) string {
+	line := prefix + e.String() + suffix
+	if !e.call || columns(line) <= maxColumns {
+		return line
 	}
 
-	return actionsRequestTemplateData{
-		Name:     name,
-		Builder:  strings.Join(lines, "\n    "),
-		BodyFile: bodyFile,
-		Comments: request.Comments,
+	var builder strings.Builder
+	builder.WriteString(prefix + e.text + "(\n")
+	for _, arg := range e.args {
+		builder.WriteString(arg.format(strings.Repeat(" ", indent+2), indent+2, ",") + "\n")
+	}
+	builder.WriteString(strings.Repeat(" ", indent) + ")" + suffix)
+
+	return builder.String()
+}
+
+// columns returns the width of a line as the JVM counts it.
+func columns(line string) int {
+	return len(utf16.Encode([]rune(line)))
+}
+
+// formatChain returns the value called name: the first expression and the calls
+// on it, each on its line.
+func formatChain(name string, first expression, calls ...expression) string {
+	lines := []string{first.format("  val "+name+" = ", 2, "")}
+	for _, current := range calls {
+		lines = append(lines, current.format("    .", 4, ""))
+	}
+
+	return strings.Join(lines, "\n")
+}
+
+// requestCode builds the code of one request.
+type requestCode struct {
+	name       string
+	label      string
+	variables  *groupVariables
+	collection collection
+	calls      []pendingCall
+	body       fragments
+	bodyFile   string
+}
+
+// pendingCall is a call whose arguments have variables without a settled name.
+type pendingCall func() expression
+
+// buildRequest reads the parts of a request into variables and calls.
+func buildRequest(spec *codegen.Spec, request codegen.Request, name string, variables *groupVariables, collection collection) *requestCode {
+	request.Path = strings.ReplaceAll(request.Path, "#", "%23")
+	result := &requestCode{
+		name:       name,
+		label:      requestLabel(request),
+		variables:  variables,
+		collection: collection,
+	}
+
+	address := result.address(joinURLPath(spec.BasePath, request.Path), request.Params)
+	result.addMethod(request.Method, address)
+	result.addParams(request)
+	result.addBody(request)
+	result.addCheck(request.Responses)
+
+	return result
+}
+
+// code returns the request as a value of Scala.
+func (r *requestCode) code() string {
+	calls := make([]expression, 0, len(r.calls))
+	for _, current := range r.calls {
+		calls = append(calls, current())
+	}
+
+	return formatChain(r.name, call("http", plain(scalaString(r.label))), calls...)
+}
+
+func (r *requestCode) add(name string, args ...fragments) {
+	r.calls = append(r.calls, func() expression {
+		expressions := make([]expression, 0, len(args))
+		for _, arg := range args {
+			expressions = append(expressions, quoted(arg))
+		}
+		return call(name, expressions...)
+	})
+}
+
+func (r *requestCode) addPlain(text string) {
+	r.calls = append(r.calls, func() expression { return plain(text) })
+}
+
+func (r *requestCode) addMethod(method string, address fragments) {
+	switch method {
+	case http.MethodGet, http.MethodPost, http.MethodPut, http.MethodPatch, http.MethodDelete, http.MethodHead, http.MethodOptions:
+		r.add(strings.ToLower(method), address)
+	default:
+		r.add("httpRequest", textOf(method), address)
 	}
 }
 
-func renderParamLines(params []codegen.Param) []string {
-	lines := make([]string, 0, len(params))
-	for _, param := range params {
-		placeholder := scalaPlaceholder(codegen.LowerCamel(param.Name))
+func (r *requestCode) addParams(request codegen.Request) {
+	var cookies fragments
+	for _, param := range request.Params {
 		switch strings.ToLower(param.In) {
 		case "query":
-			lines = append(lines, fmt.Sprintf(".queryParam(%q, %q)", param.Name, placeholder))
-		case "formdata":
-			lines = append(lines, fmt.Sprintf(".formParam(%q, %q)", param.Name, placeholder))
+			r.add("queryParam", r.literalText("query", param.Name, param.Name), r.param("query", param))
+		case "cookie":
+			separator := ""
+			if len(cookies) > 0 {
+				separator = "; "
+			}
+			cookies = append(cookies, r.literalText("cookie", param.Name, separator+param.Name+"=")...)
+			cookies = append(cookies, r.param("cookie", param)...)
 		}
 	}
-	return lines
-}
 
-func renderHeaderLines(headers []codegen.Header) []string {
-	lines := make([]string, 0, len(headers))
-	for _, header := range headers {
-		value := header.Value
-		if strings.TrimSpace(value) == "" {
-			value = scalaPlaceholder(codegen.LowerCamel(header.Name))
-		}
-		lines = append(lines, fmt.Sprintf(".header(%q, %q)", header.Name, value))
+	hasContentType := false
+	for _, header := range request.Headers {
+		hasContentType = hasContentType || strings.EqualFold(header.Name, "Content-Type")
+		r.add("header", r.literalText("header", header.Name, header.Name), r.header(header))
 	}
-	return lines
+	if !hasContentType && request.MediaType != "" && request.Body != nil {
+		r.add("header", textOf("Content-Type"), r.literalText("header", "Content-Type", request.MediaType))
+	}
+	if len(cookies) > 0 {
+		r.add("header", textOf("Cookie"), cookies)
+	}
 }
 
-func primaryStatusCode(responses []codegen.Response) string {
+func (r *requestCode) addBody(request codegen.Request) {
+	if codegen.IsForm(request.MediaType) {
+		r.addForm(request)
+		return
+	}
+	if request.Body == nil {
+		return
+	}
+
+	isJSON := codegen.IsJSON(request.MediaType)
+	switch {
+	case request.Body.Raw != "":
+		r.body = r.recordedBody(request.Body, isJSON)
+	case isJSON:
+		r.body = r.describedBody(request.Body)
+	default:
+		text := fragments{{variable: r.textBody(request.Body)}}
+		r.calls = append(r.calls, func() expression { return call("body", call("StringBody", quoted(text))) })
+		return
+	}
+
+	r.bodyFile = r.name + ".txt"
+	if isJSON {
+		r.bodyFile = r.name + ".json"
+	}
+	r.calls = append(r.calls, func() expression {
+		return call("body", call("ElFileBody", plain(scalaString(path.Join("bodies", r.bodyFile)))))
+	})
+	if isJSON {
+		r.addPlain("asJson")
+	}
+}
+
+func (r *requestCode) addForm(request codegen.Request) {
+	multipart := codegen.BaseMediaType(request.MediaType) == codegen.MediaTypeMultipart
+	for _, param := range request.Params {
+		if !strings.EqualFold(param.In, "formData") {
+			continue
+		}
+		method := "formParam"
+		if multipart && param.Type == typeFile {
+			method = "formUpload"
+		}
+		r.add(method, r.literalText("form", param.Name, param.Name), r.param("form", param))
+	}
+	if multipart {
+		r.addPlain("asMultipartForm")
+		return
+	}
+	r.addPlain("asFormUrlEncoded")
+}
+
+func (r *requestCode) addCheck(responses []codegen.Response) {
+	status := expectedStatus(responses)
+	if status == 0 {
+		return
+	}
+	if status/100 == 3 {
+		r.addPlain("disableFollowRedirect")
+	}
+	r.addPlain("check(status is " + strconv.Itoa(status) + ")")
+}
+
+// expectedStatus returns the recorded status, or else the first success the
+// specification describes, or else the first redirect, or 0.
+func expectedStatus(responses []codegen.Response) int {
+	redirect := 0
 	for _, response := range responses {
-		if _, err := strconv.Atoi(response.StatusCode); err == nil {
-			return response.StatusCode
+		status, err := strconv.Atoi(response.StatusCode)
+		if err != nil {
+			continue
+		}
+		if response.Recorded || status/100 == 2 {
+			return status
+		}
+		if status/100 == 3 && redirect == 0 {
+			redirect = status
 		}
 	}
-	return ""
+
+	return redirect
+}
+
+// param returns the value of a parameter.
+func (r *requestCode) param(in string, param codegen.Param) fragments {
+	return r.textIn(part{
+		request: r.label, in: in, label: param.Name, key: param.Name, name: codegen.LowerCamel(param.Name),
+		typ: param.Type, format: param.Format, value: param.Value, minimum: param.Minimum, maximum: param.Maximum, secret: param.Secret,
+	}, param.Value)
+}
+
+// header returns the value of a header. The recorded type of a content stays in
+// the code: the content and its type go together.
+func (r *requestCode) header(header codegen.Header) fragments {
+	p := part{
+		request: r.label, in: "header", label: header.Name, key: header.Name, name: codegen.LowerCamel(header.Name),
+		typ: header.Type, format: header.Format, value: header.Value, minimum: header.Minimum, maximum: header.Maximum,
+		secret: header.Secret, hint: header.Hint,
+	}
+	if strings.EqualFold(header.Name, "Content-Type") && p.isRecorded() {
+		return r.replaceReferences(p, header.Value)
+	}
+
+	return r.textIn(p, header.Value)
+}
+
+// authorizationSchemes are the words before a secret that are no secret.
+var authorizationSchemes = setOf("", "basic", "bearer", "token")
+
+// textIn returns the value of a part: one variable, or the text of a collection
+// with the variables it names.
+func (r *requestCode) textIn(p part, value codegen.Value) fragments {
+	if value.Origin != codegen.OriginVariable || !referencePattern.MatchString(value.Text) {
+		return fragments{{variable: r.variables.use(r.name, p)}}
+	}
+
+	around := strings.ToLower(strings.TrimSpace(referencePattern.ReplaceAllString(value.Text, "")))
+	if _, known := authorizationSchemes[around]; !known && (p.secret || isSecretName(p.key)) {
+		p.secret, p.value = true, codegen.Value{}
+		return fragments{{variable: r.variables.use(r.name, p)}}
+	}
+
+	return r.replaceReferences(p, value)
+}
+
+// text returns a text of the specification that is no value of one variable.
+func (r *requestCode) text(in string, label string, value codegen.Value) fragments {
+	return r.replaceReferences(part{request: r.label, in: in, label: label, key: label}, value)
+}
+
+// literalText returns a text that stays in the code.
+func (r *requestCode) literalText(in string, label string, text string) fragments {
+	return r.text(in, label, codegen.Value{Text: text, Origin: codegen.OriginRecorded})
+}
+
+// replaceReferences returns a text with variables: those a collection names, and
+// the one that stands for the start of an expression of Gatling, which the text
+// has as it is.
+func (r *requestCode) replaceReferences(p part, value codegen.Value) fragments {
+	p.value.Origin = value.Origin
+	var result fragments
+	rest := value.Text
+	for value.Origin == codegen.OriginVariable {
+		match := referencePattern.FindStringSubmatchIndex(rest)
+		if match == nil {
+			break
+		}
+		result = append(result, r.escapeExpressions(p, rest[:match[0]])...)
+		result = append(result, fragment{variable: r.reference(p, rest[match[2]:match[3]])})
+		rest = rest[match[1]:]
+	}
+
+	return append(result, r.escapeExpressions(p, rest)...)
+}
+
+func (r *requestCode) escapeExpressions(p part, text string) fragments {
+	var result fragments
+	for {
+		before, after, found := strings.Cut(text, expressionStart)
+		result = append(result, fragment{text: before})
+		if !found {
+			return result
+		}
+		p.name, p.key, p.typ, p.format, p.secret = "expressionStart", "", typeString, "", false
+		p.value.Text = expressionStart
+		result = append(result, fragment{variable: r.variables.use(r.name, p)})
+		text = after
+	}
+}
+
+// reference returns the variable of a collection called name, used in p.
+func (r *requestCode) reference(p part, name string) *variable {
+	p.name, p.key, p.typ, p.format = codegen.LowerCamel(name), name, typeString, ""
+	p.value, p.secret = r.collection.resolve(name)
+	p.hint = ""
+	p.undefined = p.value.Origin == ""
+
+	return r.variables.use(r.name, p)
+}
+
+var pathParameterPattern = regexp.MustCompile(`\{([^{}]*)\}`)
+
+// address returns the path of a request with a variable for every parameter. A
+// parameter the specification does not describe has no value.
+func (r *requestCode) address(text string, params []codegen.Param) fragments {
+	var result fragments
+	for {
+		match := pathParameterPattern.FindStringSubmatchIndex(text)
+		if match == nil {
+			return append(result, r.literalText("path", "", text)...)
+		}
+		name := text[match[2]:match[3]]
+		result = append(result, r.literalText("path", "", text[:match[0]])...)
+		result = append(result, r.param("path", pathParam(name, params))...)
+		text = text[match[1]:]
+	}
+}
+
+func pathParam(name string, params []codegen.Param) codegen.Param {
+	for _, param := range params {
+		if param.In == "path" && param.Name == name {
+			return param
+		}
+	}
+
+	return codegen.Param{Name: name, In: "path", Type: typeString}
 }
 
 func joinURLPath(basePath string, requestPath string) string {
@@ -112,172 +431,22 @@ func joinURLPath(basePath string, requestPath string) string {
 
 	switch {
 	case basePath == "":
-		return rewritePathPlaceholders(requestPath)
+		return requestPath
 	case requestPath == "":
-		return rewritePathPlaceholders(basePath)
+		return basePath
 	default:
-		return rewritePathPlaceholders(strings.TrimRight(basePath, "/") + "/" + strings.TrimLeft(requestPath, "/"))
+		return strings.TrimRight(basePath, "/") + "/" + strings.TrimLeft(requestPath, "/")
 	}
-}
-
-func rewritePathPlaceholders(value string) string {
-	return pathParamReplacer(strings.TrimSpace(value))
-}
-
-func pathParamReplacer(value string) string {
-	var builder strings.Builder
-	for i := 0; i < len(value); i++ {
-		if value[i] == '{' {
-			if i > 0 && value[i-1] == '$' {
-				builder.WriteByte(value[i])
-				continue
-			}
-			end := strings.IndexByte(value[i:], '}')
-			if end > 0 {
-				name := value[i+1 : i+end]
-				builder.WriteString(scalaPlaceholder(codegen.LowerCamel(name)))
-				i += end
-				continue
-			}
-		}
-		builder.WriteByte(value[i])
-	}
-	return builder.String()
-}
-
-func renderBodyTemplate(body *codegen.BodySchema) string {
-	if body == nil {
-		return "{}"
-	}
-	if strings.TrimSpace(body.Raw) != "" {
-		return renderRawBody(body.Raw)
-	}
-	return renderBodyValue(body, nil, 0)
-}
-
-func renderRawBody(raw string) string {
-	trimmed := strings.TrimSpace(raw)
-	if trimmed == "" {
-		return "{}"
-	}
-
-	var compact bytes.Buffer
-	if err := json.Compact(&compact, []byte(trimmed)); err != nil {
-		return trimmed
-	}
-
-	var pretty bytes.Buffer
-	if err := json.Indent(&pretty, compact.Bytes(), "", "  "); err != nil {
-		return compact.String()
-	}
-
-	return pretty.String()
-}
-
-func renderBodyValue(schema *codegen.BodySchema, path []string, indent int) string {
-	if schema == nil {
-		return "null"
-	}
-
-	switch strings.ToLower(schema.Type) {
-	case "object":
-		return renderBodyObject(schema, path, indent)
-	case "array":
-		return renderBodyArray(schema, path, indent)
-	case "integer", "number":
-		return scalaPlaceholder(flattenPlaceholder(path))
-	case "boolean":
-		return scalaPlaceholder(flattenPlaceholder(path))
-	default:
-		return fmt.Sprintf("%q", scalaPlaceholder(flattenPlaceholder(path)))
-	}
-}
-
-func renderBodyObject(schema *codegen.BodySchema, path []string, indent int) string {
-	if len(schema.Fields) == 0 {
-		return "{}"
-	}
-
-	lines := make([]string, 0, len(schema.Fields)+2)
-	lines = append(lines, "{")
-	for i, field := range schema.Fields {
-		fieldPath := appendPath(path, field.Name)
-		value := renderBodyValue(&field, fieldPath, indent+2)
-		line := strings.Repeat(" ", indent+2) + fmt.Sprintf("%q: %s", field.Name, value)
-		if i < len(schema.Fields)-1 {
-			line += ","
-		}
-		lines = append(lines, line)
-	}
-	lines = append(lines, strings.Repeat(" ", indent)+"}")
-	return strings.Join(lines, "\n")
-}
-
-func renderBodyArray(schema *codegen.BodySchema, path []string, indent int) string {
-	if schema.Items == nil {
-		return "[]"
-	}
-
-	itemValue := renderBodyValue(schema.Items, appendPath(path, "item"), indent+2)
-	lines := []string{
-		"[",
-		strings.Repeat(" ", indent+2) + itemValue,
-		strings.Repeat(" ", indent) + "]",
-	}
-	return strings.Join(lines, "\n")
-}
-
-func appendPath(path []string, part string) []string {
-	part = strings.TrimSpace(part)
-	if part == "" {
-		return append([]string{}, path...)
-	}
-	next := append([]string{}, path...)
-	next = append(next, part)
-	return next
-}
-
-func flattenPlaceholder(parts []string) string {
-	filtered := make([]string, 0, len(parts))
-	for _, part := range parts {
-		part = codegen.LowerCamel(part)
-		if part != "" {
-			filtered = append(filtered, part)
-		}
-	}
-	if len(filtered) == 0 {
-		return "value"
-	}
-
-	result := filtered[0]
-	for _, part := range filtered[1:] {
-		result += strings.ToUpper(part[:1]) + part[1:]
-	}
-	return result
 }
 
 func requestLabel(request codegen.Request) string {
 	return strings.TrimSpace(request.Method) + " " + strings.TrimSpace(request.Path)
 }
 
-func scalaPlaceholder(name string) string {
-	if strings.TrimSpace(name) == "" {
-		name = "value"
-	}
-	return "${" + name + "}"
-}
-
 func pascalCase(value string) string {
-	words := codegen.SplitWords(value)
-	if len(words) == 0 {
-		return ""
-	}
-
 	var builder strings.Builder
-	for _, word := range words {
-		lower := strings.ToLower(word)
-		builder.WriteString(strings.ToUpper(lower[:1]))
-		builder.WriteString(lower[1:])
+	for _, word := range codegen.SplitWords(value) {
+		builder.WriteString(codegen.UpperFirst(strings.ToLower(word)))
 	}
 	return builder.String()
 }

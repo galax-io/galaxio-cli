@@ -52,7 +52,7 @@ func TestWriteFileWithStrategySuffixCreatesGeneratedSibling(t *testing.T) {
 	if err != nil {
 		t.Fatalf("WriteFileWithStrategy() error = %v", err)
 	}
-	if result.WrittenPath != filepath.Join(filepath.Dir(target), "PetsActions.generated.scala") {
+	if result.WrittenPath != filepath.Join(filepath.Dir(target), "PetsActions.scala.generated") {
 		t.Fatalf("unexpected written path %#v", result)
 	}
 	assertFileEquals(t, target, "existing")
@@ -375,5 +375,20 @@ func assertFileEquals(t *testing.T, path string, want string) {
 	}
 	if string(payload) != want {
 		t.Fatalf("expected %q, got %q", want, payload)
+	}
+}
+
+func TestGeneratedSiblingPathKeepsScalaCopiesOutOfTheBuild(t *testing.T) {
+	t.Parallel()
+
+	for path, want := range map[string]string{
+		"cases/PetsActions.scala":      "cases/PetsActions.scala.generated",
+		"resources/bodies/create.json": "resources/bodies/create.generated.json",
+		"build.sbt":                    "build.generated.sbt",
+		"LICENSE":                      "LICENSE.generated",
+	} {
+		if got := generatedSiblingPath(path); got != want {
+			t.Errorf("generatedSiblingPath(%q) = %q, want %q", path, got, want)
+		}
 	}
 }

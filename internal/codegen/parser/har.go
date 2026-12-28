@@ -4,8 +4,13 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
+	"mime"
+	"mime/multipart"
 	"net/url"
 	"path"
+	"slices"
+	"strconv"
 	"strings"
 	"unicode"
 
@@ -44,22 +49,29 @@ func (p *HARParser) Parse(_ context.Context, data []byte) (*codegen.Spec, error)
 	}
 
 	requests := make([]codegen.Request, 0, len(doc.Log.Entries))
-	groupName := ""
-	nameCounts := make(map[string]int)
+	groupName, host := "", ""
 	for _, entry := range doc.Log.Entries {
 		if !p.includeStatic && isStaticHAREntry(entry) {
 			continue
 		}
 
-		request, err := buildHARRequest(entry, nameCounts)
+		request, err := buildHARRequest(entry)
 		if err != nil {
 			return nil, err
 		}
 		if request.Name == "" {
 			continue
 		}
+		current := harHost(entry.Request.URL)
 		if groupName == "" {
-			groupName = harGroupName(entry.Request.URL)
+			groupName, host = harGroupName(entry.Request.URL), current
+		}
+		if current != host {
+			spec.Warnings = append(spec.Warnings,
+				fmt.Sprintf("%s %s: recorded on %s, will be sent to baseUrl", request.Method, request.Path, current))
+		}
+		if codegen.IsForm(request.MediaType) && !slices.ContainsFunc(request.Params, isFormField) {
+			spec.Warnings = append(spec.Warnings, fmt.Sprintf("%s %s: the form has no fields and is not generated", request.Method, request.Path))
 		}
 		requests = append(requests, request)
 	}
@@ -111,8 +123,15 @@ type harResponse struct {
 }
 
 type harPostData struct {
-	MimeType string `json:"mimeType"`
-	Text     string `json:"text"`
+	MimeType string         `json:"mimeType"`
+	Text     string         `json:"text"`
+	Params   []harPostParam `json:"params"`
+}
+
+type harPostParam struct {
+	Name     string `json:"name"`
+	Value    string `json:"value"`
+	FileName string `json:"fileName"`
 }
 
 type harContent struct {
@@ -138,45 +157,37 @@ func firstHARPageTitle(pages []harPage) string {
 	return ""
 }
 
-func buildHARRequest(entry harEntry, nameCounts map[string]int) (codegen.Request, error) {
+func buildHARRequest(entry harEntry) (codegen.Request, error) {
 	parsedURL, err := url.Parse(entry.Request.URL)
 	if err != nil {
 		return codegen.Request{}, fmt.Errorf("parse har request url %q: %w", entry.Request.URL, err)
 	}
 
-	baseName := harRequestName(entry.Request.Method, parsedURL.Path)
-	nameCounts[baseName]++
-	requestName := baseName
-	if nameCounts[baseName] > 1 {
-		requestName = fmt.Sprintf("%s%d", baseName, nameCounts[baseName])
-	}
-
 	request := codegen.Request{
 		Method:  strings.ToUpper(entry.Request.Method),
 		Path:    parsedURL.EscapedPath(),
-		Name:    requestName,
+		Name:    harRequestName(entry.Request.Method, parsedURL.Path),
 		Summary: strings.TrimSpace(entry.Request.Method) + " " + parsedURL.EscapedPath(),
 	}
 	if request.Path == "" {
 		request.Path = "/"
 	}
 
-	request.Headers = harHeaders(entry.Request.Headers, entry.Request.Cookies)
-	request.Params = harParams(entry.Request.QueryString)
-	if body := harBodySchema(entry.Request.PostData); body != nil {
-		request.Body = body
-	}
+	request.Headers = harHeaders(entry.Request.Headers)
+	request.Params = append(harQuery(parsedURL, entry.Request.QueryString), secretCookies(harCookieHeader(entry.Request))...)
+	addHARContent(&request, entry.Request.PostData)
 	if entry.Response.Status > 0 {
 		request.Responses = []codegen.Response{{
-			StatusCode: fmt.Sprintf("%d", entry.Response.Status),
+			StatusCode: strconv.Itoa(entry.Response.Status),
+			Recorded:   true,
 		}}
 	}
 
 	return request, nil
 }
 
-func harHeaders(headers []harNameValue, cookies []harCookie) []codegen.Header {
-	result := make([]codegen.Header, 0, len(headers)+1)
+func harHeaders(headers []harNameValue) []codegen.Header {
+	result := make([]codegen.Header, 0, len(headers))
 	seen := make(map[string]struct{})
 	for _, header := range headers {
 		name := strings.TrimSpace(header.Name)
@@ -195,16 +206,10 @@ func harHeaders(headers []harNameValue, cookies []harCookie) []codegen.Header {
 
 		result = append(result, codegen.Header{
 			Name:  name,
-			Value: value,
+			Type:  "string",
+			Value: codegen.Value{Text: value, Origin: codegen.OriginRecorded},
 		})
 		seen[lowerName] = struct{}{}
-	}
-
-	if cookieValue := harCookieHeader(cookies); cookieValue != "" {
-		result = append(result, codegen.Header{
-			Name:  "Cookie",
-			Value: cookieValue,
-		})
 	}
 
 	return result
@@ -219,53 +224,112 @@ func shouldSkipHARHeader(name string) bool {
 	}
 }
 
-func harCookieHeader(cookies []harCookie) string {
-	parts := make([]string, 0, len(cookies))
-	for _, cookie := range cookies {
-		name := strings.TrimSpace(cookie.Name)
-		if name == "" {
-			continue
+// harCookieHeader returns the cookies of a request as the header has them. Some
+// browsers record only the list, and some only the header.
+func harCookieHeader(request harRequest) string {
+	if len(request.Cookies) == 0 {
+		for _, header := range request.Headers {
+			if strings.EqualFold(strings.TrimSpace(header.Name), "Cookie") {
+				return header.Value
+			}
 		}
-		parts = append(parts, name+"="+cookie.Value)
 	}
-	return strings.Join(parts, "; ")
+	names := make([]string, 0, len(request.Cookies))
+	for _, cookie := range request.Cookies {
+		names = append(names, cookie.Name)
+	}
+
+	return strings.Join(names, "; ")
 }
 
-func harParams(query []harNameValue) []codegen.Param {
-	params := make([]codegen.Param, 0, len(query))
-	for _, param := range query {
-		name := strings.TrimSpace(param.Name)
-		if name == "" {
-			continue
+// harQuery returns the query of the address, or the recorded list without one:
+// the list of some recorders is encoded, and that of others is not.
+func harQuery(address *url.URL, list []harNameValue) []codegen.Param {
+	pairs := decodePairs(address.RawQuery)
+	if len(pairs) == 0 {
+		for _, param := range list {
+			if name := strings.TrimSpace(param.Name); name != "" {
+				pairs = append(pairs, recordedPair{name: name, value: unescape(param.Value, url.PathUnescape)})
+			}
 		}
-		params = append(params, codegen.Param{
-			Name:     name,
-			In:       "query",
-			Type:     "string",
-			Required: true,
-		})
 	}
-	return params
+
+	return recordedParams("query", pairs, codegen.OriginRecorded)
 }
 
-func harBodySchema(postData *harPostData) *codegen.BodySchema {
-	if postData == nil || strings.TrimSpace(postData.Text) == "" {
+// addHARContent adds what a request posts: the fields of a form as parameters,
+// anything else as a body.
+func addHARContent(request *codegen.Request, postData *harPostData) {
+	if postData == nil {
+		return
+	}
+
+	mediaType := recordedMediaType(postData.MimeType, request.Headers, strings.TrimSpace(postData.Text))
+	if !codegen.IsForm(mediaType) {
+		request.Body = recordedBody(postData.Text, codegen.OriginRecorded)
+		if request.Body != nil {
+			request.MediaType = mediaType
+		}
+		return
+	}
+
+	request.MediaType = mediaType
+	pairs := harForm(mediaType, postData)
+	request.Params = append(request.Params, recordedParams("formData", pairs, codegen.OriginRecorded)...)
+}
+
+// harForm returns the fields of a form. The parameters of a form that is encoded
+// may be recorded encoded or not; its text, where it has the same fields, is
+// always encoded.
+func harForm(mediaType string, postData *harPostData) []recordedPair {
+	var pairs []recordedPair
+	inParts := codegen.BaseMediaType(mediaType) == codegen.MediaTypeMultipart
+	for _, param := range postData.Params {
+		if param.Name == "" {
+			continue
+		}
+		pair := recordedPair{name: param.Name, value: param.Value, file: param.FileName != ""}
+		if !inParts {
+			pair.name, pair.value = unescape(param.Name, url.PathUnescape), unescape(param.Value, url.PathUnescape)
+		}
+		pairs = append(pairs, pair)
+	}
+	if inParts {
+		if len(pairs) == 0 {
+			return multipartPairs(mediaType, postData.Text)
+		}
+		return pairs
+	}
+
+	encoded := decodePairs(postData.Text)
+	sameName := func(a, b recordedPair) bool { return a.name == b.name }
+	if len(pairs) == 0 || slices.EqualFunc(pairs, encoded, sameName) {
+		return encoded
+	}
+
+	return pairs
+}
+
+// multipartPairs returns the fields of the text of a form of parts, as many as
+// can be read.
+func multipartPairs(mediaType string, text string) []recordedPair {
+	_, params, err := mime.ParseMediaType(mediaType)
+	if err != nil {
 		return nil
 	}
 
-	bodyType := "string"
-	trimmed := strings.TrimSpace(postData.Text)
-	if strings.HasPrefix(trimmed, "{") {
-		bodyType = "object"
-	}
-	if strings.HasPrefix(trimmed, "[") {
-		bodyType = "array"
-	}
-
-	return &codegen.BodySchema{
-		Type:     bodyType,
-		Required: true,
-		Raw:      trimmed,
+	var pairs []recordedPair
+	reader := multipart.NewReader(strings.NewReader(text), params["boundary"])
+	for {
+		part, err := reader.NextPart()
+		if err != nil {
+			return pairs
+		}
+		value, err := io.ReadAll(part)
+		if err != nil {
+			return pairs
+		}
+		pairs = append(pairs, recordedPair{name: part.FormName(), value: string(value), file: part.FileName() != ""})
 	}
 }
 
@@ -297,6 +361,20 @@ func isStaticHAREntry(entry harEntry) bool {
 	default:
 		return false
 	}
+}
+
+func isFormField(param codegen.Param) bool {
+	return param.In == "formData"
+}
+
+// harHost returns the host of an address with its port.
+func harHost(rawURL string) string {
+	parsedURL, err := url.Parse(rawURL)
+	if err != nil {
+		return ""
+	}
+
+	return parsedURL.Host
 }
 
 func harGroupName(rawURL string) string {
@@ -356,37 +434,8 @@ func isNumericHARSegment(value string) bool {
 	return value != ""
 }
 
+// lowerCamelHAR names a request or a group after a part of an address. An
+// address is no identifier, so the case of its letters separates no words.
 func lowerCamelHAR(value string) string {
-	words := splitHARWords(value)
-	if len(words) == 0 {
-		return ""
-	}
-
-	for i := range words {
-		words[i] = strings.ToLower(words[i])
-	}
-
-	result := words[0]
-	for _, word := range words[1:] {
-		result += strings.ToUpper(word[:1]) + word[1:]
-	}
-	return result
-}
-
-func splitHARWords(value string) []string {
-	replacer := strings.NewReplacer("/", " ", "-", " ", "_", " ", ".", " ", ":", " ")
-	value = replacer.Replace(value)
-
-	parts := strings.FieldsFunc(value, func(r rune) bool {
-		return unicode.IsSpace(r) || unicode.IsPunct(r)
-	})
-
-	words := make([]string, 0, len(parts))
-	for _, part := range parts {
-		part = strings.TrimSpace(part)
-		if part != "" {
-			words = append(words, part)
-		}
-	}
-	return words
+	return codegen.LowerCamel(strings.ToLower(value))
 }

@@ -1,13 +1,13 @@
 {
-  "name": "${name}",
+  "name": #{name.jsonStringify()},
   "category": {
-    "id": ${categoryId},
-    "name": "${categoryName}"
+    "id": #{categoryId},
+    "name": #{categoryName.jsonStringify()}
   },
   "tags": [
     {
-      "id": ${tagsItemId},
-      "name": "${tagsItemName}"
+      "id": #{tagsItemId},
+      "name": #{tagsItemName.jsonStringify()}
     }
   ]
 }

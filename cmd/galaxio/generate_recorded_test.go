@@ -1,0 +1,149 @@
+package main
+
+import (
+	"strings"
+	"testing"
+)
+
+const (
+	harFormInput      = samples + "har-form.json"
+	postmanFormsInput = samples + "postman-forms.json"
+)
+
+func TestGenerateHARSendsTheRecordedValues(t *testing.T) {
+	isolateCLI(t)
+
+	files, stderr := generateSources(t, "har", harFormInput)
+
+	assertContains(t, "actions", files["cases/ShopExampleComActions.scala"],
+		`  val getAnythingOrders = http("GET /anything/orders")
+    .get("/anything/orders")
+    .queryParam("status", "#{status}")
+    .queryParam("limit", "#{limit}")
+    .queryParam("tag", "#{tag}")
+    .queryParam("tag", "#{getAnythingOrdersTag}")
+    .header("Accept", "#{accept}")
+    .header("Authorization", "#{authorization}")
+    .header("Cookie", "sessionid=#{sessionid}; theme=#{theme}")
+    .check(status is 200)
+`,
+		`    .formParam("user", "#{user}")
+    .formParam("password", "#{password}")
+    .formParam("csrftoken", "#{csrftoken}")
+    .formParam("note", "#{note}")
+    .asFormUrlEncoded
+    .disableFollowRedirect
+    .check(status is 302)
+`,
+		"    .formParam(\"title\", \"#{title}\")\n    .formUpload(\"photo\", \"#{photo}\")\n    .asMultipartForm\n",
+		"    .header(\"Content-Type\", \"text/plain\")\n    .body(ElFileBody(\"bodies/postAnythingNotes.txt\"))\n    .check(status is 200)\n",
+		"    .check(status is 404)\n")
+	assertContains(t, "values", files["feeders/ShopExampleComFeeder.scala"],
+		"      // GET /anything/orders, query \"status\": recorded in the HAR\n      \"status\" -> \"new one\",\n",
+		"      \"tag\" -> \"a&b\",\n", "      \"getAnythingOrdersTag\" -> \"c\",\n",
+		"      // GET /anything/search, query \"q\": recorded in the HAR\n      \"q\" -> \"café\",\n",
+		"      // POST /status/302/login, form \"note\": recorded in the HAR\n      \"note\" -> \"a b&c=d\",\n",
+		"      // TODO GET /anything/orders, cookie \"sessionid\": a secret, put your own\n      // \"sessionid\" -> \"\",\n",
+		"      // POST /status/302/login, header \"X-Request\": recorded in the HAR\n      \"xRequest\" -> \"login #{1}\",\n")
+	if want := "warning: GET /anything/ping: recorded on auth.example.com, will be sent to baseUrl\n"; stderr != want {
+		t.Errorf("stderr = %q, want %q", stderr, want)
+	}
+}
+
+func TestGenerateHARKeepsARecordedBodyButItsSecrets(t *testing.T) {
+	isolateCLI(t)
+
+	files, _ := generateSources(t, "har", harFormInput)
+
+	const accounts = `{
+  "item": "say \"#{expressionStart}hi}\"",
+  "total": 10.5,
+  "account": {
+    "password": #{accountPassword.jsonStringify()},
+    "name": "anna",
+    "pin": null
+  }
+}
+`
+	if got := files["resources/bodies/postAnythingAccounts.json"]; got != accounts {
+		t.Errorf("body = %q, want %q", got, accounts)
+	}
+	if got, want := files["resources/bodies/postAnythingNotes.txt"], "remember #{expressionStart}this} and ${that}\n"; got != want {
+		t.Errorf("body = %q, want %q", got, want)
+	}
+}
+
+func TestGeneratePostmanSendsTheValuesOfTheCollection(t *testing.T) {
+	isolateCLI(t)
+
+	files, stderr := generateSources(t, "postman", postmanFormsInput)
+
+	assertContains(t, "actions", files["cases/ShopActions.scala"],
+		`  val getOrder = http("GET /anything/orders/{orderId}/items/{itemId}")
+    .get("/anything/orders/#{orderId}/items/#{itemId}")
+`,
+		"    .queryParam(\"page\", \"#{page}\")\n    .queryParam(\"cursor\", \"#{cursor}\")\n    .header(\"X-Trace\", \"trace-#{traceId}\")\n    .header(\"Authorization\", \"Bearer #{jwt}\")\n",
+		"  val aBc = http(\"POST /anything/login\")\n    .post(\"/anything/login\")\n    .header(\"Authorization\", \"Bearer #{jwt}\")\n    .formParam(\"user\", \"#{customer}\")\n    .formParam(\"password\", \"#{password}\")\n    .asFormUrlEncoded\n",
+		"    .formParam(\"title\", \"#{title}\")\n    .formUpload(\"photo\", \"#{photo}\")\n    .formUpload(\"scan\", \"#{scan}\")\n    .asMultipartForm\n",
+		"    .get(\"http://localhost:8080/anything/full/#{id}\")\n    .queryParam(\"api_key\", \"#{apiKey}\")\n",
+		"    .queryParam(\"X-Custom\", \"#{xCustom}\")\n")
+	assertContains(t, "values", files["feeders/ShopFeeder.scala"],
+		"      // GET /anything/orders, query \"status\": value from the collection\n      \"status\" -> \"new\",\n",
+		"      // GET /anything/orders, query \"page\": value from the collection\n      \"page\" -> \"2\",\n",
+		"      // TODO GET /anything/orders, query \"cursor\": the specification has no value\n      // \"cursor\" -> \"\",\n",
+		"      // GET /anything/orders, header \"X-Trace\": value from the collection\n      \"traceId\" -> \"t-1\",\n",
+		"      // GET /anything/orders/{orderId}/items/{itemId}, path \"orderId\": value from the collection\n      \"orderId\" -> \"42\",\n",
+		"      // TODO GET /anything/basic, header \"Authorization\": a secret, put your own, as Basic …\n",
+		"      // TODO GET /anything/orders, header \"Authorization\": a secret, put your own\n",
+		"      // POST /anything/orders, body \"note\": value from the collection\n      \"expressionStart\" -> \"#{\",\n")
+	if got, want := files["resources/bodies/createOrder.json"], `{
+  "sku": #{sku.jsonStringify()},
+  "quantity": #{quantity},
+  "note": "for #{customer} #{expressionStart}x}",
+  "password": #{password.jsonStringify()},
+  "copy": #{jwt.jsonStringify()}
+}
+`; got != want {
+		t.Errorf("body = %q, want %q", got, want)
+	}
+	const warnings = `warning: POST /anything/graphql: the graphql body is not generated
+warning: POST /anything/import: the file body is not generated
+warning: GET /anything/digest: the digest authorization is not generated
+`
+	if stderr != warnings {
+		t.Errorf("stderr = %q, want %q", stderr, warnings)
+	}
+}
+
+func TestGenerateRepeatsNoRecordedSecret(t *testing.T) {
+	isolateCLI(t)
+
+	for _, tt := range []struct {
+		format  string
+		input   string
+		secrets []string
+	}{
+		{format: "har", input: harFormInput, secrets: []string{
+			"har-bearer-value", "har-session-value", "har-theme-value", "har-api-key-value", "har-password-value", "har-csrf-value", "har-body-password",
+		}},
+		{format: "postman", input: postmanFormsInput, secrets: []string{
+			"postman-jwt-value", "postman-body-password", "postman-form-password", "<password>", "postman-api-key-value",
+			"postman-basic-password", "postman-cookie-value", "postman-theme-value", "postman-custom-key",
+		}},
+	} {
+		t.Run(tt.format, func(t *testing.T) {
+			files, stderr := generateSources(t, tt.format, tt.input)
+
+			for _, secret := range tt.secrets {
+				for path, content := range files {
+					if strings.Contains(content, secret) {
+						t.Errorf("%s has the secret %s", path, secret)
+					}
+				}
+				if strings.Contains(stderr, secret) {
+					t.Errorf("stderr has the secret %s", secret)
+				}
+			}
+		})
+	}
+}

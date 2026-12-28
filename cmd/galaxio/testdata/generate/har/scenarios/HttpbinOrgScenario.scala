@@ -1,7 +1,7 @@
 package com.example.perf.scenarios
 
 import io.gatling.core.Predef._
-import io.gatling.core.structure.ScenarioBuilder
+import io.gatling.core.structure.{ChainBuilder, ScenarioBuilder}
 import com.example.perf.cases._
 
 object HttpbinOrgScenario {
@@ -10,7 +10,9 @@ object HttpbinOrgScenario {
 
 class HttpbinOrgScenario {
 
+  val chain: ChainBuilder = exec(HttpbinOrgActions.getGet)
+
   val scn: ScenarioBuilder = scenario("HttpbinOrg Scenario")
-    .exec(HttpbinOrgActions.getGet)
+    .exec(chain)
 
 }

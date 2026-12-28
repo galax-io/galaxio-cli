@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/galax-io/galaxio-cli/internal/codegen"
@@ -493,4 +494,91 @@ func findAuthScheme(t *testing.T, spec *codegen.Spec, key string) codegen.AuthSc
 
 	t.Fatalf("expected auth scheme %q to exist", key)
 	return codegen.AuthScheme{}
+}
+
+// parseBodySchema parses a document with one request, whose JSON body is root,
+// and returns the body.
+func parseBodySchema(t *testing.T, root string, schemas string) *codegen.BodySchema {
+	t.Helper()
+
+	spec, err := NewSwaggerParser().Parse(context.Background(), []byte(`{"openapi":"3.0.3","info":{"title":"Nodes","version":"1"},`+
+		`"paths":{"/nodes":{"post":{"operationId":"createNode","requestBody":{"content":{"application/json":{"schema":`+root+`}}},`+
+		`"responses":{"200":{"description":"OK"}}}}},"components":{"schemas":`+schemas+`}}`))
+	if err != nil {
+		t.Fatalf("Parse() error = %v", err)
+	}
+
+	return spec.Groups[0].Requests[0].Body
+}
+
+// fieldPaths lists the leaves of a body as paths.
+func fieldPaths(body *codegen.BodySchema, prefix string) []string {
+	switch {
+	case body == nil:
+		return nil
+	case body.Items != nil:
+		return fieldPaths(body.Items, prefix+"[]")
+	case len(body.Fields) == 0:
+		return []string{prefix}
+	}
+
+	var paths []string
+	for _, field := range body.Fields {
+		paths = append(paths, fieldPaths(&field, strings.TrimPrefix(prefix+"."+field.Name, "."))...)
+	}
+
+	return paths
+}
+
+func TestSwaggerParserParseCutsARecursiveSchemaAtItsFirstRepeat(t *testing.T) {
+	t.Parallel()
+
+	const node = `{"$ref":"#/components/schemas/Node"}`
+
+	for _, tt := range []struct {
+		name    string
+		schemas string
+		want    []string
+	}{
+		{
+			name:    "through a property",
+			schemas: `{"Node":{"type":"object","properties":{"name":{"type":"string"},"parent":` + node + `}}}`,
+			want:    []string{"name"},
+		},
+		{
+			name:    "through an array",
+			schemas: `{"Node":{"type":"object","properties":{"name":{"type":"string"},"children":{"type":"array","items":` + node + `}}}}`,
+			want:    []string{"name"},
+		},
+		{
+			name: "through two schemas",
+			schemas: `{"Node":{"type":"object","properties":{"name":{"type":"string"},"owner":{"$ref":"#/components/schemas/Owner"}}},` +
+				`"Owner":{"type":"object","properties":{"login":{"type":"string"},"node":` + node + `}}}`,
+			want: []string{"name", "owner.login"},
+		},
+		{
+			name:    "through a required property",
+			schemas: `{"Node":{"type":"object","required":["parent"],"properties":{"name":{"type":"string"},"parent":` + node + `}}}`,
+			want:    []string{"name"},
+		},
+		{
+			name:    "through nothing but itself",
+			schemas: `{"Node":{"type":"array","items":` + node + `}}`,
+			want:    []string{""},
+		},
+		{
+			name: "but not a schema of two neighbours",
+			schemas: `{"Node":{"type":"object","properties":{"left":{"$ref":"#/components/schemas/Leaf"},"right":{"$ref":"#/components/schemas/Leaf"}}},` +
+				`"Leaf":{"type":"object","properties":{"title":{"type":"string"}}}}`,
+			want: []string{"left.title", "right.title"},
+		},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			if got := fieldPaths(parseBodySchema(t, node, tt.schemas), ""); !slices.Equal(got, tt.want) {
+				t.Errorf("fields = %q, want %q", got, tt.want)
+			}
+		})
+	}
 }

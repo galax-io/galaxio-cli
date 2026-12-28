@@ -54,7 +54,7 @@ func TestGenerateHARWritesFilesAndPrintsSummary(t *testing.T) {
 	payload := string(actions)
 	for _, want := range []string{
 		`package org.example.har.cases`,
-		`.body(ElFileBody("bodies/postPost.json")).asJson`,
+		".body(ElFileBody(\"bodies/postPost.json\"))\n    .asJson",
 	} {
 		if !strings.Contains(payload, want) {
 			t.Fatalf("expected actions file to contain %q, got %q", want, payload)

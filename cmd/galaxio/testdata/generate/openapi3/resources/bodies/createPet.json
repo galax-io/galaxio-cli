@@ -1,7 +1,7 @@
 {
-  "name": "${name}",
-  "tag": "${tag}",
+  "name": #{name.jsonStringify()},
+  "tag": #{tag.jsonStringify()},
   "metadata": {
-    "nickname": "${metadataNickname}"
+    "nickname": #{metadataNickname.jsonStringify()}
   }
 }

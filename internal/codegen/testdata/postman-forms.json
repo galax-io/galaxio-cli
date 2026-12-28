@@ -1,0 +1,418 @@
+{
+  "info": {
+    "name": "Shop",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "auth": {
+    "type": "bearer",
+    "bearer": [
+      {
+        "key": "token",
+        "value": "{{jwt}}",
+        "type": "string"
+      }
+    ]
+  },
+  "variable": [
+    {
+      "key": "baseUrl",
+      "value": "https://shop.example.com"
+    },
+    {
+      "key": "page",
+      "value": "2"
+    },
+    {
+      "key": "traceId",
+      "value": "{{prefix}}-1"
+    },
+    {
+      "key": "prefix",
+      "value": "t"
+    },
+    {
+      "key": "customer",
+      "value": "anna"
+    },
+    {
+      "key": "sku",
+      "value": "s-1"
+    },
+    {
+      "key": "jwt",
+      "value": "postman-jwt-value"
+    }
+  ],
+  "item": [
+    {
+      "name": "Shop",
+      "item": [
+        {
+          "name": "List orders",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-Trace",
+                "value": "trace-{{traceId}}"
+              },
+              {
+                "key": "X-Off",
+                "value": "off",
+                "disabled": true
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/anything/orders?status=new&page={{page}}&debug=1&cursor={{cursor}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "anything",
+                "orders"
+              ],
+              "query": [
+                {
+                  "key": "status",
+                  "value": "new"
+                },
+                {
+                  "key": "page",
+                  "value": "{{page}}"
+                },
+                {
+                  "key": "debug",
+                  "value": "1",
+                  "disabled": true
+                },
+                {
+                  "key": "cursor",
+                  "value": "{{cursor}}"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Get order",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/anything/orders/:orderId/items/{{itemId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "anything",
+                "orders",
+                ":orderId",
+                "items",
+                "{{itemId}}"
+              ],
+              "variable": [
+                {
+                  "key": "orderId",
+                  "value": "42"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Create order",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/anything/orders",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "anything",
+                "orders"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"sku\": \"{{sku}}\",\n  \"quantity\": {{quantity}},\n  \"note\": \"for {{customer}} #{x}\",\n  \"password\": \"postman-body-password\",\n  \"copy\": \"{{jwt}}\"\n}"
+            }
+          }
+        },
+        {
+          "name": "a > b = c",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/anything/login",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "anything",
+                "login"
+              ]
+            },
+            "body": {
+              "mode": "urlencoded",
+              "urlencoded": [
+                {
+                  "key": "user",
+                  "value": "{{customer}}"
+                },
+                {
+                  "key": "password",
+                  "value": "postman-form-password"
+                },
+                {
+                  "key": "old",
+                  "value": "1",
+                  "disabled": true
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Upload avatar",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/anything/avatar",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "anything",
+                "avatar"
+              ]
+            },
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "title",
+                  "value": "Me",
+                  "type": "text"
+                },
+                {
+                  "key": "photo",
+                  "type": "file",
+                  "src": "/home/anna/me.png"
+                },
+                {
+                  "key": "scan",
+                  "type": "file",
+                  "src": [
+                    "/a.png",
+                    "/b.png"
+                  ]
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Search",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/anything/graphql",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "anything",
+                "graphql"
+              ]
+            },
+            "body": {
+              "mode": "graphql",
+              "graphql": {
+                "query": "{ orders { id } }",
+                "variables": ""
+              }
+            }
+          }
+        },
+        {
+          "name": "Import",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/anything/import",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "anything",
+                "import"
+              ]
+            },
+            "body": {
+              "mode": "file",
+              "file": {
+                "src": "/a.csv"
+              }
+            }
+          }
+        },
+        {
+          "name": "Full address",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "http://anna:<password>@localhost:8080/anything/full/:id?api_key=postman-api-key-value&q=x#top",
+              "protocol": "http",
+              "host": [
+                "localhost"
+              ],
+              "port": "8080",
+              "path": [
+                "anything",
+                "full",
+                ":id"
+              ],
+              "query": [
+                {
+                  "key": "api_key",
+                  "value": "postman-api-key-value"
+                },
+                {
+                  "key": "q",
+                  "value": "x"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "With basic",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/anything/basic",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "anything",
+                "basic"
+              ]
+            },
+            "auth": {
+              "type": "basic",
+              "basic": [
+                {
+                  "key": "username",
+                  "value": "anna"
+                },
+                {
+                  "key": "password",
+                  "value": "postman-basic-password"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "With key",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Cookie",
+                "value": "sid=postman-cookie-value; theme=postman-theme-value"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/anything/key",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "anything",
+                "key"
+              ]
+            },
+            "auth": {
+              "type": "apikey",
+              "apikey": [
+                {
+                  "key": "key",
+                  "value": "X-Custom"
+                },
+                {
+                  "key": "value",
+                  "value": "postman-custom-key"
+                },
+                {
+                  "key": "in",
+                  "value": "query"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "With digest",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/anything/digest",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "anything",
+                "digest"
+              ]
+            },
+            "auth": {
+              "type": "digest",
+              "digest": [
+                {
+                  "key": "username",
+                  "value": "anna"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Open",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/anything/open",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "anything",
+                "open"
+              ]
+            },
+            "auth": {
+              "type": "noauth"
+            }
+          }
+        }
+      ]
+    }
+  ]
+}

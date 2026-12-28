@@ -1,8 +1,11 @@
 package {{ .Package }}
 
 import io.gatling.core.Predef._
-import io.gatling.core.structure.ScenarioBuilder
+import io.gatling.core.structure.{ChainBuilder, ScenarioBuilder}
 import {{ .CasesImport }}
+{{- if .FeederImport }}
+import {{ .FeederImport }}
+{{- end }}
 
 object {{ .ObjectName }} {
   def apply(): ScenarioBuilder = new {{ .ObjectName }}().scn
@@ -10,9 +13,8 @@ object {{ .ObjectName }} {
 
 class {{ .ObjectName }} {
 
-  val scn: ScenarioBuilder = scenario("{{ .ScenarioName }}")
-{{- range .ExecCalls }}
-    .exec({{ . }})
-{{- end }}
+{{ .Chain }}
+
+{{ .Scenario }}
 
 }

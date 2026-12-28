@@ -11,6 +11,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -140,6 +141,8 @@ type RenderResult struct {
 	Destination string `json:"destination"`
 	Files       int    `json:"files"`
 	Status      string `json:"status"`
+	// Inputs are the names of the inputs the template declares, sorted.
+	Inputs []string `json:"-"`
 }
 
 // SourceFetcher loads manifest files from local paths or remote sources.
@@ -314,6 +317,7 @@ func (f SourceFetcher) Render(ctx context.Context, opts RenderOptions) (RenderRe
 		Destination: absDestination,
 		Files:       len(files),
 		Status:      "rendered",
+		Inputs:      slices.Sorted(maps.Keys(manifest.Inputs)),
 	}, nil
 }
 
