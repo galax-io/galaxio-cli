@@ -149,6 +149,26 @@ func TestGenerateRepeatsNoRecordedSecret(t *testing.T) {
 	}
 }
 
+func TestGenerateRepeatsNoSecretOfARecordedArray(t *testing.T) {
+	isolateCLI(t)
+
+	input := writeInput(t, "array.har", `{"log": {"version": "1.2", "creator": {"name": "x", "version": "1"}, "entries": [{
+  "request": {"method": "POST", "url": "http://localhost/accounts", "headers": [{"name": "Content-Type", "value": "application/json"}],
+    "queryString": [], "postData": {"mimeType": "application/json", "text": "[{\"password\": \"har-array-password\"}]"}},
+  "response": {"status": 200}}]}}`)
+
+	files, stderr := generateSources(t, "har", input)
+
+	for path, content := range files {
+		if strings.Contains(content, "har-array-password") {
+			t.Errorf("%s has the secret of the array", path)
+		}
+	}
+	if strings.Contains(stderr, "har-array-password") {
+		t.Error("stderr has the secret of the array")
+	}
+}
+
 // TestGenerateRepeatsNoSecretBehindAVariable covers a variable of a collection
 // that stands in a secret place only through a body or through another variable.
 func TestGenerateRepeatsNoSecretBehindAVariable(t *testing.T) {

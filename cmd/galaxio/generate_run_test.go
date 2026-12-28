@@ -236,6 +236,24 @@ func TestGenerateInitWarnsAboutATemplateThatTakesNoScenario(t *testing.T) {
 	}
 }
 
+func TestGenerateInitKeepsAGroupNamedAsTheExampleApart(t *testing.T) {
+	isolateCLI(t)
+
+	spec := writeSpec(t, `  /pets:
+    get: {tags: [http], operationId: listPets, responses: {"200": {description: OK}}}
+`)
+	destination, _ := generateProject(t, writeCurrentTemplate(t), spec, "--set", "HttpExampleEnabled=true")
+
+	for path := range renderedProject(t, destination) {
+		if strings.HasSuffix(path, ".generated") {
+			t.Errorf("%s is a copy the build leaves out", path)
+		}
+	}
+	if found := httpExample(t, destination); len(found) <= 2 {
+		t.Errorf("files of the example and of the group = %q", found)
+	}
+}
+
 func TestGenerateInitPrefersTheScenarioOfTheUser(t *testing.T) {
 	isolateCLI(t)
 
