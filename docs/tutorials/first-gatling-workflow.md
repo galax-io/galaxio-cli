@@ -81,7 +81,7 @@ For full manifest rules, see [Templates, Configuration, and Codegen Reference](.
 
 ## 3. Generate Gatling scripts from an API specification
 
-Now we generate Gatling Scala actions, scenarios, and JSON body templates from the bundled Petstore Swagger specification into `/tmp/galaxio-tutorial/petstore-load`:
+Now we generate Gatling Scala actions, scenarios, files of values, and JSON body templates from the bundled Petstore Swagger specification into `/tmp/galaxio-tutorial/petstore-load`:
 
 ```sh
 /tmp/galaxio-tutorial/galaxio generate swagger \
@@ -94,16 +94,16 @@ We see a summary of every generated artifact category and conflict counter:
 
 ```text
 Generated 4 action files, 3 scenario files, 1 body files in /tmp/galaxio-tutorial/petstore-load
-Files written: 8, skipped: 0, conflicts: 0, overwritten: 0
+Files written: 12, skipped: 0, conflicts: 0, overwritten: 0
 ```
 
 We inspect the generated files to see the directory structure `galaxio` created:
 
 ```sh
-ls /tmp/galaxio-tutorial/petstore-load/cases /tmp/galaxio-tutorial/petstore-load/scenarios
+ls /tmp/galaxio-tutorial/petstore-load/cases /tmp/galaxio-tutorial/petstore-load/feeders /tmp/galaxio-tutorial/petstore-load/scenarios
 ```
 
-Notice that each API tag group gets an `*Actions.scala` file and a matching `*Scenario.scala` file, alongside `AuthActions.scala` for the specification's security definitions:
+Notice that each API tag group gets an `*Actions.scala` file, a `*Feeder.scala` file with the values of its requests, and a matching `*Scenario.scala` file. `AuthActions.scala` stands for the specification's security definitions, and `AllScenario.scala` runs all groups one after another:
 
 ```text
 /tmp/galaxio-tutorial/petstore-load/cases:
@@ -112,7 +112,13 @@ OrdersActions.scala
 PetsActions.scala
 StatusActions.scala
 
+/tmp/galaxio-tutorial/petstore-load/feeders:
+OrdersFeeder.scala
+PetsFeeder.scala
+StatusFeeder.scala
+
 /tmp/galaxio-tutorial/petstore-load/scenarios:
+AllScenario.scala
 OrdersScenario.scala
 PetsScenario.scala
 StatusScenario.scala

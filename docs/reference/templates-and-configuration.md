@@ -173,7 +173,7 @@ examples/templates/
 
 | Subcommand | Input format | Parsing behavior |
 | --- | --- | --- |
-| `generate swagger` | Swagger 2.0, OpenAPI 3.0, OpenAPI 3.1 (YAML or JSON) | Parses OpenAPI/Swagger specifications into Gatling actions, scenarios, and JSON bodies. |
+| `generate swagger` | Swagger 2.0, OpenAPI 3.0, OpenAPI 3.1 (YAML or JSON) | Parses OpenAPI/Swagger specifications into Gatling actions, scenarios, files of values, and JSON bodies. |
 | `generate har` | HAR 1.2 (JSON, requires non-empty `log.entries`) | Parses JSON recordings; skips static assets unless `--include-static` is passed. |
 | `generate postman` | Postman Collection v2.1 (JSON, `info.schema` containing `v2.1.0`, non-empty `item`) | Parses JSON collections (`info.schema` must contain `v2.1.0`; `info.name` and `item` must be non-empty). |
 
@@ -186,24 +186,99 @@ examples/templates/
 | Group actions | `cases/<Group>Actions.scala` | One per request group |
 | Auth placeholder | `cases/AuthActions.scala` | When spec defines security/auth schemes |
 | Group scenarios | `scenarios/<Group>Scenario.scala` | One per request group |
-| Request body templates | `resources/bodies/<request>.json` | Per request with a body schema/payload |
+| Scenario of all groups | `scenarios/AllScenario.scala` | With two or more groups; one user passes them in the order of the source |
+| Files of values | `feeders/<Group>Feeder.scala` | One per request group whose requests have variables |
+| Request body templates | `resources/bodies/<request>.json` | Per request with a JSON body |
+| Recorded bodies that are not JSON | `resources/bodies/<request>.txt` | `har` and `postman` only |
 
 **With `--init`** (overlaid onto rendered `gatling/scala-sbt` template under `--dest`):
 
-- `cases/` and `scenarios/` map to `src/test/scala/<PackagePath>/<NameWord>/cases/` and `.../scenarios/`.
+- `cases/`, `feeders/`, and `scenarios/` map to the same directories under `src/test/scala/<PackagePath>/<NameWord>/`.
 - `resources/` maps to `src/test/resources/`.
 - Derived template inputs injected automatically: `Name` (defaults to the base directory name of `--dest` if unset), `NameWord` (when unset, defaults to the lowercased concatenation of the words of `Name`, or `generated` if empty), `Package` (`--package`), and `PackagePath` (`--package` with `.` replaced by `/`).
+- When the source has requests, three more inputs make the simulations run them: `ScenarioObject` (`<Group>Scenario`, or `AllScenario` with several groups), `DebugRequests` (the number of generated requests), and `HttpExampleEnabled` (`false`, so that the project has no example `GET /`). A value from `--values` or `--set` takes precedence, and with a `ScenarioObject` of your own `HttpExampleEnabled` is not passed. A template that does not declare all three is rendered with a warning, and its simulations do not run the generated scenario.
+- `Debug` passes when no request failed and at least `DebugRequests` succeeded. It stops after `testDuration` (input `TestDuration`, 5 seconds by default). Successful requests of enabled plugins and followed redirects count too.
 - Rendered Scala package when `--init` is active: `<--package>.<NameWord>`.
 - If `--dest` is non-empty when `--init` is passed, `--if-exists` must be explicitly specified on the command line; otherwise the command fails with exit `1`.
 - An executable file of the template stays executable, and every other file gets the usual permissions; a file that already exists keeps its own.
+
+### Names
+
+- A request is named after its `operationId`, its name in the collection, or its method and path; a group after its tag or the first segment of its path, its folder, or its host. Every character but letters and digits separates words, and letters of any alphabet are kept.
+- A name that Scala or the generated code does not allow gets `Request`: `type` → `typeRequest`, `2fa` → `request2fa`.
+- A repeated name, compared without case, gets a number in the order of the source: `postPets`, `postPets2`. So does a group that would take a file of the project: `Auth` next to security schemes, `All` with several groups, and `Http`, `Kafka`, `Jdbc`, `Amqp` with `--init`.
+- Names with letters outside ASCII need a UTF-8 locale when `sbt` runs, for example `LC_ALL=C.UTF-8`.
+
+### Files of values
+
+A variable is written `#{name}` and takes its value from `feeders/<Group>Feeder.scala`. The comment above the value names each request and place that uses it, and its source:
+
+```scala
+// GET /orders, query "status": example from the specification
+"status" -> "new",
+
+// TODO GET /orders/{orderId}, path "orderId": the specification has no value
+// DELETE /orders/{orderId}, path "orderId"
+// "orderId" -> "",
+```
+
+**Sources**, the first that has a value:
+
+| Source | Comment |
+| --- | --- |
+| `example`, then `examples` of the parameter or the body, then of its schema | `example from the specification` |
+| `default` | `default from the specification` |
+| The first value of `enum` | `first value of the enum` |
+| The type and the format, within `minimum` and `maximum` | `made up from the type <type> (<format>)` |
+| HAR | `recorded in the HAR` |
+| Postman request or collection variable | `value from the collection` |
+
+`pattern` and `minLength` are not considered. An array has one element.
+
+**`TODO`**: a commented-out line for a value only you know. Until you fill it in, Gatling does not send the request and logs `No attribute named '<name>' is defined`. It stands for:
+
+- a path parameter, a secret, or a Postman variable without a value in the source;
+- a file of a form, an object in a parameter, and a field without a type, such as `allOf` or `oneOf`;
+- a value longer than 65,535 bytes, which Scala does not compile;
+- a secret recorded in a HAR or written in a Postman collection, whose value is never copied.
+
+**Secrets**: `format: password` and names with the words `authorization`, `auth`, `token`, `jwt`, `secret`, `password`, `passwd`, `pwd`, `session`, `sid`, `credential`, `credentials`, `apikey`, `csrf`, `xsrf`, `api key`, `subscription key`, `private key`, or `access key`, or a word that ends in `token`, `password`, `secret`, `sessionid`, `sessid`, or `apikey`. In a HAR and a Postman collection also every cookie, everything in the authorization settings, and every collection variable used in one of these places. An example of a secret in an OpenAPI description is used: it is published with the description.
+
+Not recognised, and copied as they are: a secret in a path, in a recorded body that is not JSON, in a Postman pre-request script, which becomes a comment, and under any other name.
+
+**Sharing**: places of one group with the same name, type, and format share a variable unless their values differ; the second variable is then called `<request><Name>`. Groups share a name only for the same value; otherwise the later group calls it `<group><Name>`.
+
+### Content of a request
+
+| Source | Generated code |
+| --- | --- |
+| JSON body | `ElFileBody` and `.asJson`; a type such as `application/merge-patch+json` is kept in `Content-Type` |
+| `application/x-www-form-urlencoded` | `.formParam` per field and `.asFormUrlEncoded` |
+| `multipart/form-data` | `.formParam`, `.formUpload` for a file, and `.asMultipartForm` |
+| Any other body | Its own `Content-Type`, and one variable for the whole text; a recorded text stays in a file |
+| Cookies | One `Cookie` header |
+| Header parameters `Accept` and `Content-Type` | Only with a value in the source |
+| Responses | A check of the first `2xx` status, or else of the first `3xx`; for a HAR, of the recorded one. With `3xx`, redirects are not followed. Without such a status, Gatling's own check applies: `200`–`209` or `304`. |
+
+A schema that refers to itself is cut at its first repetition.
+
+### What is not generated
+
+Each of these is named in a warning with its request:
+
+- OpenAPI: an object in a form field; an object in a parameter, which gets a `TODO`; a form without fields; a value longer than 65,535 bytes.
+- HAR: a form without fields. A request to another host than the first is generated and goes to `baseUrl`; the warning names the host.
+- Postman: `graphql` and `file` bodies, and every authorization but `bearer`, `basic`, and an `apikey` with a name.
+
+These get no warning: the security schemes of an OpenAPI description, for which `AuthActions.scala` has a placeholder; the parts of `allOf` and `oneOf`, which are one `TODO`; and values that pass from the response of one request to the next.
 
 ### Conflict Resolution Strategies (`--if-exists`)
 
 | Strategy | Behavior when target file exists | Reported status counter |
 | --- | --- | --- |
-| `suffix` (default) | Writes `<name>.generated.<ext>` (or `<name>.generated` if no extension) alongside the existing file. | `filesWritten` |
+| `suffix` (default) | Writes a copy alongside the existing file: `<name>.scala.generated` for a Scala file, which `sbt` does not compile, `<name>.generated.<ext>` for any other, and `<name>.generated` without an extension. | `filesWritten` |
 | `merge` | Overwrites target file with `<<<< generated` / `====` / `>>>> existing` conflict markers. | `filesConflicted` |
 | `skip` | Leaves existing file untouched and writes `warning: skipped existing file <path>` to `stderr`. | `filesSkipped` |
 | `overwrite` | Replaces existing file; skips write (no warning, increments `filesSkipped`) if byte content is identical. | `filesOverwritten` (or `filesSkipped` if identical) |
 
-A file whose content already equals the generated one is left untouched and counted in `filesSkipped`, whatever the strategy; only `skip` warns about it. `suffix` also leaves an identical `<name>.generated.<ext>` untouched.
+A file whose content already equals the generated one is left untouched and counted in `filesSkipped`, whatever the strategy; only `skip` warns about it. `suffix` also leaves an identical copy untouched.
