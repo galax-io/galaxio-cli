@@ -305,3 +305,68 @@ func TestPostmanParserParseNamesWhatItLeavesOut(t *testing.T) {
 		t.Errorf("warnings = %q, want %q", got, want)
 	}
 }
+
+// parsePostmanRequest parses a collection whose only request is request.
+func parsePostmanRequest(t *testing.T, request string) (*codegen.Spec, codegen.Request) {
+	t.Helper()
+
+	spec, err := NewPostmanParser().Parse(context.Background(), []byte(`{"info":{"name":"c","schema":`+
+		`"https://schema.getpostman.com/json/collection/v2.1.0/collection.json"},"item":[{"name":"send","request":`+request+`}]}`))
+	if err != nil {
+		t.Fatalf("Parse() error = %v", err)
+	}
+
+	return spec, spec.Groups[0].Requests[0]
+}
+
+func TestPostmanParserParseReadsARawBodyOfAForm(t *testing.T) {
+	t.Parallel()
+
+	for _, tt := range []struct {
+		name        string
+		contentType string
+		raw         string
+		want        []codegen.Param
+		warnings    []string
+	}{
+		{
+			name: "encoded", contentType: "application/x-www-form-urlencoded", raw: `user={{customer}}&password=a+b%26c`,
+			want: []codegen.Param{
+				{Name: "user", In: "formData", Type: "string", Value: collected("{{customer}}")},
+				{Name: "password", In: "formData", Type: "string", Value: collected("a b&c")},
+			},
+		},
+		{
+			name: "of parts", contentType: "multipart/form-data; boundary=x",
+			raw:  `--x\r\nContent-Disposition: form-data; name=\"a\"\r\n\r\n1\r\n--x--\r\n`,
+			want: []codegen.Param{{Name: "a", In: "formData", Type: "string", Value: collected("1")}},
+		},
+		{
+			name: "of parts that cannot be read", contentType: "multipart/form-data", raw: `a=1`,
+			warnings: []string{"POST /login: the raw form body is not generated"},
+		},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			spec, request := parsePostmanRequest(t, `{"method":"POST","url":{"path":["login"]},"header":[{"key":"Content-Type","value":"`+
+				tt.contentType+`"}],"body":{"mode":"raw","raw":"`+tt.raw+`"}}`)
+
+			if !reflect.DeepEqual(request.Params, tt.want) || request.Body != nil || !slices.Equal(spec.Warnings, tt.warnings) {
+				t.Errorf("params = %+v with body %v and warnings %q, want %+v and %q",
+					request.Params, request.Body, spec.Warnings, tt.want, tt.warnings)
+			}
+		})
+	}
+}
+
+func TestPostmanParserParseReadsAPathVariableThatIsNoString(t *testing.T) {
+	t.Parallel()
+
+	_, request := parsePostmanRequest(t, `{"method":"GET","url":{"path":["orders",":id"],"variable":[{"key":"id","value":42}]}}`)
+
+	want := []codegen.Param{{Name: "id", In: "path", Type: "string", Required: true, Value: collected("42")}}
+	if !reflect.DeepEqual(request.Params, want) {
+		t.Errorf("params = %+v, want %+v", request.Params, want)
+	}
+}

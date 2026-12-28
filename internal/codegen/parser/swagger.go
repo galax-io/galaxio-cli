@@ -296,6 +296,10 @@ func (r *swaggerReader) buildRequest(method string, path string, pathItem *v2.Pa
 		if err != nil {
 			return codegen.Request{}, fmt.Errorf("build body schema: %w", err)
 		}
+		if codegen.IsForm(request.MediaType) && body != nil {
+			r.addForm(&request, body)
+			continue
+		}
 		request.Body = body
 	}
 	if form := formMediaType(request.Params, consumes); form != "" {
