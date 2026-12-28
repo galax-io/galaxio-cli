@@ -176,6 +176,26 @@ func TestGenerateRepeatsNoSecretBehindAVariable(t *testing.T) {
     "url": {"raw": "http://localhost/search?q={{inner}}", "protocol": "http", "host": ["localhost"], "path": ["search"],
       "query": [{"key": "q", "value": "{{inner}}"}]}}}]
 }`},
+		{name: "a header with a secret name", secret: "hidden-user-value", collection: `{
+  "info": {"name": "shop", "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"},
+  "variable": [{"key": "userValue", "value": "hidden-user-value"}],
+  "item": [{"name": "login", "request": {"method": "POST", "header": [{"key": "X-API-Key", "value": "{{userValue}}"}], "url": {"raw": "http://localhost/login?q={{userValue}}", "protocol": "http", "host": ["localhost"], "path": ["login"], "query": [{"key": "q", "value": "{{userValue}}"}]}}}]
+}`},
+		{name: "a form field with a secret name", secret: "hidden-user-value", collection: `{
+  "info": {"name": "shop", "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"},
+  "variable": [{"key": "userValue", "value": "hidden-user-value"}],
+  "item": [{"name": "login", "request": {"method": "POST", "header": [], "url": {"raw": "http://localhost/login?q={{userValue}}", "protocol": "http", "host": ["localhost"], "path": ["login"], "query": [{"key": "q", "value": "{{userValue}}"}]}, "body": {"mode": "urlencoded", "urlencoded": [{"key": "password", "value": "{{userValue}}"}]}}}]
+}`},
+		{name: "an API key of the query with its own name", secret: "hidden-user-value", collection: `{
+  "info": {"name": "shop", "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"},
+  "variable": [{"key": "userValue", "value": "hidden-user-value"}],
+  "item": [{"name": "login", "request": {"method": "POST", "header": [], "url": {"raw": "http://localhost/login?q={{userValue}}", "protocol": "http", "host": ["localhost"], "path": ["login"], "query": [{"key": "q", "value": "{{userValue}}"}]}, "auth": {"type": "apikey", "apikey": [{"key": "key", "value": "mystery"}, {"key": "value", "value": "{{userValue}}"}, {"key": "in", "value": "query"}]}}}]
+}`},
+		{name: "a part of a secret field of a JSON body", secret: "hidden-user-value", collection: `{
+  "info": {"name": "shop", "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"},
+  "variable": [{"key": "userValue", "value": "hidden-user-value"}],
+  "item": [{"name": "login", "request": {"method": "POST", "header": [{"key": "Content-Type", "value": "application/json"}], "url": {"raw": "http://localhost/login?q={{userValue}}", "protocol": "http", "host": ["localhost"], "path": ["login"], "query": [{"key": "q", "value": "{{userValue}}"}]}, "body": {"mode": "raw", "raw": "{\"password\": \"prefix-{{userValue}}\"}"}}}]
+}`},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			directory := t.TempDir()
