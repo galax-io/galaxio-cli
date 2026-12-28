@@ -3,8 +3,19 @@
   "enabledManagers": [
     "gomod"
   ],
-  "semanticCommitType": "chore",
+  "semanticCommitType": "fix",
   "postUpdateOptions": [
     "gomodTidy"
+  ],
+  "packageRules": [
+    {
+      "matchPackageNames": [
+        "github.com/galax-io/**"
+      ],
+      "matchUpdateTypes": [
+        "major"
+      ],
+      "semanticCommitType": "feat"
+    }
   ]
 }
