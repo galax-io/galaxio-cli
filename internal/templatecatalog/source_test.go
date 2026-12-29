@@ -77,6 +77,7 @@ func TestRenderCachesAPackVersionUnderTheSameDirectoryAsBefore(t *testing.T) {
 		{name: "plain", source: "github:o/r", version: "1.0.0", cached: "o/r#v1.0.0"},
 		{name: "version with v", source: "github:o/r", version: "v1.0.0", cached: "o/r#v1.0.0"},
 		{name: "trailing slash", source: "github:o/r/", version: "1.0.0", cached: "o/r/#v1.0.0"},
+		{name: "percent-encoded", source: "github:o/%72", version: "1.0.0", cached: "o/%72#v1.0.0"},
 	}
 
 	for _, test := range tests {
@@ -310,6 +311,8 @@ func TestLoadPackTakesAPercentEncodedSourceAsEncoded(t *testing.T) {
 		{source: "github:o/r#%6dain", want: "https://raw.githubusercontent.com/o/r/main/"},
 		{source: "github:o/r/a%20b#fix%2312", want: "https://raw.githubusercontent.com/o/r/fix%2312/a%20b/"},
 		{source: "github:o/r/100%#dev", want: "https://raw.githubusercontent.com/o/r/dev/100%25/"},
+		{source: "github:o/r/a%2520b#a%2520b", want: "https://raw.githubusercontent.com/o/r/a%2520b/a%2520b/"},
+		{source: "github:o/r#c++", want: "https://raw.githubusercontent.com/o/r/c++/"},
 		{source: "github:o/r/%2e%2e"},
 	}
 
