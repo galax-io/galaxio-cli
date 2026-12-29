@@ -163,7 +163,7 @@ files:
 
 **Template rendering rules**:
 
-- Inputs resolve as: manifest `inputs.<key>.default` → `--values` YAML file (non-string values converted to strings) → `--set Key=Value`.
+- Inputs resolve as: manifest `inputs.<key>.default` → `--values` YAML file (a number or a date keeps the text written in the file, an empty value is an empty string, other non-string values are converted to strings) → `--set Key=Value`.
 - All path segments (`files[].to`, relative file paths) and file contents are evaluated with Go `text/template` and fail if a referenced input key is missing.
 - `files[].to`, after its values are substituted, must stay inside the destination directory, and `files[].from` inside the template directory, the one that holds `galaxio-template.yaml`. `..` is allowed while the path stays inside, and an absolute path is read as a path inside that directory.
 - A symbolic link in a template is followed only while it leads to a place inside the template directory. The rendered file gets the content and the permissions of the file the link leads to.
