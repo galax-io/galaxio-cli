@@ -137,7 +137,7 @@ func buildGroups(spec *codegen.Spec, scaffold bool) []groupCode {
 	groups := make([]groupCode, 0, len(spec.Groups))
 	variables := make([]*groupVariables, 0, len(spec.Groups))
 	for i, group := range spec.Groups {
-		current := groupCode{groupNames: names[i], variables: &groupVariables{}}
+		current := groupCode{groupNames: names[i], variables: newGroupVariables()}
 		for j, request := range group.Requests {
 			current.requests = append(current.requests, buildRequest(spec, request, names[i].requests[j], current.variables, collection))
 			current.comments = append(current.comments, request.Comments)

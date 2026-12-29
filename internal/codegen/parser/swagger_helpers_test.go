@@ -3,6 +3,7 @@ package parser
 import (
 	"context"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/galax-io/galaxio-cli/internal/codegen"
@@ -35,12 +36,25 @@ func TestExtractGroupsHandlesNilPaths(t *testing.T) {
 func TestBuildBodySchemaHandlesNilProxy(t *testing.T) {
 	t.Parallel()
 
-	schema, err := buildBodySchema(nil, "ignored", true)
+	schema, err := (&swaggerReader{}).buildBodySchema(nil, "ignored", true)
 	if err != nil {
 		t.Fatalf("buildBodySchema(nil) error = %v", err)
 	}
 	if schema != nil {
 		t.Fatalf("expected nil schema for nil proxy, got %#v", schema)
+	}
+}
+
+func TestBuildBodySchemaCountsThePartsOfTheWholeDocument(t *testing.T) {
+	t.Parallel()
+
+	reader := &swaggerReader{interrupted: context.Background().Err, parts: maxDocumentParts - 1}
+	proxy := highbase.CreateSchemaProxy(&highbase.Schema{Type: []string{"string"}})
+	if _, err := reader.buildBodySchema(proxy, "last", false); err != nil {
+		t.Fatalf("buildBodySchema() error = %v for the last part allowed", err)
+	}
+	if _, err := reader.buildBodySchema(proxy, "next", false); err == nil || !strings.Contains(err.Error(), "document have more than 2000000") {
+		t.Errorf("buildBodySchema() error = %v, want one that names the limit of the document", err)
 	}
 }
 

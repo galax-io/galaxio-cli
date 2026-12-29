@@ -286,6 +286,7 @@ A schema that refers to itself is cut at its first repetition.
 Each of these is named in a warning with its request:
 
 - OpenAPI: an object in a form field; an object in a parameter, which gets a `TODO`; a form without fields; a body that has neither a schema nor an example; a value longer than 65,535 bytes.
+- OpenAPI and Swagger: a body with more than 50,000 fields, elements and values once its references are followed, and the value of a parameter with as many. A document may have 2,000,000 of them in all; past that, no later body or parameter value is generated.
 - HAR: a form without fields. A request to another host than the first is generated and goes to `baseUrl`; the warning names the host.
 - Postman: `graphql` and `file` bodies, a `raw` form body whose fields cannot be read, and every authorization but `bearer`, `basic`, and an `apikey` with a name.
 

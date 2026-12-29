@@ -264,7 +264,14 @@ func (v *variable) entry() []string {
 // groupVariables are the variables of one group in the order of their parts.
 type groupVariables struct {
 	variables []*variable
-	warnings  []string
+	// byBase holds the variables by base, and names the names they have.
+	byBase   map[string][]*variable
+	names    map[string]struct{}
+	warnings []string
+}
+
+func newGroupVariables() *groupVariables {
+	return &groupVariables{byBase: make(map[string][]*variable), names: make(map[string]struct{})}
 }
 
 // use returns the variable of p, which is a part of the request called request.
@@ -278,8 +285,8 @@ func (g *groupVariables) use(request string, p part) *variable {
 			p.request, strings.TrimPrefix(p.place(), p.request+", "), maxLiteralBytes))
 	}
 
-	for _, current := range g.variables {
-		if current.base == p.name && current.accepts(p, found) {
+	for _, current := range g.byBase[p.name] {
+		if current.accepts(p, found) {
 			current.add(p, found)
 			return current
 		}
@@ -291,12 +298,21 @@ func (g *groupVariables) use(request string, p part) *variable {
 	}
 	created := &variable{name: name, base: p.name, part: p, choice: found, places: []string{p.place()}}
 	g.variables = append(g.variables, created)
+	g.byBase[p.name] = append(g.byBase[p.name], created)
+	g.names[name] = struct{}{}
 
 	return created
 }
 
 func (g *groupVariables) has(name string) bool {
-	return slices.ContainsFunc(g.variables, func(current *variable) bool { return current.name == name })
+	_, found := g.names[name]
+	return found
+}
+
+func (g *groupVariables) rename(current *variable, name string) {
+	delete(g.names, current.name)
+	current.name = name
+	g.names[name] = struct{}{}
 }
 
 // separate gives the variables of different groups different names, unless their
@@ -307,10 +323,10 @@ func separate(names []groupNames, groups []*groupVariables) {
 	for i, group := range groups {
 		for _, current := range group.variables {
 			if other, found := taken[current.name]; found && !current.sameValue(other) {
-				current.name = freeName(codegen.LowerFirst(names[i].object)+codegen.UpperFirst(current.name), func(name string) bool {
+				group.rename(current, freeName(codegen.LowerFirst(names[i].object)+codegen.UpperFirst(current.name), func(name string) bool {
 					_, found := taken[name]
 					return found || group.has(name)
-				})
+				}))
 			}
 			taken[current.name] = current
 		}
@@ -355,12 +371,21 @@ var referencePattern = regexp.MustCompile(`\{\{\s*([^{}]*?)\s*\}\}`)
 type collection struct {
 	values  map[string]codegen.Value
 	secrets map[string]struct{}
+	// expanded holds the variables expand has read.
+	expanded map[string]expansion
+}
+
+// expansion is the text of a variable with its own variables replaced. It is
+// not known when one of them is not defined or leads back to the variable.
+type expansion struct {
+	text  string
+	known bool
 }
 
 // collectVariables finds the variables of a collection that are secret: by their
 // name, by one place where they are used, or by a variable made of them.
 func collectVariables(spec *codegen.Spec) collection {
-	result := collection{values: spec.Variables, secrets: make(map[string]struct{})}
+	result := collection{values: spec.Variables, secrets: make(map[string]struct{}), expanded: make(map[string]expansion)}
 	for name := range spec.Variables {
 		if isSecretName(name) {
 			result.markSecret(name)
@@ -410,31 +435,68 @@ func (c collection) markSecret(name string) {
 // whether it is a secret. An empty value is none: Postman exports a variable
 // without its current value so.
 func (c collection) resolve(name string) (codegen.Value, bool) {
-	text, ok, secret := c.expand(name, nil)
-	if secret || !ok || text == "" {
-		return codegen.Value{}, secret
+	if c.leadsToSecret(name, make(map[string]struct{})) {
+		return codegen.Value{}, true
+	}
+	found := c.expand(name)
+	if !found.known || found.text == "" {
+		return codegen.Value{}, false
 	}
 
-	return codegen.Value{Text: text, Origin: codegen.OriginVariable}, false
+	return codegen.Value{Text: found.text, Origin: codegen.OriginVariable}, false
 }
 
-func (c collection) expand(name string, parents []string) (text string, ok bool, secret bool) {
-	if _, found := c.secrets[name]; found || isSecretName(name) {
-		return "", false, true
+// leadsToSecret tells whether a variable is a secret or is made of one. The
+// variables in visited were asked before.
+func (c collection) leadsToSecret(name string, visited map[string]struct{}) bool {
+	if _, secret := c.secrets[name]; secret || isSecretName(name) {
+		return true
 	}
-	value, found := c.values[name]
-	if !found || slices.Contains(parents, name) {
-		return "", false, false
+	if _, found := visited[name]; found {
+		return false
 	}
+	visited[name] = struct{}{}
 
-	ok = true
-	text = referencePattern.ReplaceAllStringFunc(value.Text, func(reference string) string {
-		inner, known, hidden := c.expand(referencePattern.FindStringSubmatch(reference)[1], append(slices.Clip(parents), name))
-		ok, secret = ok && known, secret || hidden
-		return inner
+	return slices.ContainsFunc(referencePattern.FindAllStringSubmatch(c.values[name].Text, -1), func(match []string) bool {
+		return c.leadsToSecret(match[1], visited)
 	})
+}
 
-	return text, ok, secret
+// expand replaces the variables a variable is made of. Every variable is read
+// once, and one that is still being read is not known. The code holds no text
+// longer than maxLiteralBytes, so a text is cut one byte past that, which still
+// tells that it is too long: a few variables made of each other would fill the
+// memory.
+func (c collection) expand(name string) expansion {
+	if found, read := c.expanded[name]; read {
+		return found
+	}
+	value, defined := c.values[name]
+	c.expanded[name] = expansion{}
+	if !defined {
+		return expansion{}
+	}
+
+	var builder strings.Builder
+	write := func(text string) {
+		builder.WriteString(text[:min(len(text), maxLiteralBytes+1-builder.Len())])
+	}
+	known, rest := true, value.Text
+	for {
+		match := referencePattern.FindStringSubmatchIndex(rest)
+		if match == nil {
+			break
+		}
+		inner := c.expand(rest[match[2]:match[3]])
+		known = known && inner.known
+		write(rest[:match[0]])
+		write(inner.text)
+		rest = rest[match[1]:]
+	}
+	write(rest)
+	c.expanded[name] = expansion{text: builder.String(), known: known}
+
+	return c.expanded[name]
 }
 
 // endOfSource is the character Scala reads as the end of a source file. It ends

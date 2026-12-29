@@ -1,6 +1,7 @@
 package parser
 
 import (
+	"iter"
 	"slices"
 
 	"github.com/galax-io/galaxio-cli/internal/codegen"
@@ -10,15 +11,15 @@ import (
 )
 
 // exampleNode is a value written in a specification: a scalar, a list or an
-// object.
+// object. The fields and the elements are read when they are asked for: a value
+// can contain itself through an alias.
 type exampleNode struct {
 	kind yaml.Kind
 	// typ and text are the schema type and the text of a scalar.
 	typ  string
 	text string
-	// keys are the names of the fields of an object, whose values are items.
-	keys  []string
-	items []*exampleNode
+	// source is the node of a list or an object.
+	source *highbase.Example
 }
 
 // readExample returns the value of source, or nil for none and for null. The
@@ -36,15 +37,8 @@ func readExample(source *highbase.Example) *exampleNode {
 		return readExample(&highbase.Example{Value: node.Alias})
 	case yaml.DocumentNode:
 		return readExample(&highbase.Example{Value: node.Content[0]})
-	case yaml.SequenceNode:
-		for _, item := range node.Content {
-			result.items = append(result.items, readExample(&highbase.Example{Value: item}))
-		}
-	case yaml.MappingNode:
-		for i := 0; i+1 < len(node.Content); i += 2 {
-			result.keys = append(result.keys, node.Content[i].Value)
-			result.items = append(result.items, readExample(&highbase.Example{Value: node.Content[i+1]}))
-		}
+	case yaml.SequenceNode, yaml.MappingNode:
+		result.source = source
 	default:
 		result.text = node.Value
 		switch node.ShortTag() {
@@ -62,6 +56,22 @@ func readExample(source *highbase.Example) *exampleNode {
 	}
 
 	return result
+}
+
+// fields returns the names of the fields of an object and their values, nil for
+// null.
+func (n *exampleNode) fields() iter.Seq2[string, *exampleNode] {
+	return func(yield func(string, *exampleNode) bool) {
+		if n.kind != yaml.MappingNode {
+			return
+		}
+		content := n.source.Value.Content
+		for i := 0; i+1 < len(content); i += 2 {
+			if !yield(content[i].Value, readExample(&highbase.Example{Value: content[i+1]})) {
+				return
+			}
+		}
+	}
 }
 
 // valueSource is a value of a specification and the keyword it is written under.
@@ -120,8 +130,11 @@ func (s valueSources) addSchema(schema *highbase.Schema) valueSources {
 func (s valueSources) field(name string) valueSources {
 	var result valueSources
 	for _, source := range s {
-		if index := slices.Index(source.keys, name); index >= 0 {
-			result = result.add(source.origin, source.items[index])
+		for key, value := range source.fields() {
+			if key == name {
+				result = result.add(source.origin, value)
+				break
+			}
 		}
 	}
 
@@ -132,8 +145,8 @@ func (s valueSources) field(name string) valueSources {
 func (s valueSources) element() valueSources {
 	var result valueSources
 	for _, source := range s {
-		if source.kind == yaml.SequenceNode && len(source.items) > 0 {
-			result = result.add(source.origin, source.items[0])
+		if source.kind == yaml.SequenceNode && len(source.source.Value.Content) > 0 {
+			result = result.add(source.origin, readExample(&highbase.Example{Value: source.source.Value.Content[0]}))
 		}
 	}
 
@@ -152,29 +165,41 @@ func (s valueSources) scalar() codegen.Value {
 }
 
 // schema returns the tree of the first value, with the types of its parts, for a
-// schema that does not name them.
-func (s valueSources) schema(name string, required bool) *codegen.BodySchema {
+// schema that does not name them. It calls enter for every part and stops at its
+// error.
+func (s valueSources) schema(name string, required bool, enter func() error) (*codegen.BodySchema, error) {
+	if err := enter(); err != nil {
+		return nil, err
+	}
 	body := &codegen.BodySchema{Name: name, Required: required}
 	if len(s) == 0 {
-		return body
+		return body, nil
 	}
 
 	first := s[0]
 	switch first.kind {
 	case yaml.MappingNode:
 		body.Type = "object"
-		for i, key := range first.keys {
-			body.Fields = append(body.Fields, *valueSources{}.add(first.origin, first.items[i]).schema(key, false))
+		for key, value := range first.fields() {
+			field, err := valueSources{}.add(first.origin, value).schema(key, false, enter)
+			if err != nil {
+				return nil, err
+			}
+			body.Fields = append(body.Fields, *field)
 		}
 	case yaml.SequenceNode:
 		body.Type = "array"
 		if element := (valueSources{first}).element(); len(element) > 0 {
-			body.Items = element.schema("", false)
+			items, err := element.schema("", false, enter)
+			if err != nil {
+				return nil, err
+			}
+			body.Items = items
 		}
 	default:
 		body.Type = first.typ
 		body.Value = codegen.Value{Text: first.text, Origin: first.origin}
 	}
 
-	return body
+	return body, nil
 }

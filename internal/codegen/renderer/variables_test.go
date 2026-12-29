@@ -2,6 +2,7 @@ package renderer
 
 import (
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -497,5 +498,59 @@ func TestRenderReplacesTheSecretsOfARecordedJSON(t *testing.T) {
 
 	if got := files["resources/bodies/send.txt"]; got != want {
 		t.Errorf("body = %q, want %q", got, want)
+	}
+}
+
+// TestRenderLeavesAVariableThatGrowsTooLongToTheUser has variables that double
+// the text of the next one, 2^40 bytes in all.
+func TestRenderLeavesAVariableThatGrowsTooLongToTheUser(t *testing.T) {
+	t.Parallel()
+
+	const levels = 40
+	variables := map[string]codegen.Value{"v" + strconv.Itoa(levels): collected("x")}
+	for level := range levels {
+		next := "{{v" + strconv.Itoa(level+1) + "}}"
+		variables["v"+strconv.Itoa(level)] = collected(next + next)
+	}
+	output, err := NewRenderer().Render(&codegen.Spec{
+		Variables: variables,
+		Groups:    []codegen.Group{{Name: "orders", Requests: []codegen.Request{request("list", "/orders", query("q", "string", collected("{{v0}}")))}}},
+	}, RenderOptions{Package: "org.example"})
+	if err != nil {
+		t.Fatalf("Render() error = %v", err)
+	}
+
+	if want := []string{`GET /orders: the value of query "q" is longer than 65535 bytes and is not generated`}; !slices.Equal(output.Warnings, want) {
+		t.Errorf("warnings = %q, want %q", output.Warnings, want)
+	}
+}
+
+func TestRenderHidesEveryVariableOfALoopWithASecret(t *testing.T) {
+	t.Parallel()
+
+	variables := map[string]codegen.Value{"first": collected("{{second}}{{token}}"), "second": collected("{{first}}"), "token": collected("abc")}
+	files := renderFiles(t, &codegen.Spec{
+		Variables: variables,
+		Groups:    []codegen.Group{{Name: "orders", Requests: []codegen.Request{request("get", "/a", query("q", "string", collected("{{first}}-{{second}}")))}}},
+	})
+
+	assertEntries(t, entriesOf(t, files["feeders/OrdersFeeder.scala"]),
+		"// TODO GET /a, query \"q\": a secret, put your own\n// \"first\" -> \"\",",
+		"// TODO GET /a, query \"q\": a secret, put your own\n// \"second\" -> \"\",")
+}
+
+func TestCollectionExpandHoldsNoMoreThanALiteral(t *testing.T) {
+	t.Parallel()
+
+	values := map[string]codegen.Value{"chunk": {Text: strings.Repeat("x", maxLiteralBytes)}, "w20": {Text: "{{chunk}}"}}
+	for i := range 20 {
+		values["w"+strconv.Itoa(i)] = codegen.Value{Text: "{{chunk}}{{w" + strconv.Itoa(i+1) + "}}"}
+	}
+	variables := collection{values: values, secrets: map[string]struct{}{}, expanded: map[string]expansion{}}
+
+	got := variables.expand("w0")
+
+	if !got.known || len(got.text) != maxLiteralBytes+1 {
+		t.Errorf("expand() = %d bytes, known %t, want %d, known", len(got.text), got.known, maxLiteralBytes+1)
 	}
 }

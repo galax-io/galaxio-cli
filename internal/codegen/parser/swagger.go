@@ -32,7 +32,7 @@ func NewSwaggerParser() *SwaggerParser {
 }
 
 // Parse converts Swagger/OpenAPI bytes into the codegen intermediate representation.
-func (p *SwaggerParser) Parse(_ context.Context, data []byte) (*codegen.Spec, error) {
+func (p *SwaggerParser) Parse(ctx context.Context, data []byte) (*codegen.Spec, error) {
 	document, err := libopenapi.NewDocumentWithConfiguration(data, &datamodel.DocumentConfiguration{SkipCircularReferenceCheck: true})
 	if err != nil {
 		return nil, fmt.Errorf("create swagger document: %w", err)
@@ -44,17 +44,35 @@ func (p *SwaggerParser) Parse(_ context.Context, data []byte) (*codegen.Spec, er
 	}
 
 	if specInfo.VersionNumeric >= 3 {
-		return parseV3Document(document)
+		return parseV3Document(document, &swaggerReader{interrupted: ctx.Err})
 	}
 
-	return parseV2Document(document)
+	return parseV2Document(document, &swaggerReader{interrupted: ctx.Err})
 }
+
+// The limits of the parts, which are fields, elements and values, that schemas
+// and examples have once every reference is followed. A small document whose
+// schemas name each other in turn has more parts than any memory holds. For
+// comparison, the description of Kubernetes has 1316 parts in its largest body
+// and 50440 in all.
+const (
+	// maxSchemaParts is for one body or parameter. A body with more is left out,
+	// and a parameter with more has no value.
+	maxSchemaParts = 50_000
+	// maxDocumentParts is for all of them. Past it, the same happens to every
+	// body and parameter that follows.
+	maxDocumentParts = 2_000_000
+)
 
 // swaggerReader reads the operations of one document.
 type swaggerReader struct {
 	// consumes are the content types of a Swagger 2 document.
 	consumes []string
 	warnings []string
+	// interrupted returns an error once nobody waits for the document.
+	interrupted func() error
+	// parts is the number of parts built so far.
+	parts int
 }
 
 // warn reports a part of a request that is not carried over.
@@ -62,7 +80,7 @@ func (r *swaggerReader) warn(label string, format string, args ...any) {
 	r.warnings = append(r.warnings, label+": "+fmt.Sprintf(format, args...))
 }
 
-func parseV2Document(document libopenapi.Document) (*codegen.Spec, error) {
+func parseV2Document(document libopenapi.Document, reader *swaggerReader) (*codegen.Spec, error) {
 	model, err := document.BuildV2Model()
 	if err != nil {
 		return nil, fmt.Errorf("build swagger v2 model: %w", err)
@@ -78,7 +96,7 @@ func parseV2Document(document libopenapi.Document) (*codegen.Spec, error) {
 
 	spec.AuthSchemes = extractAuthSchemes(model.Model.SecurityDefinitions)
 
-	reader := &swaggerReader{consumes: model.Model.Consumes}
+	reader.consumes = model.Model.Consumes
 	groups, err := reader.extractGroups(model.Model.Paths)
 	if err != nil {
 		return nil, err
@@ -89,7 +107,7 @@ func parseV2Document(document libopenapi.Document) (*codegen.Spec, error) {
 	return spec, nil
 }
 
-func parseV3Document(document libopenapi.Document) (*codegen.Spec, error) {
+func parseV3Document(document libopenapi.Document, reader *swaggerReader) (*codegen.Spec, error) {
 	model, err := document.BuildV3Model()
 	if err != nil {
 		return nil, fmt.Errorf("build openapi v3 model: %w", err)
@@ -107,7 +125,6 @@ func parseV3Document(document libopenapi.Document) (*codegen.Spec, error) {
 		spec.AuthSchemes = extractAuthSchemesV3(model.Model.Components.SecuritySchemes)
 	}
 
-	reader := &swaggerReader{}
 	groups, err := reader.extractGroupsV3(model.Model.Paths)
 	if err != nil {
 		return nil, err
@@ -291,11 +308,16 @@ func (r *swaggerReader) buildRequest(method string, path string, pathItem *v2.Pa
 			continue
 		}
 
-		request.MediaType = requestMediaType(selectMediaType(consumes))
-		body, err := buildBody(request.MediaType, parameter.Schema, parameter.Required != nil && *parameter.Required, nil)
+		mediaType := requestMediaType(selectMediaType(consumes))
+		body, err := r.buildBody(mediaType, parameter.Schema, parameter.Required != nil && *parameter.Required, nil)
+		if reason, over := errors.AsType[partsError](err); over {
+			r.warn(request.Method+" "+request.Path, "the body is not generated: %s", reason)
+			continue
+		}
 		if err != nil {
 			return codegen.Request{}, fmt.Errorf("build body schema: %w", err)
 		}
+		request.MediaType = mediaType
 		if codegen.IsForm(request.MediaType) && body != nil {
 			r.addForm(&request, body)
 			continue
@@ -384,11 +406,16 @@ func (r *swaggerReader) addRequestBodyV3(request *codegen.Request, requestBody *
 		return nil
 	}
 
-	request.MediaType = requestMediaType(name)
-	body, err := buildBody(request.MediaType, mediaType.Schema, requestBody.Required != nil && *requestBody.Required, sources)
+	contentType := requestMediaType(name)
+	body, err := r.buildBody(contentType, mediaType.Schema, requestBody.Required != nil && *requestBody.Required, sources)
+	if reason, over := errors.AsType[partsError](err); over {
+		r.warn(request.Method+" "+request.Path, "the body is not generated: %s", reason)
+		return nil
+	}
 	if err != nil {
 		return err
 	}
+	request.MediaType = contentType
 	if codegen.IsForm(request.MediaType) {
 		r.addForm(request, body)
 		return nil
@@ -429,17 +456,17 @@ func formParam(field codegen.BodySchema) codegen.Param {
 // buildBody returns the body of a request. A body that is no JSON and no form is
 // one text; without an example, it has a type only when its schema is no object
 // and no file.
-func buildBody(mediaType string, proxy *highbase.SchemaProxy, required bool, given valueSources) (*codegen.BodySchema, error) {
+func (r *swaggerReader) buildBody(mediaType string, proxy *highbase.SchemaProxy, required bool, given valueSources) (*codegen.BodySchema, error) {
 	if proxy == nil && (codegen.IsJSON(mediaType) || codegen.IsForm(mediaType)) {
 		if len(given) == 0 {
 			return nil, nil
 		}
-		return given.schema("", required), nil
+		return given.schema("", required, r.newWalk().enter)
 	}
 
 	var body *codegen.BodySchema
 	if proxy != nil {
-		built, err := buildBodySchema(proxy, "", required, given...)
+		built, err := r.buildBodySchema(proxy, "", required, given...)
 		if err != nil {
 			return nil, err
 		}
@@ -520,12 +547,12 @@ var errRecursiveSchema = errors.New("recursive schema")
 // repeats a schema it is part of is left out; a schema that is nothing but its
 // own repeat has no type.
 // given are the values given from outside the schema.
-func buildBodySchema(proxy *highbase.SchemaProxy, name string, required bool, given ...valueSource) (*codegen.BodySchema, error) {
+func (r *swaggerReader) buildBodySchema(proxy *highbase.SchemaProxy, name string, required bool, given ...valueSource) (*codegen.BodySchema, error) {
 	if proxy == nil {
 		return nil, nil
 	}
 
-	body, err := schemaWalk{}.build(proxy, name, required, given)
+	body, err := r.newWalk().build(proxy, name, required, given)
 	if errors.Is(err, errRecursiveSchema) {
 		return &codegen.BodySchema{Name: name, Required: required}, nil
 	}
@@ -533,16 +560,70 @@ func buildBodySchema(proxy *highbase.SchemaProxy, name string, required bool, gi
 	return body, err
 }
 
-// schemaWalk holds the references that lead to the current schema.
-type schemaWalk []string
+// schemaWalk builds one body or parameter.
+type schemaWalk struct {
+	reader *swaggerReader
+	// parts is the number of parts built so far, shared by the whole walk.
+	parts *int
+	// references lead to the current schema.
+	references []string
+}
+
+func (r *swaggerReader) newWalk() schemaWalk {
+	return schemaWalk{reader: r, parts: new(int)}
+}
+
+// stopError ends a whole walk, whatever part it was in.
+type stopError struct{ error }
+
+func (e stopError) Unwrap() error {
+	return e.error
+}
+
+// partsError says why a body or a parameter has too many parts to be generated.
+type partsError string
+
+func (e partsError) Error() string {
+	return string(e)
+}
+
+// inPart adds the part to its error. The part where a walk stopped says nothing.
+func inPart(name string, err error) error {
+	if _, stopped := errors.AsType[stopError](err); stopped {
+		return err
+	}
+
+	return fmt.Errorf("build %s: %w", name, err)
+}
+
+// enter counts one more part. It returns a stopError once nobody waits for the
+// result and, with a partsError, past the limits.
+func (w schemaWalk) enter() error {
+	*w.parts++
+	w.reader.parts++
+	if err := w.reader.interrupted(); err != nil {
+		return stopError{err}
+	}
+	if *w.parts > maxSchemaParts {
+		return stopError{partsError(fmt.Sprintf("the schema or the example has more than %d fields, elements and values with its references followed", maxSchemaParts))}
+	}
+	if w.reader.parts > maxDocumentParts {
+		return stopError{partsError(fmt.Sprintf("the schemas and the examples of the document have more than %d fields, elements and values with their references followed", maxDocumentParts))}
+	}
+
+	return nil
+}
 
 func (w schemaWalk) build(proxy *highbase.SchemaProxy, name string, required bool, given valueSources) (*codegen.BodySchema, error) {
+	if err := w.enter(); err != nil {
+		return nil, err
+	}
 	if proxy.IsReference() {
 		reference := proxy.GetReference()
-		if slices.Contains(w, reference) {
+		if slices.Contains(w.references, reference) {
 			return nil, errRecursiveSchema
 		}
-		w = append(slices.Clip(w), reference)
+		w.references = append(slices.Clip(w.references), reference)
 	}
 
 	schema := proxy.Schema()
@@ -571,11 +652,15 @@ func (w schemaWalk) build(proxy *highbase.SchemaProxy, name string, required boo
 	case hasItems:
 		items, err := w.build(schema.Items.A, "", false, sources.element())
 		if err != nil {
-			return nil, fmt.Errorf("build array items: %w", err)
+			return nil, inPart("array items", err)
 		}
 		body.Items = items
 	case body.Type == "" || body.Type == "object" || body.Type == "array":
-		if described := sources.schema(name, required); body.Type == "" || described.Type == body.Type {
+		described, err := sources.schema(name, required, w.enter)
+		if err != nil {
+			return nil, err
+		}
+		if body.Type == "" || described.Type == body.Type {
 			described.Format = body.Format
 			return described, nil
 		}
@@ -595,7 +680,7 @@ func (w schemaWalk) buildFields(body *codegen.BodySchema, schema *highbase.Schem
 			continue
 		}
 		if err != nil {
-			return nil, fmt.Errorf("build field %q: %w", fieldName, err)
+			return nil, inPart(fmt.Sprintf("field %q", fieldName), err)
 		}
 		body.Fields = append(body.Fields, *field)
 	}
@@ -638,13 +723,19 @@ func (r *swaggerReader) buildParameterV3(label string, parameter *v3.Parameter) 
 		}
 	}
 
-	schema := sources.schema("", false)
-	if proxy != nil {
-		built, err := buildBodySchema(proxy, "", false, sources...)
-		if err != nil {
-			return codegen.Param{}, fmt.Errorf("build parameter %q: %w", parameter.Name, err)
-		}
-		schema = built
+	var schema *codegen.BodySchema
+	var err error
+	if proxy == nil {
+		schema, err = sources.schema("", false, r.newWalk().enter)
+	} else {
+		schema, err = r.buildBodySchema(proxy, "", false, sources...)
+	}
+	if reason, over := errors.AsType[partsError](err); over {
+		r.warn(label, "the %s parameter %q has no value: %s", parameter.In, parameter.Name, reason)
+		schema, err = &codegen.BodySchema{}, nil
+	}
+	if err != nil {
+		return codegen.Param{}, fmt.Errorf("build parameter %q: %w", parameter.Name, err)
 	}
 
 	param := paramOf(parameter.Name, schema)
