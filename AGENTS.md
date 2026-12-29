@@ -18,6 +18,10 @@ cmd/galaxio/ -> one file per command, registered in root.go; internal/codegen/ -
 
 Each command is a thin cobra wrapper over a runX(ctx, opts) (XOutput, error) function; human output goes to stdout and diagnostics to stderr; every operational command offers -o, whose values are text|json where the command encodes one output and the product names where it selects among several; usage errors exit 2 and runtime errors 1 via UsageError and RuntimeError.
 
+## Go skills
+
+Before writing, reviewing, debugging or refactoring Go here, load `golang-how-to` of [`cc-skills-golang`](https://github.com/samber/cc-skills-golang), then the skills it names for the task. This file and the constitution win over a skill. A session without these skills says so in its answer.
+
 ## Test Model
 
 The test strategy is the constitution's Principle III; this is what each layer covers.
