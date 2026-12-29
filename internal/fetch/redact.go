@@ -30,15 +30,19 @@ func unbuilt(address string, cause error) error {
 	return invalidAddress(address)
 }
 
-// invalidAddress refuses an address by its name without the password.
+// invalidAddress refuses an address by its name without the password and says
+// how to write the characters that make a password ambiguous.
 func invalidAddress(address string) error {
-	return fmt.Errorf("GET %s: not a valid address", WithoutCredentials(address))
+	return fmt.Errorf(`GET %s: not a valid address: in a name or password write "/", "?" and "#" `+
+		`as %%2F, %%3F and %%23, and after the host of an address with a password write "@" as %%40`,
+		WithoutCredentials(address))
 }
 
 // credentials is the "user:password@" of an http or https address as written,
-// empty when it has none. A password may hold "/", "?" or "#" unescaped, which
-// ends the authority early: a colon followed there by something that is no port
-// number says so, and the address is then read up to its last "@".
+// empty when it has none. An address has them when what comes before its first
+// "/", "?" or "#" holds an "@", or a colon followed by something that is no port
+// number. A password may hold any of these unescaped, so everything up to the
+// last "@" of such an address is taken for them.
 func credentials(address string) string {
 	scheme, rest, found := strings.Cut(address, "://")
 	scheme = strings.TrimSpace(scheme)
@@ -50,13 +54,19 @@ func credentials(address string) string {
 	if end := strings.IndexAny(rest, "/?#"); end >= 0 {
 		authority = rest[:end]
 	}
-	if at := strings.LastIndex(authority, "@"); at >= 0 {
-		return authority[:at+1]
-	}
-	_, port, colon := strings.Cut(authority[strings.LastIndex(authority, "]")+1:], ":")
-	isPortNumber := port != "" && strings.Trim(port, "0123456789") == ""
-	if !colon || isPortNumber {
+	if !strings.Contains(authority, "@") && !hasNoPortAfterColon(authority) {
 		return ""
 	}
 	return rest[:strings.LastIndex(rest, "@")+1]
+}
+
+// hasNoPortAfterColon reports a colon of a host without user that no port
+// number follows.
+func hasNoPortAfterColon(host string) bool {
+	if strings.HasPrefix(host, "[") {
+		host = host[strings.LastIndex(host, "]")+1:]
+	}
+	_, port, hasColon := strings.Cut(host, ":")
+	isPortNumber := port != "" && strings.Trim(port, "0123456789") == ""
+	return hasColon && !isPortNumber
 }
