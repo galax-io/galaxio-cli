@@ -691,3 +691,22 @@ func TestExitCodeMapping(t *testing.T) {
 		})
 	}
 }
+
+func TestAnUnknownHelpOrCompletionTopicIsAUsageError(t *testing.T) {
+	for _, args := range [][]string{{"help", "bogus"}, {"help", "template", "bogus"}, {"completion", "bogus"}} {
+		t.Run(strings.Join(args, " "), func(t *testing.T) {
+			code, _, stderr := runCLI(args...)
+
+			if code != exitUsage || !strings.Contains(stderr, "bogus") {
+				t.Errorf("exit %d, stderr %q; want a usage error naming bogus", code, stderr)
+			}
+		})
+	}
+	for _, args := range [][]string{{"help"}, {"help", "template", "list"}, {"completion"}} {
+		t.Run(strings.Join(args, " "), func(t *testing.T) {
+			if code, stdout, stderr := runCLI(args...); code != exitOK || stdout == "" {
+				t.Errorf("exit %d, stdout %d bytes, stderr %q", code, len(stdout), stderr)
+			}
+		})
+	}
+}
