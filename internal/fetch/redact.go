@@ -2,7 +2,6 @@ package fetch
 
 import (
 	"fmt"
-	"path/filepath"
 	"strings"
 )
 
@@ -13,16 +12,13 @@ func WithoutCredentials(address string) string {
 }
 
 // Redact gives message without the user and password written in address,
-// however the message spells the rest of the address. Every part of them that
-// ends with "@" goes too, as written and as a cleaned file path, because an
-// address read as a path is rewritten that way.
+// however the message spells the rest of the address.
 func Redact(message, address string) string {
 	secret := credentials(address)
-	for end := len(secret); end > 0; end = strings.LastIndex(secret[:end-1], "@") + 1 {
-		message = strings.ReplaceAll(message, secret[:end], "")
-		message = strings.ReplaceAll(message, filepath.Clean(secret[:end]), "")
+	if secret == "" {
+		return message
 	}
-	return message
+	return strings.ReplaceAll(message, secret, "")
 }
 
 // unbuilt is the error of an address no request could be made of. Its cause
@@ -43,14 +39,14 @@ func invalidAddress(address string) error {
 }
 
 // credentials is the "user:password@" of an http or https address as written,
-// empty when it has none. An address has them when what comes before its first
+// also behind a space or a prefix such as "local:", empty when it has none. An address has them when what comes before its first
 // "/", "?" or "#" holds an "@", or a colon followed by something that is no port
 // number. A password may hold any of these unescaped, so everything up to the
 // last "@" of such an address is taken for them.
 func credentials(address string) string {
 	scheme, rest, found := strings.Cut(address, "://")
-	scheme = strings.TrimSpace(scheme)
-	isHTTP := strings.EqualFold(scheme, "http") || strings.EqualFold(scheme, "https")
+	scheme = strings.ToLower(scheme)
+	isHTTP := strings.HasSuffix(scheme, "http") || strings.HasSuffix(scheme, "https")
 	if !found || !isHTTP {
 		return ""
 	}
