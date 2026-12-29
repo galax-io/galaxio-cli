@@ -8,6 +8,8 @@ import (
 	"io"
 	"maps"
 	"net/http"
+	"net/url"
+	"strings"
 	"time"
 )
 
@@ -65,21 +67,23 @@ func get(ctx context.Context, client *http.Client, request Request, limit int64)
 	limited, cancel := context.WithTimeout(ctx, request.Timeout)
 	defer cancel()
 
+	if strings.ContainsAny(credentials(request.URL), "/?#") {
+		return nil, invalidAddress(request.URL)
+	}
 	req, err := http.NewRequestWithContext(limited, http.MethodGet, request.URL, nil)
 	if err != nil {
 		return nil, unbuilt(request.URL, err)
 	}
 	maps.Copy(req.Header, request.Header)
 	req.Header.Set("User-Agent", "galaxio-cli")
-	if user := req.URL.User; user != nil {
-		password, _ := user.Password()
-		req.SetBasicAuth(user.Username(), password)
-		req.URL.User = nil
-		request.URL = req.URL.String()
-	}
+	request.URL = WithoutCredentials(request.URL)
 
 	resp, err := client.Do(req)
 	if err != nil {
+		var failed *url.Error
+		if errors.As(err, &failed) {
+			failed.URL = WithoutCredentials(failed.URL)
+		}
 		return nil, request.explain(ctx, limited, err)
 	}
 	defer func() { _ = resp.Body.Close() }()
