@@ -370,3 +370,25 @@ func TestHARParserParseNamesAFormItCannotRead(t *testing.T) {
 		t.Errorf("warnings = %q, want %q", spec.Warnings, want)
 	}
 }
+
+func TestHARParserParseTellsAStaticResourceByItsTypeWithParameters(t *testing.T) {
+	t.Parallel()
+
+	for mimeType, static := range map[string]bool{
+		"text/css":                              true,
+		"text/css; charset=utf-8":               true,
+		"Application/JavaScript;charset=UTF-8":  true,
+		"image/svg+xml; charset=utf-8":          true,
+		"application/json; charset=utf-8":       false,
+		"text/html; charset=utf-8; note=text/x": false,
+	} {
+		spec, err := NewHARParser(false).Parse(context.Background(), []byte(`{"log":{"entries":[{"request":{"method":"GET","url":"https://example.com/assets/main"},`+
+			`"response":{"status":200,"content":{"mimeType":"`+mimeType+`"}}}]}}`))
+		if err != nil {
+			t.Fatalf("Parse() error = %v", err)
+		}
+		if got := len(spec.Groups) == 0; got != static {
+			t.Errorf("%s left out = %t, want %t", mimeType, got, static)
+		}
+	}
+}

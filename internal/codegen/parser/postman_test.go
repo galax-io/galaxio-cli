@@ -380,3 +380,73 @@ func TestPostmanParserParseReadsAPathVariableThatIsNoString(t *testing.T) {
 		t.Errorf("params = %+v, want %+v", request.Params, want)
 	}
 }
+
+// TestPostmanParserParseReadsTheShortForms writes the parts of a request as the
+// text the schema of a collection allows in place of an object or a list.
+func TestPostmanParserParseReadsTheShortForms(t *testing.T) {
+	t.Parallel()
+
+	const list = `"url":{"raw":"{{base}}/orders/:id?expand=items","host":["{{base}}"],"path":["orders",":id"],"query":[{"key":"expand","value":"items"}]}`
+	for _, tt := range []struct {
+		name    string
+		request string
+		path    string
+		params  []string
+		headers []string
+	}{
+		{name: "lists", request: `{"method":"GET",` + list + `}`, path: "/orders/{id}", params: []string{"path id", "query expand"}},
+		{name: "address", request: `{"method":"GET","url":"{{base}}/orders/:id?expand=items#top"}`, path: "/orders/{id}", params: []string{"path id", "query expand"}},
+		{name: "full address", request: `{"method":"GET","url":"https://api.example.com/orders"}`, path: "https://api.example.com/orders"},
+		{name: "scheme in capitals", request: `{"method":"GET","url":"HTTPS://api.example.com/orders"}`, path: "/orders"},
+		{name: "scheme from a variable", request: `{"method":"GET","url":"{{protocol}}://{{base}}/orders"}`, path: "/orders"},
+		{name: "address of an unknown host", request: `{"method":"GET","url":"{{other}}/orders"}`, path: "{other}/orders", params: []string{"path other"}},
+		{name: "address without a path", request: `{"method":"GET","url":"{{base}}"}`, path: "/"},
+		{name: "empty address", request: `{"method":"GET","url":""}`, path: "/"},
+		{name: "request", request: `"{{base}}/orders"`, path: "/orders"},
+		{name: "host and path", request: `{"method":"GET","url":{"raw":"{{base}}/orders/:id","host":"{{base}}","path":"/orders/:id"}}`, path: "/orders/{id}", params: []string{"path id"}},
+		{name: "segment with a type", request: `{"method":"GET","url":{"raw":"{{base}}/orders","host":["{{base}}"],"path":[{"type":"string","value":"orders"}]}}`, path: "/orders"},
+		{
+			name: "headers", request: `{"method":"GET","header":"X-One: a:b\r\nX-Two: c\n","url":"{{base}}/orders"}`, path: "/orders",
+			headers: []string{"X-One a:b", "X-Two c"},
+		},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			spec, err := NewPostmanParser().Parse(context.Background(), []byte(`{"info":{"name":"Orders","schema":"v2.1.0"},`+
+				`"variable":[{"key":"base","value":"https://example.com"}],"item":[{"name":"Get","request":`+tt.request+`}]}`))
+			if err != nil {
+				t.Fatalf("Parse() error = %v", err)
+			}
+
+			request := spec.Groups[0].Requests[0]
+			var params, headers []string
+			for _, param := range request.Params {
+				params = append(params, param.In+" "+param.Name)
+			}
+			for _, header := range request.Headers {
+				headers = append(headers, header.Name+" "+header.Value.Text)
+			}
+			if request.Method != "GET" || request.Path != tt.path || !slices.Equal(params, tt.params) || !slices.Equal(headers, tt.headers) {
+				t.Errorf("request = %s %s with %q and %q, want GET %s with %q and %q",
+					request.Method, request.Path, params, headers, tt.path, tt.params, tt.headers)
+			}
+		})
+	}
+}
+
+func TestPostmanParserParseReadsAScriptWrittenAsText(t *testing.T) {
+	t.Parallel()
+
+	for _, script := range []string{`["const a = 1;","","send(a);"]`, `"const a = 1;\r\n\nsend(a);"`} {
+		spec, err := NewPostmanParser().Parse(context.Background(), []byte(`{"info":{"name":"Orders","schema":"v2.1.0"},"item":[{"name":"Get",`+
+			`"event":[{"listen":"prerequest","script":{"exec":`+script+`}}],"request":{"method":"GET","url":{"raw":"https://example.com/a"}}}]}`))
+		if err != nil {
+			t.Fatalf("Parse() error = %v", err)
+		}
+		want := []string{"TODO prerequest script: const a = 1;", "TODO prerequest script: send(a);"}
+		if got := spec.Groups[0].Requests[0].Comments; !slices.Equal(got, want) {
+			t.Errorf("comments = %q, want %q", got, want)
+		}
+	}
+}
