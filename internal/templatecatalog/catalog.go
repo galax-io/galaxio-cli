@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"maps"
 	"net/http"
+	"net/url"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -95,11 +96,23 @@ type SourceError struct {
 }
 
 func (e SourceError) Error() string {
-	return fmt.Sprintf("%s %q: %v", e.What, e.Source, e.Err)
+	return fmt.Sprintf("%s %q: %v", e.What, WithoutCredentials(e.Source), e.Err)
 }
 
 func (e SourceError) Unwrap() error {
 	return e.Err
+}
+
+// WithoutCredentials gives source without the user and password written in its
+// address, for messages.
+func WithoutCredentials(source string) string {
+	address, err := url.Parse(source)
+	if err != nil || address.User == nil {
+		return source
+	}
+	address.User = nil
+
+	return address.String()
 }
 
 // LoadRegistry loads and validates a registry manifest from source.

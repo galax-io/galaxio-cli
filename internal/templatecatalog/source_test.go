@@ -388,3 +388,32 @@ func TestLoadPackNamesWhatASourceLacks(t *testing.T) {
 		})
 	}
 }
+
+func TestSourceErrorsNeverNameTheCredentialsOfAnAddress(t *testing.T) {
+	tests := []struct {
+		name   string
+		status int
+		body   string
+	}{
+		{name: "not found", status: http.StatusNotFound},
+		{name: "not a manifest", status: http.StatusOK, body: "kind: ["},
+		{name: "not a registry", status: http.StatusOK, body: "kind: Other"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			fetcher := SourceFetcher{HTTPClient: &http.Client{Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
+				return &http.Response{StatusCode: tt.status, Status: http.StatusText(tt.status), Body: io.NopCloser(strings.NewReader(tt.body)), Request: req}, nil
+			})}}
+
+			_, err := fetcher.LoadRegistry(context.Background(), "https://t0ken:s3cret@example.com/galaxio-registry.yaml")
+
+			if err == nil || !strings.Contains(err.Error(), "example.com/galaxio-registry.yaml") {
+				t.Fatalf("LoadRegistry() error = %v, want the address in it", err)
+			}
+			if strings.Contains(err.Error(), "t0ken") || strings.Contains(err.Error(), "s3cret") {
+				t.Errorf("LoadRegistry() error names the credentials: %v", err)
+			}
+		})
+	}
+}

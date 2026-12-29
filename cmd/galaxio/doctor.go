@@ -22,7 +22,7 @@ func newDoctorCommand() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			verboseLog(cmd, "checking registry: %s", registrySource)
+			verboseLog(cmd, "checking registry: %s", templatecatalog.WithoutCredentials(registrySource))
 
 			fetcher := templatecatalog.SourceFetcher{}
 			templates, err := fetcher.ListTemplates(cmd.Context(), registrySource)

@@ -153,3 +153,32 @@ func TestGetWithoutAClientRefusesAnAddressThatIsNotOne(t *testing.T) {
 		t.Errorf("Get() error = %v", err)
 	}
 }
+
+func TestGetSendsTheCredentialsOfAnAddressAndNeverNamesThem(t *testing.T) {
+	notFound := func(*http.Request) (*http.Response, error) {
+		return &http.Response{StatusCode: http.StatusNotFound, Status: "404 Not Found", Body: io.NopCloser(strings.NewReader(""))}, nil
+	}
+	unreachable := func(*http.Request) (*http.Response, error) { return nil, errors.New("connection refused") }
+
+	for name, answer := range map[string]roundTripFunc{"an answer outside 2xx": notFound, "no answer": unreachable} {
+		t.Run(name, func(t *testing.T) {
+			var user, password string
+			client := &http.Client{Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
+				user, password, _ = req.BasicAuth()
+				return answer(req)
+			})}
+
+			_, err := Get(context.Background(), client, Request{URL: "https://t0ken:s3cret@example.com/pack.yaml", Timeout: time.Minute})
+
+			if user != "t0ken" || password != "s3cret" {
+				t.Errorf("basic auth = %q, %q", user, password)
+			}
+			if err == nil || !strings.Contains(err.Error(), "example.com/pack.yaml") {
+				t.Fatalf("Get() error = %v, want the address in it", err)
+			}
+			if strings.Contains(err.Error(), "t0ken") || strings.Contains(err.Error(), "s3cret") {
+				t.Errorf("Get() error names the credentials: %v", err)
+			}
+		})
+	}
+}
