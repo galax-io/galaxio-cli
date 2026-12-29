@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 func newTestServer(t *testing.T, packYAML, templateYAML string, archive []byte) *httptest.Server {
@@ -340,7 +341,13 @@ packs:
 }
 
 func TestIntegration_RenderFromARealBranch(t *testing.T) {
-	probe, err := http.Get("https://raw.githubusercontent.com/galax-io/templates-gatling/main/galaxio-pack.yaml")
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	request, err := http.NewRequestWithContext(ctx, http.MethodGet, "https://raw.githubusercontent.com/galax-io/templates-gatling/main/galaxio-pack.yaml", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	probe, err := http.DefaultClient.Do(request)
 	if err != nil {
 		t.Skipf("GitHub is unreachable: %v", err)
 	}

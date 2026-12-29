@@ -103,33 +103,33 @@ func (e SourceError) Unwrap() error {
 }
 
 // LoadRegistry loads and validates a registry manifest from source.
-func (f SourceFetcher) LoadRegistry(ctx context.Context, source string) (Registry, error) {
-	source = sourceOrDefault(source)
+func (f SourceFetcher) LoadRegistry(ctx context.Context, raw string) (Registry, error) {
+	raw = sourceOrDefault(raw)
 
-	parsed, err := f.parseSource(source)
+	parsed, err := f.parseSource(raw)
 	if err != nil {
-		return Registry{}, SourceError{Source: source, What: "read template registry", Err: err}
+		return Registry{}, SourceError{Source: raw, What: "read template registry", Err: err}
 	}
 	payload, err := parsed.manifest(ctx, registryFileName)
 	if err != nil {
-		return Registry{}, SourceError{Source: source, What: "read template registry", Err: err}
+		return Registry{}, SourceError{Source: raw, What: "read template registry", Err: err}
 	}
 
 	var registry Registry
 	if err := yaml.Unmarshal(payload, &registry); err != nil {
-		return Registry{}, SourceError{Source: source, What: "decode template registry", Err: err}
+		return Registry{}, SourceError{Source: raw, What: "decode template registry", Err: err}
 	}
 
 	if err := ValidateRegistry(registry); err != nil {
-		return Registry{}, SourceError{Source: source, What: "validate template registry", Err: err}
+		return Registry{}, SourceError{Source: raw, What: "validate template registry", Err: err}
 	}
 
 	return registry, nil
 }
 
 // LoadPack loads and validates a template pack from source.
-func (f SourceFetcher) LoadPack(ctx context.Context, source string) (Pack, error) {
-	pack, _, err := f.loadPack(ctx, source)
+func (f SourceFetcher) LoadPack(ctx context.Context, raw string) (Pack, error) {
+	pack, _, err := f.loadPack(ctx, raw)
 
 	return pack, err
 }
@@ -305,8 +305,8 @@ func (f SourceFetcher) FindTemplate(ctx context.Context, registrySource string, 
 }
 
 // ValidateSource validates a template pack source and its template manifests.
-func (f SourceFetcher) ValidateSource(ctx context.Context, source string) error {
-	pack, parsed, err := f.loadPack(ctx, source)
+func (f SourceFetcher) ValidateSource(ctx context.Context, raw string) error {
+	pack, parsed, err := f.loadPack(ctx, raw)
 	if err != nil {
 		return err
 	}

@@ -12,6 +12,8 @@ import (
 	"strings"
 )
 
+// CacheDir is the directory of the template cache: below the directory named by
+// the environment, or else below the cache directory of the user.
 func CacheDir() (string, error) {
 	if path := os.Getenv(cacheEnv); path != "" {
 		return filepath.Join(path, "templates"), nil
@@ -23,6 +25,7 @@ func CacheDir() (string, error) {
 	return filepath.Join(root, "galaxio", "templates"), nil
 }
 
+// ClearCache removes the template cache and returns the directory it was in.
 func ClearCache() (string, error) {
 	dir, err := CacheDir()
 	if err != nil {
@@ -45,12 +48,12 @@ func archivesDir() (string, error) {
 	return dir, os.MkdirAll(dir, 0o755)
 }
 
-func templateCacheArchiveDir(source string) (string, error) {
+func templateCacheArchiveDir(key string) (string, error) {
 	dir, err := archivesDir()
 	if err != nil {
 		return "", err
 	}
-	sum := sha256.Sum256([]byte(source))
+	sum := sha256.Sum256([]byte(key))
 
 	return filepath.Join(dir, hex.EncodeToString(sum[:])), nil
 }
@@ -88,26 +91,26 @@ func extractZip(reader *zip.Reader, destination string) error {
 		if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
 			return err
 		}
-		source, err := file.Open()
+		content, err := file.Open()
 		if err != nil {
 			return err
 		}
-		if err := copyFile(target, source, file.FileInfo().Mode()); err != nil {
-			_ = source.Close()
+		if err := copyFile(target, content, file.FileInfo().Mode()); err != nil {
+			_ = content.Close()
 			return err
 		}
-		if err := source.Close(); err != nil {
+		if err := content.Close(); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
-func copyFile(path string, source io.Reader, mode os.FileMode) error {
+func copyFile(path string, content io.Reader, mode os.FileMode) error {
 	target, err := os.OpenFile(path, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, mode)
 	if err != nil {
 		return err
 	}
-	_, copyErr := io.Copy(target, source)
+	_, copyErr := io.Copy(target, content)
 	return errors.Join(copyErr, target.Close())
 }

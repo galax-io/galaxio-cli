@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -129,12 +130,8 @@ func respond(req *http.Request, status int, body []byte) *http.Response {
 
 func zipFiles(top string, files map[string]string, replaced map[string]string) ([]byte, error) {
 	merged := map[string]string{}
-	for name, content := range files {
-		merged[name] = content
-	}
-	for name, content := range replaced {
-		merged[name] = content
-	}
+	maps.Copy(merged, files)
+	maps.Copy(merged, replaced)
 
 	var buffer bytes.Buffer
 	writer := zip.NewWriter(&buffer)

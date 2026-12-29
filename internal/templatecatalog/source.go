@@ -366,8 +366,8 @@ func (s githubSource) unpack(reader *zip.Reader, destination string) (string, er
 }
 
 // readManifestURL reads a manifest within its time limit.
-func (f SourceFetcher) readManifestURL(ctx context.Context, url string) ([]byte, error) {
-	return fetch.Get(ctx, f.HTTPClient, fetch.Request{URL: url, Timeout: fetch.ManifestTimeout})
+func (f SourceFetcher) readManifestURL(ctx context.Context, address string) ([]byte, error) {
+	return fetch.Get(ctx, f.HTTPClient, fetch.Request{URL: address, Timeout: fetch.ManifestTimeout})
 }
 
 func readLocalManifest(root string, manifest string) ([]byte, error) {
@@ -375,11 +375,11 @@ func readLocalManifest(root string, manifest string) ([]byte, error) {
 		return nil, errors.New("local source path is required")
 	}
 
-	path := filepath.Join(root, manifest)
-	payload, err := os.ReadFile(path)
+	file := filepath.Join(root, manifest)
+	payload, err := os.ReadFile(file)
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
-			return nil, fmt.Errorf("%s not found; check the source path and expected manifest name", path)
+			return nil, fmt.Errorf("%s not found; check the source path and expected manifest name", file)
 		}
 		return nil, err
 	}
@@ -387,9 +387,9 @@ func readLocalManifest(root string, manifest string) ([]byte, error) {
 	return payload, nil
 }
 
-func sourceOrDefault(source string) string {
-	if source == "" {
+func sourceOrDefault(raw string) string {
+	if raw == "" {
 		return DefaultRegistrySource
 	}
-	return source
+	return raw
 }
