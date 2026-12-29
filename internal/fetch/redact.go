@@ -12,13 +12,14 @@ func WithoutCredentials(address string) string {
 }
 
 // Redact gives message without the user and password written in address,
-// however the message spells the rest of the address.
+// however the message spells the rest of the address. Every part of them that
+// ends with "@" goes too, because a message may rewrite what follows one.
 func Redact(message, address string) string {
 	secret := credentials(address)
-	if secret == "" {
-		return message
+	for end := len(secret); end > 0; end = strings.LastIndex(secret[:end-1], "@") + 1 {
+		message = strings.ReplaceAll(message, secret[:end], "")
 	}
-	return strings.ReplaceAll(message, secret, "")
+	return message
 }
 
 // unbuilt is the error of an address no request could be made of. Its cause
