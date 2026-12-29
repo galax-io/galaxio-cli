@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"unicode"
 
 	"github.com/galax-io/galaxio-cli/internal/codegen"
 )
@@ -436,7 +437,11 @@ func (c collection) expand(name string, parents []string) (text string, ok bool,
 	return text, ok, secret
 }
 
-// oneLine returns text without line breaks, for a comment.
+// endOfSource is the character Scala reads as the end of a source file. It ends
+// a comment too.
+const endOfSource = '\x1a'
+
+// oneLine returns text without the characters that end a line comment of Scala.
 func oneLine(text string) string {
-	return strings.Join(strings.Fields(text), " ")
+	return strings.Join(strings.FieldsFunc(text, func(r rune) bool { return unicode.IsSpace(r) || r == endOfSource }), " ")
 }
