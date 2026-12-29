@@ -5,8 +5,6 @@ import (
 	"fmt"
 	"slices"
 	"time"
-
-	tdigest "github.com/caio/go-tdigest/v5"
 )
 
 // Options is what a run is summarised at: the percentile ranks to report and
@@ -113,7 +111,7 @@ type Summary struct {
 	// 12 000 requests of which 5 % fail slowly it gave a 95th percentile of
 	// 358 ms where this one, and Gatling 3.11's, give 366, and on other such
 	// runs it was hundreds of milliseconds away.
-	all *tdigest.TDigest
+	all sketch
 }
 
 // band counts a successful response of ms milliseconds into its band. The
@@ -134,7 +132,7 @@ func (s *Summary) band(ms int64) {
 // of the digest the walk fed with both.
 func (s Summary) All() Figures {
 	all := merge(s.OK, s.Failed)
-	all.digest = s.all
+	all.times = s.all
 
 	return all
 }

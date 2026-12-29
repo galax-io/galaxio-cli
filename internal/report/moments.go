@@ -5,7 +5,6 @@ import (
 	"math/bits"
 	"time"
 
-	tdigest "github.com/caio/go-tdigest/v5"
 	"github.com/galax-io/parsec/model"
 )
 
@@ -34,9 +33,9 @@ type Figures struct {
 	sum     [2]uint64
 	squares [3]uint64
 
-	// digest estimates the percentiles. It is created on the first recorded
-	// duration, so an outcome with none has no digest and no percentile.
-	digest *tdigest.TDigest
+	// times estimates the percentiles. An outcome with no recorded duration
+	// leaves it empty and has no percentile.
+	times sketch
 }
 
 // add counts one request of this outcome and returns its response time in
@@ -74,14 +73,14 @@ func (f *Figures) add(duration model.Opt[time.Duration]) (int64, bool) {
 	f.squares[1], carry = bits.Add64(f.squares[1], high, carry)
 	f.squares[2] += carry
 
-	f.estimate(ms)
+	f.times.add(ms)
 
 	return ms, true
 }
 
 // merge returns the exact figures of a and b together, as if every request of
 // both had been added to one. The bound above holds for the two together, so no
-// word carries out of its sum. It gives the result no digest: two digests
+// word carries out of its sum. It leaves the result's sketch empty: two digests
 // merged are not one digest fed the same requests in the order the log holds
 // them, which is what a percentile of both is read from (see Summary.All).
 func merge(a, b Figures) Figures {

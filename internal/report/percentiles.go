@@ -30,11 +30,11 @@ import (
 // misplaces its rank among the recorded requests by at most 4·q·(1−q)/100 of
 // them plus one request, q being rank/100.
 func (f Figures) Percentile(rank float64) (int64, bool) {
-	if f.digest == nil || !ValidRank(rank) {
+	if f.times.empty() || !ValidRank(rank) {
 		return 0, false
 	}
 
-	return roundHalfUp(quantile(f.digest, rank/100)), true
+	return roundHalfUp(quantile(f.times.settled().digest, rank/100)), true
 }
 
 // quantile reads d at q, from 0 to 1, as AVLTreeDigest.quantile of t-digest 3.1
@@ -138,15 +138,61 @@ func roundHalfUp(v float64) int64 {
 	return int64(whole)
 }
 
-// estimate feeds one recorded response time to the outcome's digest, creating
-// the digest on the first.
-func (f *Figures) estimate(ms int64) {
-	if f.digest == nil {
-		f.digest = newDigest()
+// maxPending is how many response times a sketch keeps before it creates a
+// digest. A digest reserves over 20 KiB whatever it holds, which an export pays
+// for every request name of a run; this many response times take half a KiB.
+const maxPending = 64
+
+// sketch estimates percentiles from response times in the order they were
+// recorded. It keeps the first maxPending as they are, and gives them to a
+// digest, in that order and ahead of the next one, only when there are more: the
+// digest is then the one that would have been fed each as it came. The zero
+// value is an empty sketch.
+//
+// A copy of a sketch is for reading: like a slice, it shares what it holds with
+// the sketch it was copied from, and only one of the two may be added to.
+type sketch struct {
+	pending []int64
+	digest  *tdigest.TDigest
+}
+
+// empty reports whether the sketch was given no response time.
+func (s sketch) empty() bool {
+	return s.digest == nil && len(s.pending) == 0
+}
+
+// add feeds the sketch one response time in whole milliseconds.
+func (s *sketch) add(ms int64) {
+	if s.digest == nil && len(s.pending) < maxPending {
+		s.pending = append(s.pending, ms)
+
+		return
 	}
 
-	// Add fails only for NaN, and a whole number of milliseconds never is.
-	_ = f.digest.Add(float64(ms))
+	*s = s.settled()
+	feed(s.digest, ms)
+}
+
+// settled returns the sketch with everything it was given in a digest. It leaves
+// s as it was, so that reading a percentile changes nothing that follows; a
+// caller that reads several of one sketch settles it once and reads the result.
+func (s sketch) settled() sketch {
+	if s.digest != nil {
+		return s
+	}
+
+	d := newDigest()
+	for _, ms := range s.pending {
+		feed(d, ms)
+	}
+
+	return sketch{digest: d}
+}
+
+// feed adds one response time to d. Add fails only for NaN, and a whole number
+// of milliseconds never is.
+func feed(d *tdigest.TDigest, ms int64) {
+	_ = d.Add(float64(ms))
 }
 
 // newDigest returns a t-digest at the library's defaults: compression 100, and

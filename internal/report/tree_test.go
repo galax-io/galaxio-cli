@@ -2,6 +2,8 @@ package report
 
 import (
 	"errors"
+	"runtime"
+	"strconv"
 	"testing"
 	"time"
 
@@ -86,5 +88,47 @@ func TestSourceScanTreeGroupDurations(t *testing.T) {
 	want := [4]ExportBand{1: {Count: 1, Percentage: 100}}
 	if view.Bands != want {
 		t.Errorf("group bands = %+v, want the wall time of 900 ms in the second: %+v", view.Bands, want)
+	}
+}
+
+// maxHeapPerName is the most live heap a tree may hold for a name requested
+// once. It is several times what the node, its position and its map entry take,
+// and a fraction of one t-digest, which reserves over 20 KiB when it is created.
+const maxHeapPerName = 4 << 10
+
+// TestSourceScanTreeMemoryPerName holds an export of a run that names every
+// request differently, as one with an id in its URL does, to a cost per name
+// that is not the cost of a digest. It is not parallel, so that no other test
+// allocates between the two measurements of the heap.
+func TestSourceScanTreeMemoryPerName(t *testing.T) {
+	const names = 2000
+
+	for _, perName := range []int{1, maxPending} {
+		t.Run(strconv.Itoa(perName), func(t *testing.T) {
+			source := &Source{Reader: &namedRequests{n: names * perName, distinct: true, perName: perName}}
+
+			var before, after runtime.MemStats
+
+			runtime.GC()
+			runtime.ReadMemStats(&before)
+
+			tree, err := source.ScanTree(t.Context(), DefaultOptions())
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			runtime.GC()
+			runtime.ReadMemStats(&after)
+
+			if len(tree.Nodes) != names {
+				t.Fatalf("tree holds %d nodes, want %d", len(tree.Nodes), names)
+			}
+
+			held := (int64(after.HeapAlloc) - int64(before.HeapAlloc)) / names
+			t.Logf("live heap per name: %d bytes", held)
+			if held > maxHeapPerName {
+				t.Errorf("a name requested %d times holds %d bytes, over the limit of %d", perName, held, maxHeapPerName)
+			}
+		})
 	}
 }

@@ -137,6 +137,6 @@ func (t *Tree) collect(item *model.Item) error {
 		s.Tally.Failures++
 		ms, _ = s.Failed.add(duration)
 	}
-	s.estimate(ms)
+	s.all.add(ms)
 	return nil
 }

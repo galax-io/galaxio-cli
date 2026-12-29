@@ -116,6 +116,7 @@ func exportColumn(figures Figures, ranks []float64) (ExportColumn, error) {
 		}
 		*reading.dest = value
 	}
+	figures.times = figures.times.settled()
 	for i, rank := range ranks {
 		value, ok := figures.Percentile(rank)
 		if !ok || value < 0 {

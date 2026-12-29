@@ -312,13 +312,68 @@ func TestPercentilesReadingMidWalkChangesNothing(t *testing.T) {
 	}
 
 	for _, pair := range [3][2]*tdigest.TDigest{
-		{read.OK.digest, unread.OK.digest},
-		{read.Failed.digest, unread.Failed.digest},
-		{read.All().digest, unread.All().digest},
+		{read.OK.times.settled().digest, unread.OK.times.settled().digest},
+		{read.Failed.times.settled().digest, unread.Failed.times.settled().digest},
+		{read.All().times.settled().digest, unread.All().times.settled().digest},
 	} {
 		for q := 0.0; q <= 1; q += 0.001 {
 			if a, b := pair[0].Quantile(q), pair[1].Quantile(q); a != b {
 				t.Fatalf("quantile %.3f is %v after reads in the middle of the walk and %v without them", q, a, b)
+			}
+		}
+	}
+}
+
+// centroid is one centroid of a digest, for a comparison of two digests.
+type centroid struct {
+	mean  float64
+	count uint64
+}
+
+func centroidsOf(d *tdigest.TDigest) []centroid {
+	var centroids []centroid
+
+	d.ForEachCentroid(func(mean float64, count uint64) bool {
+		centroids = append(centroids, centroid{mean: mean, count: count})
+
+		return true
+	})
+
+	return centroids
+}
+
+// TestSketchIsOneDigest holds a sketch, read after every response time it is
+// given, to the digest fed the same ones as they came: centroid for centroid
+// while the sketch keeps them pending, as it hands them to a digest, and once
+// the digest has merged and compressed.
+func TestSketchIsOneDigest(t *testing.T) {
+	t.Parallel()
+
+	for seed := range uint64(4) {
+		rng := rand.New(rand.NewPCG(seed, 11))
+		direct := newDigest()
+
+		var s sketch
+
+		if !s.empty() {
+			t.Fatal("the zero sketch is not empty")
+		}
+
+		for n := 1; n <= 12000; n++ {
+			ms := int64(rng.IntN(3000))
+			feed(direct, ms)
+			s.add(ms)
+
+			if s.empty() {
+				t.Fatalf("seed %d: a sketch of %d response times is empty", seed, n)
+			}
+
+			if n > 4*maxPending && n%1000 != 0 {
+				continue
+			}
+
+			if got, want := centroidsOf(s.settled().digest), centroidsOf(direct); !slices.Equal(got, want) {
+				t.Fatalf("seed %d: after %d response times the sketch holds %v, one digest %v", seed, n, got, want)
 			}
 		}
 	}
