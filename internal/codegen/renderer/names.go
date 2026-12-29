@@ -4,18 +4,15 @@ import (
 	"strconv"
 	"strings"
 	"unicode"
+	"unicode/utf8"
 
 	"github.com/galax-io/galaxio-cli/internal/codegen"
 )
 
-// reservedNames are the names the generated code cannot give to a value: the
-// words of Scala 2.13 and those its -Xfatal-warnings refuses, the members of
+// reservedNames are the names, beside the words of Scala, the generated code
+// cannot give to a value: those its -Xfatal-warnings refuses, the members of
 // Object, and the names the code of a request is written with.
 var reservedNames = setOf(
-	"abstract", "case", "catch", "class", "def", "do", "else", "extends", "false", "final", "finally", "for", "forSome",
-	"if", "implicit", "import", "lazy", "macro", "match", "new", "null", "object", "override", "package", "private",
-	"protected", "return", "sealed", "super", "this", "throw", "trait", "try", "true", "type", "val", "var", "while",
-	"with", "yield",
 	"enum", "export", "given", "then",
 	"clone", "finalize", "getClass", "hashCode", "notify", "notifyAll", "toString", "wait",
 	"http", "status", "ElFileBody", "RawFileBody", "StringBody",
@@ -62,9 +59,13 @@ func nameProject(spec *codegen.Spec, scaffold bool) []groupNames {
 		occupied = append(occupied, allObject)
 	}
 	for _, group := range spec.Groups {
-		objects = append(objects, objectName(group.Name))
+		objects = append(objects, fileName(objectName(group.Name), "Scenario.scala"))
 		for _, request := range group.Requests {
-			requests = append(requests, valueName(codegen.LowerCamel(request.Name)))
+			name := valueName(codegen.LowerCamel(request.Name))
+			if hasBodyFile(request) {
+				name = fileName(name, ".json")
+			}
+			requests = append(requests, name)
 		}
 	}
 	objects = numberRepeated(objects, occupied)
@@ -78,6 +79,31 @@ func nameProject(spec *codegen.Spec, scaffold bool) []groupNames {
 	}
 
 	return names
+}
+
+const (
+	// maxFileNameBytes is the longest name of a file in the common file systems.
+	maxFileNameBytes = 255
+	// copyNameBytes is what a copy of a file adds to its name: the mark of the
+	// copy and a number.
+	copyNameBytes = len(".generated") + 4
+	// cutNameBytes is the length a longer name is cut to. It leaves room for the
+	// kind of the file and what a copy adds.
+	cutNameBytes = 220
+)
+
+// fileName returns name, cut when a file called so with ending, or a copy of
+// it, would have too long a name.
+func fileName(name string, ending string) string {
+	if len(name)+len(ending)+copyNameBytes <= maxFileNameBytes {
+		return name
+	}
+	end := cutNameBytes
+	for !utf8.RuneStart(name[end]) {
+		end--
+	}
+
+	return name[:end]
 }
 
 // objectName returns the beginning of the names of the objects of a group.
@@ -101,7 +127,7 @@ func valueName(name string) string {
 	if startsWithDigit(name) {
 		return "request" + name
 	}
-	if _, reserved := reservedNames[name]; reserved {
+	if _, reserved := reservedNames[name]; reserved || codegen.IsScalaWord(name) {
 		return name + "Request"
 	}
 

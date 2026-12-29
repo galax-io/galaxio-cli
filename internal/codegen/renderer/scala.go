@@ -226,16 +226,16 @@ func (r *requestCode) addBody(request codegen.Request) {
 		return
 	}
 
-	isJSON := codegen.IsJSON(request.MediaType)
-	switch {
-	case request.Body.Raw != "":
-		r.body = r.recordedBody(request.Body, isJSON)
-	case isJSON:
-		r.body = r.describedBody(request.Body)
-	default:
+	if !hasBodyFile(request) {
 		text := fragments{{variable: r.textBody(request.Body)}}
 		r.calls = append(r.calls, func() expression { return call("body", call("StringBody", quoted(text))) })
 		return
+	}
+	isJSON := codegen.IsJSON(request.MediaType)
+	if request.Body.Raw != "" {
+		r.body = r.recordedBody(request.Body, isJSON)
+	} else {
+		r.body = r.describedBody(request.Body)
 	}
 
 	r.bodyFile = r.name + ".txt"
@@ -248,6 +248,12 @@ func (r *requestCode) addBody(request codegen.Request) {
 	if isJSON {
 		r.addPlain("asJson")
 	}
+}
+
+// hasBodyFile tells whether the body of a request is a file: a recorded text or
+// a JSON.
+func hasBodyFile(request codegen.Request) bool {
+	return request.Body != nil && !codegen.IsForm(request.MediaType) && (request.Body.Raw != "" || codegen.IsJSON(request.MediaType))
 }
 
 func (r *requestCode) addForm(request codegen.Request) {
@@ -364,7 +370,7 @@ func (r *requestCode) replaceReferences(p part, value codegen.Value) fragments {
 		if match == nil {
 			break
 		}
-		result = append(result, r.escapeExpressions(p, rest[:match[0]])...)
+		result = append(result, r.beforeVariable(p, r.escapeExpressions(p, rest[:match[0]]))...)
 		result = append(result, fragment{variable: r.reference(p, rest[match[2]:match[3]])})
 		rest = rest[match[1]:]
 	}
@@ -376,15 +382,37 @@ func (r *requestCode) escapeExpressions(p part, text string) fragments {
 	var result fragments
 	for {
 		before, after, found := strings.Cut(text, expressionStart)
-		result = append(result, fragment{text: before})
 		if !found {
-			return result
+			return append(result, fragment{text: before})
 		}
-		p.name, p.key, p.typ, p.format, p.secret = "expressionStart", "", typeString, "", false
-		p.value.Text = expressionStart
-		result = append(result, fragment{variable: r.variables.use(r.name, p)})
+		result = append(result, r.beforeVariable(p, textOf(before))...)
+		result = append(result, fragment{variable: r.constant(p, "expressionStart", expressionStart)})
 		text = after
 	}
+}
+
+// beforeVariable returns a text that a variable follows. Gatling takes no
+// variable after a backslash, so the backslashes at the end of the text come
+// from a variable of their own.
+func (r *requestCode) beforeVariable(p part, text fragments) fragments {
+	last := &text[len(text)-1]
+	kept := strings.TrimRight(last.text, `\`)
+	backslashes := last.text[len(kept):]
+	if backslashes == "" {
+		return text
+	}
+	last.text = kept
+
+	return append(text, fragment{variable: r.constant(p, "backslash", backslashes)})
+}
+
+// constant returns the variable called name that stands for a piece of the text
+// of p which Gatling would not read as it is.
+func (r *requestCode) constant(p part, name string, text string) *variable {
+	p.name, p.key, p.typ, p.format, p.secret = name, "", typeString, "", false
+	p.value.Text = text
+
+	return r.variables.use(r.name, p)
 }
 
 // reference returns the variable of a collection called name, used in p.
@@ -409,7 +437,8 @@ func (r *requestCode) address(text string, params []codegen.Param) fragments {
 			return append(result, r.literalText("path", "", text)...)
 		}
 		name := text[match[2]:match[3]]
-		result = append(result, r.literalText("path", "", text[:match[0]])...)
+		before := part{request: r.label, in: "path", value: codegen.Value{Origin: codegen.OriginRecorded}}
+		result = append(result, r.beforeVariable(before, r.literalText("path", "", text[:match[0]]))...)
 		result = append(result, r.param("path", pathParam(name, params))...)
 		text = text[match[1]:]
 	}

@@ -1,6 +1,7 @@
 package codegen
 
 import (
+	"slices"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -37,7 +38,22 @@ func LowerFirst(value string) string {
 	return strings.ToLower(value[:size]) + value[size:]
 }
 
-// DeriveNameWord normalizes a name into a compact lower-case token for paths.
+// scalaWords are the words of Scala 2.13, which name nothing.
+var scalaWords = []string{
+	"abstract", "case", "catch", "class", "def", "do", "else", "extends", "false", "final", "finally", "for", "forSome",
+	"if", "implicit", "import", "lazy", "macro", "match", "new", "null", "object", "override", "package", "private",
+	"protected", "return", "sealed", "super", "this", "throw", "trait", "try", "true", "type", "val", "var", "while",
+	"with", "yield",
+}
+
+// IsScalaWord tells whether Scala keeps name for itself.
+func IsScalaWord(name string) bool {
+	return slices.Contains(scalaWords, name)
+}
+
+// DeriveNameWord normalizes a name into a compact lower-case token for paths. The
+// token is a part of a package too: one that Scala does not allow there, a word
+// of its own or one that starts with a digit, gets the word project before it.
 func DeriveNameWord(value string) string {
 	words := SplitWords(value)
 	if len(words) == 0 {
@@ -48,7 +64,11 @@ func DeriveNameWord(value string) string {
 	for _, word := range words {
 		builder.WriteString(strings.ToLower(word))
 	}
-	return builder.String()
+	token := builder.String()
+	if first, _ := utf8.DecodeRuneInString(token); unicode.IsDigit(first) || IsScalaWord(token) {
+		return "project" + token
+	}
+	return token
 }
 
 // SplitWords breaks identifiers like "PetAdmin", "pet-admin", or "pet_admin" into

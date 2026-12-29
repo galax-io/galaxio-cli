@@ -443,6 +443,12 @@ func TestGenerateReadsWhatItRefusedOrReadWrongly(t *testing.T) {
 				`{"request":{"method":"GET","url":"https://example.com/orders"},"response":{"status":200,"content":{"mimeType":"application/json"}}}]}}`,
 			files: "cases/*.scala", want: "/orders", without: "/style",
 		},
+		{
+			name: "a variable after a backslash", format: "postman",
+			input: `{"info":{"name":"a","schema":"v2.1.0"},"item":[{"name":"Send","request":{"method":"POST","url":"https://example.com/a",` +
+				`"body":{"mode":"raw","raw":"{\"login\":\"CORP\\\\{{user}}\"}","options":{"raw":{"language":"json"}}}}}]}`,
+			files: "resources/bodies/*.json", want: "#{user}", without: `\#{user}`,
+		},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			destination, code, stderr := generateFrom(t, tt.format, "input", tt.input)
@@ -453,6 +459,45 @@ func TestGenerateReadsWhatItRefusedOrReadWrongly(t *testing.T) {
 			text := generatedText(t, destination, tt.files)
 			if !strings.Contains(text, tt.want) || (tt.without != "" && strings.Contains(text, tt.without)) {
 				t.Errorf("generated %q; want %q and not %q", text, tt.want, tt.without)
+			}
+		})
+	}
+}
+
+func TestGenerateWritesEveryFileOfARequestWithALongName(t *testing.T) {
+	destination, code, stderr := generateFrom(t, "swagger", "long.yaml", "openapi: 3.0.3\ninfo: {title: a, version: \"1\"}\npaths:\n  /a:\n    post:\n"+
+		"      operationId: "+strings.Repeat("segment", 40)+"\n      requestBody: {content: {application/json: {schema: {type: object, properties: {a: {type: string}}}}}}\n"+
+		"      responses: {\"200\": {description: ok}}\n")
+
+	if code != exitOK || generatedText(t, destination, "resources/bodies/*.json") == "" {
+		t.Errorf("exit %d, stderr %.200q", code, stderr)
+	}
+}
+
+func TestGenerateInitNamesThePackageAfterTheDirectory(t *testing.T) {
+	registry := writeCurrentTemplate(t)
+	input := writeSpec(t, "  /a:\n    get:\n      responses: {\"200\": {description: ok}}\n")
+
+	for _, tt := range []struct {
+		directory string
+		flags     []string
+		word      string
+	}{
+		{directory: "2026-load", flags: []string{"--dest", "."}, word: "project2026load"},
+		{directory: "orders", word: "orders"},
+	} {
+		t.Run(tt.directory, func(t *testing.T) {
+			directory := filepath.Join(t.TempDir(), tt.directory)
+			if err := os.Mkdir(directory, 0o755); err != nil {
+				t.Fatalf("create directory: %v", err)
+			}
+			t.Chdir(directory)
+
+			code, _, stderr := runCLI(append([]string{"generate", "swagger", "--from", input, "--init", "--registry", registry, "--package", "org.example"}, tt.flags...)...)
+
+			sources := filepath.Join(directory, "src", "test", "scala", "org", "example", tt.word, "cases")
+			if _, err := os.Stat(sources); code != exitOK || err != nil {
+				t.Errorf("exit %d, stderr %q, %v; want the sources in the package %s", code, stderr, err, tt.word)
 			}
 		})
 	}

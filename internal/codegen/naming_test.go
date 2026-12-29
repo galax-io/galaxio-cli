@@ -23,6 +23,14 @@ func TestDeriveNameWord(t *testing.T) {
 		{input: "Orders API", want: "ordersapi"},
 		{input: "orders-api", want: "ordersapi"},
 		{input: "", want: "generated"},
+		{input: "2026-load", want: "project2026load"},
+		{input: "٢ load", want: "project٢load"},
+		{input: "type", want: "projecttype"},
+		{input: "For", want: "projectfor"},
+		{input: "macro", want: "projectmacro"},
+		{input: "typed", want: "typed"},
+		{input: "http", want: "http"},
+		{input: "given", want: "given"},
 	}
 
 	for _, tt := range tests {

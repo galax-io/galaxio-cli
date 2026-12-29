@@ -501,6 +501,53 @@ func TestRenderReplacesTheSecretsOfARecordedJSON(t *testing.T) {
 	}
 }
 
+func TestRenderKeepsAVariableAfterABackslash(t *testing.T) {
+	t.Parallel()
+
+	for _, tt := range []struct {
+		name  string
+		value codegen.Value
+		code  string
+		entry string
+	}{
+		{name: "one", value: collected(`CORP\{{user}}`), code: `CORP#{backslash}#{user}`, entry: `"backslash" -> "\\",`},
+		{name: "several", value: collected(`CORP\\\{{user}}`), code: `CORP#{backslash}#{user}`, entry: `"backslash" -> "\\\\\\",`},
+		{name: "in another place", value: collected(`a\b{{user}}\`), code: `a\\b#{user}\\`},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			files := renderFiles(t, &codegen.Spec{
+				Variables: map[string]codegen.Value{"user": collected("anna")},
+				Groups:    []codegen.Group{{Name: "orders", Requests: []codegen.Request{request("get", "/a", query("q", "string", tt.value))}}},
+			})
+			if want := `.queryParam("q", "` + tt.code + `")`; !strings.Contains(files["cases/OrdersActions.scala"], want) {
+				t.Errorf("actions = %q, want %q in them", files["cases/OrdersActions.scala"], want)
+			}
+			if !strings.Contains(files["feeders/OrdersFeeder.scala"], tt.entry) {
+				t.Errorf("values = %q, want %q in them", files["feeders/OrdersFeeder.scala"], tt.entry)
+			}
+		})
+	}
+}
+
+func TestRenderKeepsAVariableAfterABackslashOfABodyAndAPath(t *testing.T) {
+	t.Parallel()
+
+	item := request("send", `/a\{id}`)
+	item.Method = "POST"
+	item.Body = &codegen.BodySchema{Type: "object", Raw: `{"login":"CORP\\{{user}}","text":"\\#{x}"}`, Value: collected("")}
+	files := renderFiles(t, &codegen.Spec{Groups: []codegen.Group{{Name: "orders", Requests: []codegen.Request{item}}}})
+
+	const body = "{\n  \"login\": \"CORP#{sendBackslash}#{user}\",\n  \"text\": \"#{sendBackslash}#{expressionStart}x}\"\n}\n"
+	if got := files["resources/bodies/send.json"]; got != body {
+		t.Errorf("body = %q, want %q", got, body)
+	}
+	if want := `.post("/a#{backslash}#{id}")`; !strings.Contains(files["cases/OrdersActions.scala"], want) {
+		t.Errorf("actions = %q, want %q in them", files["cases/OrdersActions.scala"], want)
+	}
+}
+
 // TestRenderLeavesAVariableThatGrowsTooLongToTheUser has variables that double
 // the text of the next one, 2^40 bytes in all.
 func TestRenderLeavesAVariableThatGrowsTooLongToTheUser(t *testing.T) {
