@@ -137,7 +137,7 @@ galaxio doctor [flags]
 
 | Flag | Short | Type | Default | Accepted values |
 | --- | --- | --- | --- | --- |
-| `--registry` | — | `string` | `""` | Registry source (`github:owner/repo[#ref]`, `local:path`, `http(s)://...`, or filesystem path). |
+| `--registry` | — | `string` | `""` | Registry source (`github:owner/repo[/subpath][#ref]`, `local:path`, `http(s)://...`, or filesystem path). |
 | `--output` | `-o` | `string` | `text` | `text`, `json` |
 
 Positional arguments are not accepted.
@@ -224,7 +224,8 @@ Positional arguments are not accepted.
 **Defaults / Limits**
 
 - Expects release archive `galaxio_<version>_<os>_<arch>.tar.gz` (`.zip` on Windows) and `checksums.txt` in the release assets.
-- Response download limit: 256 MiB.
+- The release metadata and `checksums.txt` are given up after 2 minutes, the archive after 30 minutes.
+- A response over 256 MiB is an error.
 
 **Example**
 
@@ -350,7 +351,8 @@ A file is in the way when the template renders it and the destination has it wit
 
 **Defaults / Limits**
 
-- GitHub-backed packs are rendered from tag `v<packVersion>` (`#v<packVersion>`).
+- A `github:` pack without `#<ref>` is rendered from tag `v<packVersion>`, which is cached; with `#<ref>` the template manifest and the files come from that ref on every run. See [GitHub refs](templates-and-configuration.md#github-refs).
+- Manifests are given up after 2 minutes and the archive after 30 minutes; a response over 256 MiB is an error.
 - Templates use Go's `text/template` syntax and fail on missing input keys.
 
 **Example**
@@ -414,7 +416,7 @@ galaxio template validate <source> [flags]
 
 | Argument / Flag | Short | Type | Default | Accepted values |
 | --- | --- | --- | --- | --- |
-| `<source>` | — | positional | required (1 arg) | Pack source (`local:path`, `github:owner/repo[#ref]`, `http(s)://...`, or directory path). |
+| `<source>` | — | positional | required (1 arg) | Pack source (`local:path`, `github:owner/repo[/subpath][#ref]`, `http(s)://...`, or directory path). |
 | `--output` | `-o` | `string` | `text` | `text`, `json` |
 
 **Output**

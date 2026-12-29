@@ -10,6 +10,7 @@ import (
 	"strings"
 	"text/tabwriter"
 
+	"github.com/galax-io/galaxio-cli/internal/fetch"
 	"github.com/galax-io/galaxio-cli/internal/templatecatalog"
 	"github.com/spf13/cobra"
 	"gopkg.in/yaml.v3"
@@ -58,7 +59,7 @@ func newTemplateListCommand() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			verboseLog(cmd, "using registry source: %s", registrySource)
+			verboseLog(cmd, "using registry source: %s", fetch.WithoutCredentials(registrySource))
 
 			templates, err := (templatecatalog.SourceFetcher{}).ListTemplates(cmd.Context(), registrySource)
 			if err != nil {
@@ -142,7 +143,7 @@ fails; use --overwrite to replace them without a question.`,
 			if err != nil {
 				return err
 			}
-			verboseLog(cmd, "using registry source: %s", registrySource)
+			verboseLog(cmd, "using registry source: %s", fetch.WithoutCredentials(registrySource))
 			renderValues, err := loadTemplateValues(valuesFile)
 			if err != nil {
 				return err
@@ -163,11 +164,12 @@ fails; use --overwrite to replace them without a question.`,
 				}
 				return err
 			}
-			verboseLog(cmd, "found template %s (source: %s, placeholder: %v)", template.Name, template.Source, template.Placeholder)
+			verboseLog(cmd, "found template %s (source: %s, placeholder: %v)", template.Name, fetch.WithoutCredentials(template.Source), template.Placeholder)
 			if !template.Placeholder {
 				result, err := (templatecatalog.SourceFetcher{}).Render(cmd.Context(), templatecatalog.RenderOptions{
 					RegistrySource: registrySource,
 					TemplateName:   args[0],
+					Template:       &template,
 					Destination:    destination,
 					Values:         renderValues,
 					Overwrite: func(files []string) bool {
@@ -281,7 +283,7 @@ func newTemplateValidateCommand() *cobra.Command {
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			source := args[0]
-			verboseLog(cmd, "validating template pack source: %s", source)
+			verboseLog(cmd, "validating template pack source: %s", fetch.WithoutCredentials(source))
 			if err := (templatecatalog.SourceFetcher{}).ValidateSource(cmd.Context(), source); err != nil {
 				return err
 			}

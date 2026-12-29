@@ -2,6 +2,8 @@ package main
 
 import (
 	"encoding/json"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -679,5 +681,44 @@ func writeTestFile(t *testing.T, root string, name string, content string) {
 	}
 	if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
 		t.Fatalf("write file: %v", err)
+	}
+}
+
+func TestTemplateListOfPacksWithoutTemplatesIsAnEmptyJSONList(t *testing.T) {
+	registryRoot, packRoot := t.TempDir(), t.TempDir()
+	registry := "apiVersion: galaxio.io/v1\nkind: TemplateRegistry\npacks:\n  - name: empty\n    source: local:" + packRoot + "\n"
+	pack := "apiVersion: galaxio.io/v1\nkind: TemplatePack\nname: empty\nversion: \"1.0.0\"\ntemplates: []\n"
+	if err := os.WriteFile(filepath.Join(registryRoot, "galaxio-registry.yaml"), []byte(registry), 0o644); err != nil {
+		t.Fatalf("write registry: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(packRoot, "galaxio-pack.yaml"), []byte(pack), 0o644); err != nil {
+		t.Fatalf("write pack: %v", err)
+	}
+
+	code, stdout, stderr := runCLI("template", "list", "--registry", "local:"+registryRoot, "--output", "json")
+
+	if code != exitOK || stdout != "[]\n" {
+		t.Errorf("exit %d, stdout %q, stderr %q; want an empty list", code, stdout, stderr)
+	}
+}
+
+func TestVerboseLogAndErrorsNeverNameTheCredentialsOfARegistry(t *testing.T) {
+	server := httptest.NewServer(http.NotFoundHandler())
+	t.Cleanup(server.Close)
+	registry := strings.Replace(server.URL, "http://", "http://user:secret@", 1) + "/galaxio-registry.yaml"
+	for name, args := range map[string][]string{
+		"doctor":        {"doctor", "--registry", registry, "--verbose"},
+		"template list": {"template", "list", "--registry", registry, "--verbose"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			code, stdout, stderr := runCLI(args...)
+
+			if code != exitRuntime {
+				t.Errorf("exit %d, want a runtime error", code)
+			}
+			if strings.Contains(stdout+stderr, "secret") || !strings.Contains(stderr, "[verbose]") {
+				t.Errorf("stdout %q, stderr %q; want a verbose log and an error without the password", stdout, stderr)
+			}
+		})
 	}
 }

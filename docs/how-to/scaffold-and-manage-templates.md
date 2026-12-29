@@ -69,7 +69,7 @@ galaxio doctor
 
 ## Force a fresh download of cached templates
 
-Remote GitHub templates are cached locally. If a source changed or a local cache needs to be purged, clear the cache before running `template init`:
+The files of a tag `v<packVersion>` are cached locally. A source with `#<ref>`, such as `github:my-org/my-templates#main`, is downloaded on every run and needs no clearing. If a tag was moved or the cache needs to be purged, clear it before running `template init`:
 
 ```sh
 galaxio template clear-cache
@@ -91,3 +91,5 @@ When authoring your own pack, start from the layout in [examples/templates](../.
    ```sh
    galaxio template validate github:my-org/my-templates
    ```
+
+   This reads `main`. Add `#v<pack.version>` to check the tag itself.
