@@ -355,6 +355,11 @@ func installBinary(executable string, payload []byte) error {
 	if executable == "" {
 		return errors.New("executable path is required")
 	}
+	if target, err := filepath.EvalSymlinks(executable); err == nil {
+		executable = target
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return fmt.Errorf("resolve executable %s: %w", executable, err)
+	}
 
 	dir := filepath.Dir(executable)
 	temp, err := os.CreateTemp(dir, ".galaxio-update-*")
