@@ -219,3 +219,28 @@ func TestTemplateCommandsRefuseDotSegmentsInAGitHubSource(t *testing.T) {
 		})
 	}
 }
+
+func TestTemplateInitReadsTheRegistryAndEveryPackOnce(t *testing.T) {
+	github := useFakeGitHub(t)
+	github.write("o/reg", "main", "galaxio-registry.yaml", "apiVersion: galaxio.io/v1\nkind: TemplateRegistry\npacks:\n  - name: p\n    source: github:o/one\n  - name: p2\n    source: github:o/two\n")
+	for _, repo := range []string{"o/one", "o/two"} {
+		github.pack(repo, "main", "", "main of "+repo)
+		github.pack(repo, "v1.0.0", "", "v1.0.0 of "+repo)
+	}
+	github.write("o/two", "main", "galaxio-pack.yaml", "apiVersion: galaxio.io/v1\nkind: TemplatePack\nname: p2\nversion: 1.0.0\ntemplates:\n  - name: t\n    path: tpl\n")
+
+	code, stderr, from := initTemplate(t, "github:o/reg")
+
+	if code != exitOK || from != "v1.0.0 of o/one" {
+		t.Fatalf("exit %d, rendered %q, stderr %q", code, from, stderr)
+	}
+	for _, target := range []string{
+		rawHost + "/o/reg/main/galaxio-registry.yaml",
+		rawHost + "/o/one/main/galaxio-pack.yaml",
+		rawHost + "/o/two/main/galaxio-pack.yaml",
+	} {
+		if count := github.requested(target); count != 1 {
+			t.Errorf("%s requested %d times, want 1; all: %q", target, count, github.log())
+		}
+	}
+}

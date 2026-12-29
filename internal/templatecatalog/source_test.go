@@ -201,3 +201,37 @@ func TestRenderOfARefLeavesNothingBehindAFailure(t *testing.T) {
 		})
 	}
 }
+
+func TestRenderDoesNotReadTheRegistryForAFoundTemplate(t *testing.T) {
+	pack := t.TempDir()
+	writeFile(t, pack, packFileName, strings.Replace(sourcePack, "%s", "1.0.0", 1))
+	writeFile(t, pack, "tpl/"+templateFileName, sourceTemplate)
+	writeFile(t, pack, "tpl/files/from.txt", "from the pack")
+	registry := t.TempDir()
+	writeFile(t, registry, registryFileName, "apiVersion: galaxio.io/v1\nkind: TemplateRegistry\npacks:\n  - name: p\n    source: 'local:"+pack+"'\n")
+
+	found, err := (SourceFetcher{}).FindTemplate(context.Background(), registry, "p/t")
+	if err != nil {
+		t.Fatalf("FindTemplate() error = %v", err)
+	}
+	for _, name := range []string{filepath.Join(registry, registryFileName), filepath.Join(pack, packFileName)} {
+		if err := os.Remove(name); err != nil {
+			t.Fatal(err)
+		}
+	}
+	destination := t.TempDir()
+
+	result, err := (SourceFetcher{}).Render(context.Background(), RenderOptions{
+		RegistrySource: registry,
+		TemplateName:   "p/t",
+		Template:       &found,
+		Destination:    destination,
+	})
+
+	if err != nil {
+		t.Fatalf("Render() error = %v", err)
+	}
+	if result.Template != "p/t" || result.PackVersion != "1.0.0" || result.Files != 1 {
+		t.Errorf("Render() = %+v", result)
+	}
+}

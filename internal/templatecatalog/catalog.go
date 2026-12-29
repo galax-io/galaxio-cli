@@ -46,8 +46,11 @@ type TemplateRef struct {
 type RenderOptions struct {
 	RegistrySource string
 	TemplateName   string
-	Destination    string
-	Values         map[string]string
+	// Template is what FindTemplate returned for TemplateName, when the caller
+	// has already called it. Without it Render reads the registry.
+	Template    *TemplateRef
+	Destination string
+	Values      map[string]string
 	// Overwrite decides whether the named files of the destination, whose
 	// content differs from the template's, are replaced. Without it, or when it
 	// says no, Render writes nothing and returns ExistingFilesError.
@@ -220,9 +223,13 @@ func (f SourceFetcher) ListTemplates(ctx context.Context, registrySource string)
 
 // Render resolves a template from a registry and renders it into a destination.
 func (f SourceFetcher) Render(ctx context.Context, opts RenderOptions) (RenderResult, error) {
-	ref, err := f.FindTemplate(ctx, opts.RegistrySource, opts.TemplateName)
-	if err != nil {
-		return RenderResult{}, err
+	ref := opts.Template
+	if ref == nil {
+		found, err := f.FindTemplate(ctx, opts.RegistrySource, opts.TemplateName)
+		if err != nil {
+			return RenderResult{}, err
+		}
+		ref = &found
 	}
 	if ref.Path == "" {
 		return RenderResult{}, fmt.Errorf("template %q is coming soon", ref.Name)

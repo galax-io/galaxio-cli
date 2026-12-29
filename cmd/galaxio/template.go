@@ -168,6 +168,7 @@ fails; use --overwrite to replace them without a question.`,
 				result, err := (templatecatalog.SourceFetcher{}).Render(cmd.Context(), templatecatalog.RenderOptions{
 					RegistrySource: registrySource,
 					TemplateName:   args[0],
+					Template:       &template,
 					Destination:    destination,
 					Values:         renderValues,
 					Overwrite: func(files []string) bool {
