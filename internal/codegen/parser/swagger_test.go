@@ -2,13 +2,17 @@ package parser
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
 
 	"github.com/galax-io/galaxio-cli/internal/codegen"
+	"github.com/pb33f/libopenapi"
 )
 
 func TestSwaggerParserParseBuildsSpecFromSwagger2(t *testing.T) {
@@ -580,5 +584,165 @@ func TestSwaggerParserParseCutsARecursiveSchemaAtItsFirstRepeat(t *testing.T) {
 				t.Errorf("fields = %q, want %q", got, tt.want)
 			}
 		})
+	}
+}
+
+// doublingSchemas returns the schema S0 with two fields of the next schema, and
+// so on for the given number of levels.
+func doublingSchemas(levels int) string {
+	var schemas strings.Builder
+	for level := range levels {
+		fmt.Fprintf(&schemas, `"S%d":{"type":"object","properties":{"a":{"$ref":"#/components/schemas/S%d"},"b":{"$ref":"#/components/schemas/S%d"}}},`,
+			level, level+1, level+1)
+	}
+	fmt.Fprintf(&schemas, `"S%d":{"type":"string"}`, levels)
+
+	return schemas.String()
+}
+
+// doublingDocument returns a document whose POST /orders has the body S0 of
+// doublingSchemas and whose POST /status has a small one.
+func doublingDocument(levels int) string {
+	return `{"openapi":"3.0.3","info":{"title":"Orders","version":"1"},"paths":{"/orders":{"post":{` +
+		`"requestBody":{"content":{"application/json":{"schema":{"$ref":"#/components/schemas/S0"}}}},` +
+		`"responses":{"200":{"description":"OK"}}}},"/status":{"post":{` +
+		`"requestBody":{"content":{"application/json":{"schema":{"type":"object","properties":{"id":{"type":"integer"}}}}}},` +
+		`"responses":{"200":{"description":"OK"}}}}},"components":{"schemas":{` + doublingSchemas(levels) + `}}}`
+}
+
+func TestSwaggerParserParseLimitsTheSchemaOfABody(t *testing.T) {
+	t.Parallel()
+
+	const warning = "POST /orders: the body is not generated: " +
+		"the schema or the example has more than 50000 fields, elements and values with its references followed"
+	for _, tt := range []struct {
+		name    string
+		levels  int
+		leftOut bool
+	}{
+		{name: "32767 parts", levels: 14},
+		{name: "65535 parts", levels: 15, leftOut: true},
+		{name: "2^41 parts", levels: 40, leftOut: true},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			spec := parseDocument(t, doublingDocument(tt.levels))
+
+			orders, status := spec.Groups[0].Requests[0], spec.Groups[1].Requests[0]
+			var want []string
+			if tt.leftOut {
+				want = []string{warning}
+			}
+			if (orders.Body == nil) != tt.leftOut || !slices.Equal(spec.Warnings, want) {
+				t.Errorf("body left out %v, warnings %q; want %v, %q", orders.Body == nil, spec.Warnings, tt.leftOut, want)
+			}
+			if status.Body == nil || len(status.Body.Fields) != 1 {
+				t.Errorf("body of POST /status = %+v, want its field", status.Body)
+			}
+		})
+	}
+}
+
+func TestSwaggerParserParseKeepsAParameterWhoseSchemaIsOverTheLimit(t *testing.T) {
+	t.Parallel()
+
+	spec := parseDocument(t, `{"openapi":"3.0.3","info":{"title":"Orders","version":"1"},"paths":{"/orders":{"get":{"parameters":[`+
+		`{"name":"q","in":"query","required":true,"schema":{"$ref":"#/components/schemas/S0"}},`+
+		`{"name":"page","in":"query","schema":{"type":"integer"}}],`+
+		`"responses":{"200":{"description":"OK"}}}}},"components":{"schemas":{`+doublingSchemas(15)+`}}}`)
+
+	want := []codegen.Param{{Name: "q", In: "query", Required: true}, {Name: "page", In: "query", Type: "integer"}}
+	if got := spec.Groups[0].Requests[0].Params; !reflect.DeepEqual(got, want) {
+		t.Errorf("parameters = %+v, want %+v", got, want)
+	}
+	warnings := []string{`GET /orders: the query parameter "q" has no value: ` +
+		"the schema or the example has more than 50000 fields, elements and values with its references followed"}
+	if !slices.Equal(spec.Warnings, warnings) {
+		t.Errorf("warnings = %q, want %q", spec.Warnings, warnings)
+	}
+}
+
+func TestParsingPastTheLimitOfTheDocumentLeavesOutWhatFollows(t *testing.T) {
+	t.Parallel()
+
+	const reason = "the schemas and the examples of the document have more than 2000000 " +
+		"fields, elements and values with their references followed"
+	for _, tt := range []struct {
+		name     string
+		parse    func(libopenapi.Document, *swaggerReader) (*codegen.Spec, error)
+		document string
+		walks    int
+		warnings []string
+	}{
+		{
+			name:  "OpenAPI 3",
+			parse: parseV3Document,
+			document: `{"openapi":"3.0.3","info":{"title":"Orders","version":"1"},"paths":{` +
+				`"/orders":{"post":{"requestBody":{"content":{"application/json":{"example":{"id":7}}}},"responses":{"200":{"description":"OK"}}}},` +
+				`"/carts":{"post":{"parameters":[{"name":"q","in":"query","schema":{"type":"string"}}],` +
+				`"requestBody":{"content":{"text/plain":{"schema":{"type":"string"}}}},"responses":{"200":{"description":"OK"}}}}}}`,
+			walks: 3,
+			warnings: []string{
+				"POST /orders: the body is not generated: " + reason,
+				`POST /carts: the query parameter "q" has no value: ` + reason,
+				"POST /carts: the body is not generated: " + reason,
+			},
+		},
+		{
+			name:  "Swagger 2",
+			parse: parseV2Document,
+			document: `{"swagger":"2.0","info":{"title":"Orders","version":"1"},"paths":{` +
+				`"/orders":{"post":{"parameters":[{"name":"body","in":"body","schema":{"type":"object","properties":{"id":{"type":"integer"}}}}],"responses":{"200":{"description":"OK"}}}},` +
+				`"/carts":{"post":{"consumes":["text/plain"],"parameters":[{"name":"body","in":"body","schema":{"type":"string"}}],"responses":{"200":{"description":"OK"}}}}}}`,
+			walks: 2,
+			warnings: []string{
+				"POST /orders: the body is not generated: " + reason,
+				"POST /carts: the body is not generated: " + reason,
+			},
+		},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			document, err := libopenapi.NewDocument([]byte(tt.document))
+			if err != nil {
+				t.Fatalf("NewDocument() error = %v", err)
+			}
+			reader := &swaggerReader{interrupted: context.Background().Err, parts: maxDocumentParts}
+
+			spec, err := tt.parse(document, reader)
+
+			if err != nil {
+				t.Fatalf("parse error = %v", err)
+			}
+			for _, group := range spec.Groups {
+				if request := group.Requests[0]; request.Body != nil || request.MediaType != "" {
+					t.Errorf("%s %s: body %+v of type %q, want none", request.Method, request.Path, request.Body, request.MediaType)
+				}
+			}
+			if len(spec.Groups) != 2 || !slices.Equal(spec.Warnings, tt.warnings) {
+				t.Errorf("%d groups, warnings %q; want 2, %q", len(spec.Groups), spec.Warnings, tt.warnings)
+			}
+			if reader.parts != maxDocumentParts+tt.walks {
+				t.Errorf("parts = %d, want one more for each of %d walks and nothing expanded", reader.parts-maxDocumentParts, tt.walks)
+			}
+
+			cancelled, cancel := context.WithCancel(context.Background())
+			cancel()
+			if _, err := tt.parse(document, &swaggerReader{interrupted: cancelled.Err, parts: maxDocumentParts}); !errors.Is(err, context.Canceled) {
+				t.Errorf("cancelled parse error = %v, want %v", err, context.Canceled)
+			}
+		})
+	}
+}
+
+func TestSwaggerParserParseStopsWhenItIsCancelled(t *testing.T) {
+	t.Parallel()
+
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if _, err := NewSwaggerParser().Parse(ctx, []byte(doublingDocument(1))); !errors.Is(err, context.Canceled) {
+		t.Errorf("Parse() error = %v, want %v", err, context.Canceled)
 	}
 }

@@ -356,3 +356,63 @@ func TestGenerateKeepsTheTypeOfAnAuthSchemeInItsComment(t *testing.T) {
 		}
 	}
 }
+
+func TestGenerateLimitsWhatASmallInputExpandsTo(t *testing.T) {
+	var schemas strings.Builder
+	for i := range 16 {
+		reference := fmt.Sprintf("{$ref: \"#/components/schemas/s%d\"}", i+1)
+		fmt.Fprintf(&schemas, "    s%d: {type: object, properties: {a: %s, b: %s}}\n", i, reference, reference)
+	}
+	schemas.WriteString("    s16: {type: string}\n")
+	const head = "openapi: 3.0.3\ninfo: {title: a, version: \"1\"}\npaths:\n  /status:\n    post:\n      requestBody:\n        content:\n          application/json: {example: {id: 7}}\n      responses: {\"200\": {description: ok}}\n  /orders:\n    post:\n      requestBody:\n        content:\n          application/json:\n"
+	const tail = "      responses: {\"200\": {description: ok}}\n"
+	const loop = "            example: &loop {name: Rex, self: *loop}\n"
+
+	for _, tt := range []struct {
+		name     string
+		document string
+		leftOut  bool
+	}{
+		{name: "schemas that name each other", document: head + "            schema: {$ref: \"#/components/schemas/s0\"}\n" + tail + "components:\n  schemas:\n" + schemas.String(), leftOut: true},
+		{name: "example that contains itself", document: head + loop + tail, leftOut: true},
+		{name: "example the schema bounds", document: head + loop + "            schema: {type: object, properties: {name: {type: string}}}\n" + tail},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			destination, code, stderr := generateFrom(t, "swagger", "shop.yaml", tt.document)
+
+			if code != exitOK {
+				t.Fatalf("exit %d, stderr %.300q, want a project", code, stderr)
+			}
+			warned := strings.Contains(stderr, "warning: POST /orders: the body is not generated: ") && strings.Contains(stderr, "more than 50000")
+			if warned != tt.leftOut {
+				t.Errorf("stderr %.300q; want the operation and the limit named: %v", stderr, tt.leftOut)
+			}
+			bodies, err := filepath.Glob(filepath.Join(destination, "resources", "bodies", "*.json"))
+			want := 2
+			if tt.leftOut {
+				want = 1
+			}
+			if err != nil || len(bodies) != want {
+				t.Errorf("body files %q, %v; want %d", bodies, err, want)
+			}
+			if text := generatedText(t, destination, "cases/*.scala"); !strings.Contains(text, "/orders") || !strings.Contains(text, "/status") {
+				t.Errorf("want both requests in %.600s", text)
+			}
+		})
+	}
+}
+
+func TestGenerateLeavesAVariableThatGrowsTooLongAsATodo(t *testing.T) {
+	var variables []string
+	for i := range 30 {
+		variables = append(variables, fmt.Sprintf(`{"key":"a%d","value":"{{a%d}}{{a%d}}"}`, i, i+1, i+1))
+	}
+	variables = append(variables, `{"key":"a30","value":"x"}`)
+
+	destination, code, stderr := generateFrom(t, "postman", "c.json", `{"info":{"name":"a","schema":"v2.1.0"},"variable":[`+strings.Join(variables, ",")+
+		`],"item":[{"name":"Get","request":{"method":"GET","url":{"raw":"https://example.com/a"},"header":[{"key":"X-A","value":"{{a0}}"}]}}]}`)
+
+	if code != exitOK || !strings.Contains(stderr, "warning: ") || !strings.Contains(generatedText(t, destination, "feeders/*.scala"), "TODO") {
+		t.Errorf("exit %d, stderr %.200q; want a warning and a TODO", code, stderr)
+	}
+}
