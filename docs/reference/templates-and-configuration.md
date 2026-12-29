@@ -29,8 +29,16 @@ template:
 
 - **Default directory**: `galaxio/templates` under the OS cache directory (`~/Library/Caches` on macOS, `$XDG_CACHE_HOME` or `~/.cache` on Linux, `%LocalAppData%` on Windows).
 - **Override**: `GALAXIO_CACHE_DIR` (templates stored under `<GALAXIO_CACHE_DIR>/templates`).
-- **Archive storage**: Remote GitHub sources are extracted under `<cacheDir>/sources/<sha256(source)>` with a `.ready` marker file.
-- **Download limit**: 256 MiB per HTTP response.
+- **Archive storage**: The archive of a tag `v<packVersion>` is extracted under `<cacheDir>/sources/<sha256(source)>` with a `.ready` marker file and reused by later runs. A source with `#<ref>` is downloaded on every run and not kept.
+
+---
+
+## Network Limits
+
+The limits apply to template commands and to `galaxio update`.
+
+- **Time**: a manifest, the metadata of a release and its checksums are given up after 2 minutes, an archive after 30 minutes.
+- **Size**: a response over 256 MiB is an error.
 
 ---
 
@@ -40,10 +48,21 @@ Registry, pack, and validation commands accept the following source schemes:
 
 | Scheme | Syntax | Manifest reading | Materialization (`template init`) |
 | --- | --- | --- | --- |
-| `github:` | `github:<owner>/<repo>[/<subpath>][#<ref>]` | `raw.githubusercontent.com/<owner>/<repo>/<ref>/<subpath>/<manifest>` (`ref` defaults to `main`). | Downloads `codeload.github.com/<owner>/<repo>/zip/...` into cache. Pack templates resolve to tag `v<packVersion>` unless `packVersion` is empty. |
+| `github:` | `github:<owner>/<repo>[/<subpath>][#<ref>]` | `raw.githubusercontent.com/<owner>/<repo>/<ref>/<subpath>/<manifest>` (`ref` defaults to `main`). | Downloads `codeload.github.com/<owner>/<repo>/zip/...`. See [GitHub refs](#github-refs). |
 | `local:` | `local:<path>` | Reads `<path>/<manifest>` resolved relative to current working directory. | Reads directly from `<path>` without caching. |
 | `http://` / `https://` | `https://...` | Fetches exact URL for registry/pack manifests. | Not supported for `template init` rendering (`rendering from URL sources is not supported yet`). |
 | Bare path | `<path>` | Treated as a local filesystem path. | Treated as a local filesystem path. |
+
+### GitHub refs
+
+| Source | Registry and pack manifests | Template manifest and files on `template init` |
+| --- | --- | --- |
+| without `#<ref>` | `main` | tag `v<packVersion>`, cached |
+| with `#<ref>` | `<ref>` | `<ref>`, one archive, downloaded on every run |
+
+- `<ref>` is a branch, a tag or a commit and goes to GitHub as written.
+- `<owner>`, `<repo>` and `<subpath>` must not contain `.` or `..` segments.
+- `raw.githubusercontent.com` may serve a file up to 5 minutes old, so what `template list`, `template validate` and `doctor` read from a branch can lag behind a push. `template init` and `generate --init` with `#<ref>` read the template manifest from the archive of the files, but still find the template through the pack manifest.
 
 ---
 
@@ -95,7 +114,7 @@ templates:
 | `apiVersion` | Yes | Must equal `galaxio.io/v1`. |
 | `kind` | Yes | Must equal `TemplatePack`. |
 | `name` | Yes | Non-empty string. |
-| `version` | Yes | Non-empty string. For `github:` packs, `template init` resolves git tag `v<version>`. |
+| `version` | Yes | Non-empty string. For `github:` packs without `#<ref>`, `template init` resolves git tag `v<version>`. |
 | `description` | No | String description. |
 | `templates` | No | List of templates in the pack. |
 | `templates[].name` | Yes | Non-empty string. Exposed as `<pack.name>/<template.name>`. |
