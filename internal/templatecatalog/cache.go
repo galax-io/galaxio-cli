@@ -34,13 +34,25 @@ func ClearCache() (string, error) {
 	return dir, nil
 }
 
-func templateCacheArchiveDir(source string) (string, error) {
+// archivesDir is the directory of the cache that holds unpacked archives.
+func archivesDir() (string, error) {
 	root, err := CacheDir()
 	if err != nil {
 		return "", err
 	}
+	dir := filepath.Join(root, "sources")
+
+	return dir, os.MkdirAll(dir, 0o755)
+}
+
+func templateCacheArchiveDir(source string) (string, error) {
+	dir, err := archivesDir()
+	if err != nil {
+		return "", err
+	}
 	sum := sha256.Sum256([]byte(source))
-	return filepath.Join(root, "sources", hex.EncodeToString(sum[:])), os.MkdirAll(filepath.Join(root, "sources"), 0o755)
+
+	return filepath.Join(dir, hex.EncodeToString(sum[:])), nil
 }
 
 func cacheReady(dir string, markerPath string) (bool, error) {

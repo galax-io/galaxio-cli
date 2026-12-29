@@ -97,3 +97,107 @@ func TestRenderCachesAPackVersionUnderTheSameDirectoryAsBefore(t *testing.T) {
 		})
 	}
 }
+
+func TestLoadPackEscapesTheRefAndTheSubdirectory(t *testing.T) {
+	var requests []string
+	fetcher := SourceFetcher{HTTPClient: servingClient("1.0.0", nil, &requests)}
+
+	if _, err := fetcher.LoadPack(context.Background(), "github:o/r/a b#x?y"); err != nil {
+		t.Fatalf("LoadPack() error = %v", err)
+	}
+
+	want := []string{"https://raw.githubusercontent.com/o/r/x%3Fy/a%20b/" + packFileName}
+	if !slices.Equal(requests, want) {
+		t.Errorf("requests = %q, want %q", requests, want)
+	}
+}
+
+func TestLoadPackRefusesDotSegmentsOnly(t *testing.T) {
+	tests := []struct {
+		source  string
+		refused bool
+	}{
+		{source: "github:o/r/..", refused: true},
+		{source: "github:o/r/./x", refused: true},
+		{source: "github:o/..", refused: true},
+		{source: "github:./r", refused: true},
+		{source: `github:o/r/a\..\b`, refused: true},
+		{source: "github:o/r/..data"},
+		{source: "github:o/r/v1..2"},
+		{source: "github:o/.github"},
+	}
+
+	for _, test := range tests {
+		t.Run(test.source, func(t *testing.T) {
+			var requests []string
+			fetcher := SourceFetcher{HTTPClient: servingClient("1.0.0", nil, &requests)}
+
+			_, err := fetcher.LoadPack(context.Background(), test.source)
+
+			if !test.refused {
+				if err != nil || len(requests) != 1 {
+					t.Fatalf("LoadPack() error = %v after %q", err, requests)
+				}
+				return
+			}
+			if err == nil || !strings.Contains(err.Error(), `"." or ".." segments`) || len(requests) != 0 {
+				t.Fatalf("LoadPack() error = %v after %q", err, requests)
+			}
+		})
+	}
+}
+
+func TestRenderWithAnEmptyRefTakesTheTagOfThePackVersion(t *testing.T) {
+	t.Setenv(cacheEnv, t.TempDir())
+	registry := t.TempDir()
+	writeFile(t, registry, registryFileName, "apiVersion: galaxio.io/v1\nkind: TemplateRegistry\npacks:\n  - name: p\n    source: github:o/r#\n")
+	var requests []string
+	fetcher := SourceFetcher{HTTPClient: servingClient("1.0.0", zipSource(t, "r-1.0.0/tpl/files/a.txt"), &requests)}
+
+	_, err := fetcher.Render(context.Background(), RenderOptions{RegistrySource: registry, TemplateName: "p/t", Destination: t.TempDir()})
+
+	if err != nil {
+		t.Fatalf("Render() error = %v after %q", err, requests)
+	}
+	if want := "https://codeload.github.com/o/r/zip/refs/tags/v1.0.0"; !slices.Contains(requests, want) {
+		t.Errorf("requests = %q, want %q among them", requests, want)
+	}
+}
+
+func TestRenderOfARefLeavesNothingBehindAFailure(t *testing.T) {
+	tests := []struct {
+		name    string
+		archive []byte
+		want    string
+	}{
+		{name: "not an archive", archive: []byte("not a zip"), want: "zip: not a valid zip file"},
+		{
+			name:    "no template manifest",
+			archive: zipSource(t, "r-dev/tpl/files/a.txt"),
+			want:    templateFileName + " not found in the archive of https://codeload.github.com/o/r/zip/dev",
+		},
+	}
+
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			cache, registry := t.TempDir(), t.TempDir()
+			t.Setenv(cacheEnv, cache)
+			writeFile(t, registry, registryFileName, "apiVersion: galaxio.io/v1\nkind: TemplateRegistry\npacks:\n  - name: p\n    source: github:o/r#dev\n")
+			var requests []string
+			fetcher := SourceFetcher{HTTPClient: servingClient("1.0.0", test.archive, &requests)}
+
+			_, err := fetcher.Render(context.Background(), RenderOptions{RegistrySource: registry, TemplateName: "p/t", Destination: t.TempDir()})
+
+			if err == nil || !strings.Contains(err.Error(), test.want) || strings.Contains(err.Error(), cache) {
+				t.Fatalf("Render() error = %v after %q, want %q in it", err, requests, test.want)
+			}
+			entries, err := os.ReadDir(filepath.Join(cache, "templates", "sources"))
+			if err != nil && !os.IsNotExist(err) {
+				t.Fatalf("read cache: %v", err)
+			}
+			if len(entries) != 0 {
+				t.Errorf("cache holds %d entries after a failed ref, want none", len(entries))
+			}
+		})
+	}
+}

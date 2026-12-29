@@ -39,6 +39,8 @@ type TemplateRef struct {
 	Description string `json:"description,omitempty"`
 	Templates   int    `json:"templates"`
 	Placeholder bool   `json:"placeholder"`
+	// origin is the parsed Source.
+	origin source
 }
 
 // RenderOptions configures template rendering.
@@ -100,22 +102,24 @@ func (e SourceError) Unwrap() error {
 
 // LoadRegistry loads and validates a registry manifest from source.
 func (f SourceFetcher) LoadRegistry(ctx context.Context, source string) (Registry, error) {
-	if source == "" {
-		source = DefaultRegistrySource
-	}
+	source = sourceOrDefault(source)
 
-	payload, err := f.readManifest(ctx, source, registryFileName)
+	parsed, err := f.parseSource(source)
 	if err != nil {
-		return Registry{}, SourceError{Source: sourceOrDefault(source), What: "read template registry", Err: err}
+		return Registry{}, SourceError{Source: source, What: "read template registry", Err: err}
+	}
+	payload, err := parsed.manifest(ctx, registryFileName)
+	if err != nil {
+		return Registry{}, SourceError{Source: source, What: "read template registry", Err: err}
 	}
 
 	var registry Registry
 	if err := yaml.Unmarshal(payload, &registry); err != nil {
-		return Registry{}, SourceError{Source: sourceOrDefault(source), What: "decode template registry", Err: err}
+		return Registry{}, SourceError{Source: source, What: "decode template registry", Err: err}
 	}
 
 	if err := ValidateRegistry(registry); err != nil {
-		return Registry{}, SourceError{Source: sourceOrDefault(source), What: "validate template registry", Err: err}
+		return Registry{}, SourceError{Source: source, What: "validate template registry", Err: err}
 	}
 
 	return registry, nil
@@ -123,37 +127,61 @@ func (f SourceFetcher) LoadRegistry(ctx context.Context, source string) (Registr
 
 // LoadPack loads and validates a template pack from source.
 func (f SourceFetcher) LoadPack(ctx context.Context, source string) (Pack, error) {
-	payload, err := f.readManifest(ctx, source, packFileName)
+	pack, _, err := f.loadPack(ctx, source)
+
+	return pack, err
+}
+
+// loadPack is LoadPack with the parsed source of the pack.
+func (f SourceFetcher) loadPack(ctx context.Context, raw string) (Pack, source, error) {
+	parsed, err := f.parseSource(raw)
 	if err != nil {
-		return Pack{}, SourceError{Source: source, What: "read template pack", Err: err}
+		return Pack{}, nil, SourceError{Source: raw, What: "read template pack", Err: err}
+	}
+	payload, err := parsed.manifest(ctx, packFileName)
+	if err != nil {
+		return Pack{}, nil, SourceError{Source: raw, What: "read template pack", Err: err}
 	}
 
 	var pack Pack
 	if err := yaml.Unmarshal(payload, &pack); err != nil {
-		return Pack{}, SourceError{Source: source, What: "decode template pack", Err: err}
+		return Pack{}, nil, SourceError{Source: raw, What: "decode template pack", Err: err}
 	}
 
 	if err := ValidatePack(pack); err != nil {
-		return Pack{}, SourceError{Source: source, What: "validate template pack", Err: err}
+		return Pack{}, nil, SourceError{Source: raw, What: "validate template pack", Err: err}
 	}
 
-	return pack, nil
+	return pack, parsed, nil
 }
 
 // LoadTemplate loads and validates a template manifest from a pack source.
 func (f SourceFetcher) LoadTemplate(ctx context.Context, packSource string, templatePath string) (Template, error) {
-	payload, err := f.readManifest(ctx, joinSource(packSource, templatePath), templateFileName)
+	parsed, err := f.parseSource(packSource)
 	if err != nil {
-		return Template{}, SourceError{Source: joinSource(packSource, templatePath), What: "read template manifest", Err: err}
+		return Template{}, SourceError{Source: packSource, What: "read template manifest", Err: err}
 	}
 
+	return loadTemplate(ctx, parsed, templatePath)
+}
+
+func loadTemplate(ctx context.Context, from source, dir string) (Template, error) {
+	payload, err := from.template(ctx, dir)
+	if err != nil {
+		return Template{}, SourceError{Source: from.describe(dir), What: "read template manifest", Err: err}
+	}
+
+	return decodeTemplate(from.describe(dir), payload)
+}
+
+func decodeTemplate(name string, payload []byte) (Template, error) {
 	var template Template
 	if err := yaml.Unmarshal(payload, &template); err != nil {
-		return Template{}, SourceError{Source: joinSource(packSource, templatePath), What: "decode template manifest", Err: err}
+		return Template{}, SourceError{Source: name, What: "decode template manifest", Err: err}
 	}
 
 	if err := ValidateTemplate(template); err != nil {
-		return Template{}, SourceError{Source: joinSource(packSource, templatePath), What: "validate template manifest", Err: err}
+		return Template{}, SourceError{Source: name, What: "validate template manifest", Err: err}
 	}
 
 	return template, nil
@@ -168,7 +196,7 @@ func (f SourceFetcher) ListTemplates(ctx context.Context, registrySource string)
 
 	var result []TemplateRef
 	for _, registryPack := range registry.Packs {
-		pack, err := f.LoadPack(ctx, registryPack.Source)
+		pack, origin, err := f.loadPack(ctx, registryPack.Source)
 		if err != nil {
 			return nil, fmt.Errorf("load pack %q: %w", registryPack.Name, err)
 		}
@@ -183,6 +211,7 @@ func (f SourceFetcher) ListTemplates(ctx context.Context, registrySource string)
 				Description: template.Description,
 				Templates:   len(pack.Templates),
 				Placeholder: template.Path == "",
+				origin:      origin,
 			})
 		}
 	}
@@ -200,17 +229,16 @@ func (f SourceFetcher) Render(ctx context.Context, opts RenderOptions) (RenderRe
 		return RenderResult{}, fmt.Errorf("template %q is coming soon", ref.Name)
 	}
 
-	renderSource := ref.renderSource()
-	manifest, err := f.LoadTemplate(ctx, renderSource, ref.Path)
+	from := ref.origin.at(ref.PackVersion)
+	opened, err := from.open(ctx, ref.Path)
 	if err != nil {
 		return RenderResult{}, err
 	}
-
-	sourceRoot, cleanup, err := f.materializeSource(ctx, renderSource)
+	defer opened.release()
+	manifest, err := decodeTemplate(from.describe(ref.Path), opened.manifest)
 	if err != nil {
 		return RenderResult{}, err
 	}
-	defer cleanup()
 
 	destination := opts.Destination
 	if destination == "" {
@@ -221,7 +249,7 @@ func (f SourceFetcher) Render(ctx context.Context, opts RenderOptions) (RenderRe
 		return RenderResult{}, err
 	}
 
-	templateRoot, err := filepath.Abs(filepath.Join(sourceRoot, filepath.FromSlash(ref.Path)))
+	templateRoot, err := filepath.Abs(filepath.Join(opened.root, filepath.FromSlash(ref.Path)))
 	if err != nil {
 		return RenderResult{}, err
 	}
@@ -272,7 +300,7 @@ func (f SourceFetcher) FindTemplate(ctx context.Context, registrySource string, 
 
 // ValidateSource validates a template pack source and its template manifests.
 func (f SourceFetcher) ValidateSource(ctx context.Context, source string) error {
-	pack, err := f.LoadPack(ctx, source)
+	pack, parsed, err := f.loadPack(ctx, source)
 	if err != nil {
 		return err
 	}
@@ -281,7 +309,7 @@ func (f SourceFetcher) ValidateSource(ctx context.Context, source string) error 
 		if template.Path == "" {
 			continue
 		}
-		if _, err := f.LoadTemplate(ctx, source, template.Path); err != nil {
+		if _, err := loadTemplate(ctx, parsed, template.Path); err != nil {
 			return fmt.Errorf("validate template %q: %w", template.Name, err)
 		}
 	}

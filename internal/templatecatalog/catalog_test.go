@@ -912,7 +912,7 @@ func TestSourceOrDefaultUsesFallback(t *testing.T) {
 }
 
 func TestMaterializeSourceRejectsURLSources(t *testing.T) {
-	_, _, err := SourceFetcher{}.materializeSource(context.Background(), "https://example.com/templates")
+	_, err := urlSource{url: "https://example.com/templates"}.open(context.Background(), "tpl")
 	if err == nil {
 		t.Fatal("expected error")
 	}
@@ -938,7 +938,7 @@ func TestRenderRejectsEscapingTemplatePath(t *testing.T) {
 }
 
 func TestParseGitHubSourceRejectsMissingRepoName(t *testing.T) {
-	_, err := parseGitHubSource("galax-io/", "main")
+	_, err := parseGitHubSource("galax-io/")
 	if err == nil {
 		t.Fatal("expected error")
 	}
