@@ -338,3 +338,33 @@ packs:
 		t.Fatal("expected error for nonexistent template")
 	}
 }
+
+func TestIntegration_RenderFromARealBranch(t *testing.T) {
+	probe, err := http.Get("https://raw.githubusercontent.com/galax-io/templates-gatling/main/galaxio-pack.yaml")
+	if err != nil {
+		t.Skipf("GitHub is unreachable: %v", err)
+	}
+	_ = probe.Body.Close()
+	t.Setenv(cacheEnv, t.TempDir())
+	registryRoot := t.TempDir()
+	writeFile(t, registryRoot, registryFileName, `apiVersion: galaxio.io/v1
+kind: TemplateRegistry
+packs:
+  - name: gatling
+    source: github:galax-io/templates-gatling#main
+`)
+	destination := t.TempDir()
+
+	result, err := (SourceFetcher{}).Render(context.Background(), RenderOptions{
+		RegistrySource: registryRoot,
+		TemplateName:   "gatling/scala-sbt",
+		Destination:    destination,
+	})
+
+	if err != nil {
+		t.Fatalf("Render: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(destination, "build.sbt")); err != nil {
+		t.Fatalf("Render() = %+v, no build.sbt: %v", result, err)
+	}
+}
