@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"io"
 
+	"github.com/galax-io/galaxio-cli/internal/fetch"
 	"github.com/galax-io/galaxio-cli/internal/templatecatalog"
 	"github.com/spf13/cobra"
 )
@@ -22,7 +23,7 @@ func newDoctorCommand() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			verboseLog(cmd, "checking registry: %s", registrySource)
+			verboseLog(cmd, "checking registry: %s", fetch.WithoutCredentials(registrySource))
 
 			fetcher := templatecatalog.SourceFetcher{}
 			templates, err := fetcher.ListTemplates(cmd.Context(), registrySource)

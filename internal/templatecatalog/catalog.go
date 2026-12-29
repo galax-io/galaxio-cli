@@ -13,6 +13,8 @@ import (
 	"strings"
 
 	"gopkg.in/yaml.v3"
+
+	"github.com/galax-io/galaxio-cli/internal/fetch"
 )
 
 const (
@@ -95,7 +97,7 @@ type SourceError struct {
 }
 
 func (e SourceError) Error() string {
-	return fmt.Sprintf("%s %q: %v", e.What, e.Source, e.Err)
+	return fmt.Sprintf("%s %q: %s", e.What, fetch.WithoutCredentials(e.Source), fetch.Redact(e.Err.Error(), e.Source))
 }
 
 func (e SourceError) Unwrap() error {
@@ -196,7 +198,7 @@ func (f SourceFetcher) ListTemplates(ctx context.Context, registrySource string)
 		return nil, err
 	}
 
-	var result []TemplateRef
+	result := []TemplateRef{}
 	for _, registryPack := range registry.Packs {
 		pack, origin, err := f.loadPack(ctx, registryPack.Source)
 		if err != nil {
