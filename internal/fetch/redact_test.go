@@ -48,6 +48,16 @@ func TestWithoutCredentials(t *testing.T) {
 	}
 }
 
+func TestRedactFindsTheCredentialsInAMessageThatRewritesThePath(t *testing.T) {
+	t.Parallel()
+
+	got := Redact("HTTP:/ci:s3c@host/repo@main/p not found", "HTTP://ci:s3c@host//repo@main")
+
+	if got != "HTTP:/host/repo@main/p not found" {
+		t.Errorf("Redact() = %q", got)
+	}
+}
+
 func TestGetRefusesAnAddressWhosePasswordEndsItsHost(t *testing.T) {
 	t.Parallel()
 	tests := []struct {
