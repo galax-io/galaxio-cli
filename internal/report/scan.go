@@ -153,24 +153,13 @@ func (s *Summary) add(item *model.Item) {
 	case model.OutcomeSuccess:
 		if ms, timed := s.OK.add(item.Sample.Duration); timed {
 			s.band(ms)
-			s.estimate(ms)
+			s.all.add(ms)
 		}
 	case model.OutcomeFailure:
 		if ms, timed := s.Failed.add(item.Sample.Duration); timed {
-			s.estimate(ms)
+			s.all.add(ms)
 		}
 	}
-}
-
-// estimate feeds one recorded response time to the digest of all requests,
-// creating the digest on the first.
-func (s *Summary) estimate(ms int64) {
-	if s.all == nil {
-		s.all = newDigest()
-	}
-
-	// Add fails only for NaN, and a whole number of milliseconds never is.
-	_ = s.all.Add(float64(ms))
 }
 
 // count adds one item to the tally and extends the bounds with it. Every kind

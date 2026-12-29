@@ -368,6 +368,8 @@ func TestSummaryMemoryDoesNotGrowWithTheLog(t *testing.T) {
 type namedRequests struct {
 	n, next  int
 	distinct bool
+	// perName is how many requests in a row share a distinct name, 0 for one.
+	perName int
 }
 
 func (r *namedRequests) Run() model.Run { return model.Run{} }
@@ -379,7 +381,7 @@ func (r *namedRequests) Next() (model.Item, error) {
 
 	name := "r"
 	if r.distinct {
-		name = "r" + strconv.Itoa(r.next)
+		name = "r" + strconv.Itoa(r.next/max(r.perName, 1))
 	}
 
 	item := model.Item{Kind: model.ItemSample, Sample: model.Sample{
