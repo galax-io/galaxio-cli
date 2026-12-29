@@ -457,6 +457,8 @@ func TestLoadRegistryRefusesAnAddressWithAPasswordInsteadOfReadingItAsAPath(t *t
 		{name: "upper case scheme", source: "HTTP://ci:s3c/ret@host"},
 		{name: "leading space", source: " http://ci:s3c/ret@host/p"},
 		{name: "local prefix", source: "local:http://ci:s3c/ret@host/p"},
+		{name: "space before the separator", source: "http ://ci:s3c/ret@host/p"},
+		{name: "tab before the separator", source: "https\t://ci:s3c/ret@host/p"},
 		{name: "one letter user", source: "HTTPS://c:s3c/ret@host/p"},
 	}
 
