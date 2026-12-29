@@ -2,6 +2,7 @@ package fetch
 
 import (
 	"fmt"
+	"path/filepath"
 	"strings"
 )
 
@@ -13,11 +14,13 @@ func WithoutCredentials(address string) string {
 
 // Redact gives message without the user and password written in address,
 // however the message spells the rest of the address. Every part of them that
-// ends with "@" goes too, because a message may rewrite what follows one.
+// ends with "@" goes too, as written and as a cleaned file path, because an
+// address read as a path is rewritten that way.
 func Redact(message, address string) string {
 	secret := credentials(address)
 	for end := len(secret); end > 0; end = strings.LastIndex(secret[:end-1], "@") + 1 {
 		message = strings.ReplaceAll(message, secret[:end], "")
+		message = strings.ReplaceAll(message, filepath.Clean(secret[:end]), "")
 	}
 	return message
 }
