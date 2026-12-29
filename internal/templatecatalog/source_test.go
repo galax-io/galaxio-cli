@@ -417,3 +417,37 @@ func TestSourceErrorsNeverNameTheCredentialsOfAnAddress(t *testing.T) {
 		})
 	}
 }
+
+func TestExtractZipDropsTheSpecialBitsOfAnEntry(t *testing.T) {
+	var buffer bytes.Buffer
+	writer := zip.NewWriter(&buffer)
+	header := &zip.FileHeader{Name: "run.sh"}
+	header.SetMode(0o755 | os.ModeSetuid | os.ModeSetgid | os.ModeSticky)
+	entry, err := writer.CreateHeader(header)
+	if err != nil {
+		t.Fatalf("create zip entry: %v", err)
+	}
+	if _, err := entry.Write([]byte("#!/bin/sh\n")); err != nil {
+		t.Fatalf("write zip entry: %v", err)
+	}
+	if err := writer.Close(); err != nil {
+		t.Fatalf("close zip: %v", err)
+	}
+	reader, err := zip.NewReader(bytes.NewReader(buffer.Bytes()), int64(buffer.Len()))
+	if err != nil {
+		t.Fatalf("open zip: %v", err)
+	}
+	destination := t.TempDir()
+
+	if err := extractZip(reader, destination); err != nil {
+		t.Fatalf("extractZip() error = %v", err)
+	}
+
+	info, err := os.Stat(filepath.Join(destination, "run.sh"))
+	if err != nil {
+		t.Fatalf("stat extracted file: %v", err)
+	}
+	if special := info.Mode() & (os.ModeSetuid | os.ModeSetgid | os.ModeSticky); special != 0 || info.Mode().Perm()&0o100 == 0 {
+		t.Errorf("mode = %v, want an executable file without special bits", info.Mode())
+	}
+}
