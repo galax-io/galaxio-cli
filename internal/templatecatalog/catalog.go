@@ -263,7 +263,7 @@ func (f SourceFetcher) Render(ctx context.Context, opts RenderOptions) (RenderRe
 	data := templateData(manifest, opts.Values)
 	files, err := renderTemplateFiles(templateRoot, absDestination, manifest, data)
 	if err != nil {
-		return RenderResult{}, err
+		return RenderResult{}, opened.explain(from.describe(ref.Path), err)
 	}
 	changed, err := changedFiles(absDestination, files)
 	if err != nil {

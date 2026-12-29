@@ -1,6 +1,7 @@
 package templatecatalog
 
 import (
+	"archive/zip"
 	"bytes"
 	"context"
 	"crypto/sha256"
@@ -164,6 +165,45 @@ func TestRenderWithAnEmptyRefTakesTheTagOfThePackVersion(t *testing.T) {
 	}
 }
 
+// zipOf is an archive of the named files with their contents.
+func zipOf(t *testing.T, files map[string]string) []byte {
+	t.Helper()
+
+	var buffer bytes.Buffer
+	writer := zip.NewWriter(&buffer)
+	for name, content := range files {
+		file, err := writer.Create(name)
+		if err != nil {
+			t.Fatalf("create zip entry: %v", err)
+		}
+		if _, err := file.Write([]byte(content)); err != nil {
+			t.Fatalf("write zip entry: %v", err)
+		}
+	}
+	if err := writer.Close(); err != nil {
+		t.Fatalf("close zip: %v", err)
+	}
+
+	return buffer.Bytes()
+}
+
+func TestRenderEscapesTheRefInTheArchiveAddress(t *testing.T) {
+	t.Setenv(cacheEnv, t.TempDir())
+	registry := t.TempDir()
+	writeFile(t, registry, registryFileName, "apiVersion: galaxio.io/v1\nkind: TemplateRegistry\npacks:\n  - name: p\n    source: 'github:o/r#fix#12'\n")
+	var requests []string
+	archive := zipOf(t, map[string]string{"r-fix-12/tpl/" + templateFileName: sourceTemplate, "r-fix-12/tpl/files/a.txt": "a"})
+	fetcher := SourceFetcher{HTTPClient: servingClient("1.0.0", archive, &requests)}
+
+	if _, err := fetcher.Render(context.Background(), RenderOptions{RegistrySource: registry, TemplateName: "p/t", Destination: t.TempDir()}); err != nil {
+		t.Fatalf("Render() error = %v after %q", err, requests)
+	}
+
+	if want := "https://codeload.github.com/o/r/zip/fix%2312"; !slices.Contains(requests, want) {
+		t.Errorf("requests = %q, want %q among them", requests, want)
+	}
+}
+
 func TestRenderOfARefLeavesNothingBehindAFailure(t *testing.T) {
 	tests := []struct {
 		name    string
@@ -174,7 +214,32 @@ func TestRenderOfARefLeavesNothingBehindAFailure(t *testing.T) {
 		{
 			name:    "no template manifest",
 			archive: zipSource(t, "r-dev/tpl/files/a.txt"),
-			want:    templateFileName + " not found in the archive of https://codeload.github.com/o/r/zip/dev",
+			want:    `read template manifest "github:o/r/tpl#dev": ` + templateFileName + " not found in the archive of https://codeload.github.com/o/r/zip/dev",
+		},
+		{
+			name:    "two top directories",
+			archive: zipOf(t, map[string]string{"a/x.txt": "a", "b/x.txt": "b"}),
+			want:    "unexpected GitHub archive layout",
+		},
+		{
+			name:    "entries that cannot be unpacked",
+			archive: zipOf(t, map[string]string{"r-dev/tpl": "x", "r-dev/tpl/a.txt": "a"}),
+			want:    `unpack archive "https://codeload.github.com/o/r/zip/dev": `,
+		},
+		{
+			name:    "invalid template manifest",
+			archive: zipOf(t, map[string]string{"r-dev/tpl/" + templateFileName: "kind: Wrong\n"}),
+			want:    `"github:o/r/tpl#dev"`,
+		},
+		{
+			name:    "files missing from the archive",
+			archive: zipOf(t, map[string]string{"r-dev/tpl/" + templateFileName: sourceTemplate}),
+			want:    `render template "github:o/r/tpl#dev": lstat <archive>/tpl/files`,
+		},
+		{
+			name:    "template path is a file",
+			archive: zipOf(t, map[string]string{"r-dev/tpl": "x"}),
+			want:    "<archive>/tpl/" + templateFileName,
 		},
 	}
 

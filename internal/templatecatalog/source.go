@@ -34,12 +34,36 @@ type source interface {
 }
 
 // openedTemplate is the manifest of a template and the directory that holds the
-// files of its source. release removes what was made for this use only.
+// files of its source. release removes what was made for this use only, the
+// directory unpacked among it, which is set for such a use.
 type openedTemplate struct {
 	manifest []byte
 	root     string
+	unpacked string
 	release  func()
 }
+
+// explain keeps a directory that release removes out of an error about the
+// files below it.
+func (o openedTemplate) explain(name string, err error) error {
+	if o.unpacked == "" {
+		return err
+	}
+
+	return SourceError{Source: name, What: "render template", Err: hiddenDirError{dir: o.unpacked, err: err}}
+}
+
+// hiddenDirError writes <archive> for dir, the top of an unpacked archive.
+type hiddenDirError struct {
+	dir string
+	err error
+}
+
+func (e hiddenDirError) Error() string {
+	return strings.ReplaceAll(e.err.Error(), e.dir, "<archive>")
+}
+
+func (e hiddenDirError) Unwrap() error { return e.err }
 
 func (f SourceFetcher) parseSource(raw string) (source, error) {
 	switch {
@@ -189,14 +213,16 @@ func (s githubSource) openRef(ctx context.Context, dir string) (openedTemplate, 
 	root := filepath.Join(top, filepath.FromSlash(s.sub))
 	payload, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(dir), templateFileName))
 	if err != nil {
-		release()
 		if errors.Is(err, os.ErrNotExist) {
 			err = fmt.Errorf("%s not found in the archive of %s", templateFileName, s.archiveURL())
+		} else {
+			err = hiddenDirError{dir: top, err: err}
 		}
+		release()
 		return openedTemplate{}, SourceError{Source: s.describe(dir), What: "read template manifest", Err: err}
 	}
 
-	return openedTemplate{manifest: payload, root: root, release: release}, nil
+	return openedTemplate{manifest: payload, root: root, unpacked: top, release: release}, nil
 }
 
 func (s githubSource) at(version string) source {
@@ -305,7 +331,7 @@ func (s githubSource) download(ctx context.Context, parent string) (string, stri
 	top, err := s.unpack(reader, temp)
 	if err != nil {
 		_ = os.RemoveAll(temp)
-		return "", "", err
+		return "", "", SourceError{Source: s.archiveURL(), What: "unpack archive", Err: hiddenDirError{dir: temp, err: err}}
 	}
 
 	return temp, top, nil
