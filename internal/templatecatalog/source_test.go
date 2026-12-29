@@ -423,12 +423,8 @@ func TestExtractZipDropsTheSpecialBitsOfAnEntry(t *testing.T) {
 	writer := zip.NewWriter(&buffer)
 	header := &zip.FileHeader{Name: "run.sh"}
 	header.SetMode(0o755 | os.ModeSetuid | os.ModeSetgid | os.ModeSticky)
-	entry, err := writer.CreateHeader(header)
-	if err != nil {
+	if _, err := writer.CreateHeader(header); err != nil {
 		t.Fatalf("create zip entry: %v", err)
-	}
-	if _, err := entry.Write([]byte("#!/bin/sh\n")); err != nil {
-		t.Fatalf("write zip entry: %v", err)
 	}
 	if err := writer.Close(); err != nil {
 		t.Fatalf("close zip: %v", err)

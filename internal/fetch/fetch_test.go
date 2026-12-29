@@ -5,6 +5,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 	"testing/synctest"
@@ -151,6 +152,28 @@ func TestGetWithoutAClientRefusesAnAddressThatIsNotOne(t *testing.T) {
 
 	if err == nil || !strings.Contains(err.Error(), "invalid character") {
 		t.Errorf("Get() error = %v", err)
+	}
+}
+
+func TestGetKeepsTheCredentialsOffARedirectToAFullAddress(t *testing.T) {
+	var server *httptest.Server
+	var redirected string
+	server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/first" {
+			http.Redirect(w, r, server.URL+"/second", http.StatusFound)
+			return
+		}
+		redirected = r.Header.Get("Authorization")
+	}))
+	t.Cleanup(server.Close)
+	address := strings.Replace(server.URL, "http://", "http://t0ken:s3cret@", 1) + "/first"
+
+	if _, err := Get(context.Background(), nil, Request{URL: address, Timeout: time.Minute}); err != nil {
+		t.Fatalf("Get() error = %v", err)
+	}
+
+	if redirected != "" {
+		t.Errorf("the redirected request carries %q", redirected)
 	}
 }
 

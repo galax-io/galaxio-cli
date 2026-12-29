@@ -16,14 +16,18 @@ func TestNoErrorOrVerboseLineNamesThePasswordOfASource(t *testing.T) {
 	host := strings.TrimPrefix(server.URL, "http://")
 
 	sources := map[string]string{
-		"not found":       "http://ci:s3cret@" + host + "/galaxio-registry.yaml",
-		"percent sign":    "http://ci:s3c%et@" + host + "/galaxio-registry.yaml",
-		"slash":           "http://ci:s3c/ret@" + host + "/galaxio-registry.yaml",
-		"hash":            "http://ci:s3c#ret@" + host + "/galaxio-registry.yaml",
-		"question mark":   "http://ci:s3c?ret@" + host + "/galaxio-registry.yaml",
-		"space":           "http://ci:s3c ret@" + host + "/galaxio-registry.yaml",
-		"upper case":      "HTTP://ci:s3cret@" + host + "/galaxio-registry.yaml",
-		"at sign in path": "http://ci:s3cret@" + host + "/org/repo@main/galaxio-registry.yaml",
+		"not found":         "http://ci:s3cret@" + host + "/galaxio-registry.yaml",
+		"percent sign":      "http://ci:s3c%et@" + host + "/galaxio-registry.yaml",
+		"slash":             "http://ci:s3c/ret@" + host + "/galaxio-registry.yaml",
+		"hash":              "http://ci:s3c#ret@" + host + "/galaxio-registry.yaml",
+		"question mark":     "http://ci:s3c?ret@" + host + "/galaxio-registry.yaml",
+		"space":             "http://ci:s3c ret@" + host + "/galaxio-registry.yaml",
+		"upper case":        "HTTP://ci:s3cret@" + host + "/galaxio-registry.yaml",
+		"starts with hash":  "http://ci:#s3c@" + host + "/galaxio-registry.yaml",
+		"starts with slash": "http://ci:/s3c@" + host + "/galaxio-registry.yaml",
+		"starts with query": "http://ci:?s3c@" + host + "/galaxio-registry.yaml",
+		"leading space":     " http://ci:s3cret@" + host + "/galaxio-registry.yaml",
+		"at sign in path":   "http://ci:s3cret@" + host + "/org/repo@main/galaxio-registry.yaml",
 	}
 	commands := map[string]func(string) []string{
 		"doctor":   func(source string) []string { return []string{"doctor", "--registry", source} },
@@ -59,6 +63,16 @@ func TestAnErrorKeepsAnAtSignOfTheAddressPath(t *testing.T) {
 	}
 }
 
+func TestAnErrorKeepsAnAtSignOfAnAddressThatDoesNotParse(t *testing.T) {
+	address := "http://127.0.0.1:8080/100%/repo@main/galaxio-registry.yaml"
+
+	_, _, stderr := runCLI("doctor", "--registry", address)
+
+	if !strings.Contains(stderr, address) {
+		t.Errorf("stderr %q; want the whole address %q", stderr, address)
+	}
+}
+
 func TestTemplateInitNeverNamesThePasswordOfAPackSource(t *testing.T) {
 	var server *httptest.Server
 	server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -83,7 +97,8 @@ func TestTemplateInitNeverNamesThePasswordOfAPackSource(t *testing.T) {
 
 func TestTemplateInitDropsTheSpecialBitsOfATemplateFile(t *testing.T) {
 	registryRoot, packRoot := writeRenderableTemplateCatalogFixture(t)
-	source := filepath.Join(packRoot, "service", "files", "{{ .Name }}.txt")
+	writeTestFile(t, packRoot, "service/files/run.sh", "")
+	source := filepath.Join(packRoot, "service", "files", "run.sh")
 	if err := os.Chmod(source, 0o755|os.ModeSetuid|os.ModeSetgid); err != nil {
 		t.Fatalf("chmod: %v", err)
 	}
@@ -91,7 +106,7 @@ func TestTemplateInitDropsTheSpecialBitsOfATemplateFile(t *testing.T) {
 
 	code, _, stderr := runCLI("template", "init", "examples/service", "--registry", "local:"+registryRoot, "--destination", destination)
 
-	info, err := os.Stat(filepath.Join(destination, "default.txt"))
+	info, err := os.Stat(filepath.Join(destination, "run.sh"))
 	if code != exitOK || err != nil {
 		t.Fatalf("exit %d, stderr %q, stat error %v", code, stderr, err)
 	}
