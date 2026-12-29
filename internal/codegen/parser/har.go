@@ -334,7 +334,7 @@ func multipartPairs(mediaType string, text string) []recordedPair {
 }
 
 func isStaticHAREntry(entry harEntry) bool {
-	mimeType := strings.ToLower(strings.TrimSpace(entry.Response.Content.MimeType))
+	mimeType := codegen.BaseMediaType(entry.Response.Content.MimeType)
 	for _, prefix := range []string{"image/", "font/", "audio/", "video/"} {
 		if strings.HasPrefix(mimeType, prefix) {
 			return true

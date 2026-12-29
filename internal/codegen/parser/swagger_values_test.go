@@ -338,6 +338,11 @@ func TestSwaggerParserParsePutsTheDefaultsOfServerVariablesIntoThePath(t *testin
 			server: `"url":"https://{region}.example.com:{port}/{version}","variables":{"region":{"default":"eu"},"port":{"default":"8443"},"version":{"default":"v2"}}`,
 			want:   "/v2",
 		},
+		{name: "in the host without a default", server: `"url":"https://{tenant}.example.com/v1/"`, want: "/v1"},
+		{name: "in the scheme without a default", server: `"url":"{scheme}://example.com/v1?x=/y#/z"`, want: "/v1"},
+		{name: "in the port and the path without a default", server: `"url":"https://example.com:{port}/{version}"`, want: "/{version}"},
+		{name: "in the host without a path", server: `"url":"https://{tenant}.example.com"`},
+		{name: "before a server without variables", server: `"url":"https://{tenant}.example.com/v1"},{"url":"https://api.example.com/v2"`, want: "/v2"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()

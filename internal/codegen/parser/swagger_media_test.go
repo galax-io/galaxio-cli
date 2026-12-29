@@ -181,3 +181,24 @@ func TestSwaggerParserParseReadsTheBodyOfASwagger2FormAsParameters(t *testing.T)
 		t.Errorf("params = %+v with body %v, want %+v and no body", request.Params, request.Body, want)
 	}
 }
+
+func TestSwaggerParserParsePrefersJSONWithParametersAmongTheMediaTypes(t *testing.T) {
+	t.Parallel()
+
+	for _, tt := range []struct {
+		name    string
+		content string
+		want    string
+	}{
+		{name: "after another type", content: `"application/xml":{` + orderSchema + `},"Application/JSON; charset=utf-8":{` + orderSchema + `}`},
+		{name: "a range is not preferred", content: `"application/xml":{` + orderSchema + `},"*/*":{` + orderSchema + `}`, want: "application/xml"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			if got := parseV3(t, "3.0.3", `"requestBody":{"content":{`+tt.content+`}}`).Groups[0].Requests[0].MediaType; got != tt.want {
+				t.Errorf("media type = %q, want %q", got, tt.want)
+			}
+		})
+	}
+}

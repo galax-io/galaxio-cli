@@ -416,3 +416,44 @@ func TestGenerateLeavesAVariableThatGrowsTooLongAsATodo(t *testing.T) {
 		t.Errorf("exit %d, stderr %.200q; want a warning and a TODO", code, stderr)
 	}
 }
+
+func TestGenerateReadsWhatItRefusedOrReadWrongly(t *testing.T) {
+	for _, tt := range []struct {
+		name    string
+		format  string
+		input   string
+		files   string
+		want    string
+		without string
+	}{
+		{
+			name: "a Postman address written as text", format: "postman",
+			input: `{"info":{"name":"a","schema":"v2.1.0"},"item":[{"name":"Get","request":"https://api.example.com/orders"}]}`,
+			files: "cases/*.scala", want: "https://api.example.com/orders",
+		},
+		{
+			name: "the path of a server whose address cannot be read", format: "swagger",
+			input: "openapi: 3.0.3\ninfo: {title: a, version: \"1\"}\nservers: [{url: \"https://{tenant}.example.com/v1\"}]\npaths:\n  /pets:\n    get:\n      responses: {\"200\": {description: ok}}\n",
+			files: "cases/*.scala", want: "\"/v1/pets\"",
+		},
+		{
+			name: "a static resource whose type has parameters", format: "har",
+			input: `{"log":{"entries":[` +
+				`{"request":{"method":"GET","url":"https://example.com/style"},"response":{"status":200,"content":{"mimeType":"text/css; charset=utf-8"}}},` +
+				`{"request":{"method":"GET","url":"https://example.com/orders"},"response":{"status":200,"content":{"mimeType":"application/json"}}}]}}`,
+			files: "cases/*.scala", want: "/orders", without: "/style",
+		},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			destination, code, stderr := generateFrom(t, tt.format, "input", tt.input)
+
+			if code != exitOK {
+				t.Fatalf("exit %d, stderr %q", code, stderr)
+			}
+			text := generatedText(t, destination, tt.files)
+			if !strings.Contains(text, tt.want) || (tt.without != "" && strings.Contains(text, tt.without)) {
+				t.Errorf("generated %q; want %q and not %q", text, tt.want, tt.without)
+			}
+		})
+	}
+}

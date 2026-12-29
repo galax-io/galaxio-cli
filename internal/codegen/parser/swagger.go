@@ -852,6 +852,8 @@ func parameterKey(in string, name string) string {
 	return in + " " + name
 }
 
+// selectRequestBodyMediaType returns the JSON of the content, also one with
+// parameters, or else the first type.
 func selectRequestBodyMediaType(content *orderedmap.Map[string, *v3.MediaType]) (string, *v3.MediaType) {
 	if content == nil {
 		return "", nil
@@ -859,6 +861,12 @@ func selectRequestBodyMediaType(content *orderedmap.Map[string, *v3.MediaType]) 
 
 	for _, mediaTypeName := range []string{"application/json", "application/*+json"} {
 		if mediaType, ok := content.Get(mediaTypeName); ok {
+			return mediaTypeName, mediaType
+		}
+	}
+
+	for mediaTypeName, mediaType := range content.FromOldest() {
+		if codegen.BaseMediaType(mediaTypeName) == "application/json" {
 			return mediaTypeName, mediaType
 		}
 	}
@@ -996,7 +1004,11 @@ func requestNameForV3(method string, path string, operation *v3.Operation) strin
 	return requestNameFromOperation(method, path, operation.OperationId)
 }
 
+// basePathFromServers returns the path of the first server whose address can be
+// read. When none can, as with a variable that has no default in the host, it is
+// the first path that stands after a host.
 func basePathFromServers(servers []*v3.Server) string {
+	unread := ""
 	for _, server := range servers {
 		if server == nil || strings.TrimSpace(server.URL) == "" {
 			continue
@@ -1013,6 +1025,9 @@ func basePathFromServers(servers []*v3.Server) string {
 			if strings.HasPrefix(serverURL, "/") {
 				return strings.TrimRight(serverURL, "/")
 			}
+			if unread == "" {
+				unread = pathAfterHost(serverURL)
+			}
 			continue
 		}
 
@@ -1027,7 +1042,23 @@ func basePathFromServers(servers []*v3.Server) string {
 		return path
 	}
 
-	return ""
+	return unread
+}
+
+// pathAfterHost returns the path of an address url.Parse refuses.
+func pathAfterHost(address string) string {
+	if end := strings.IndexAny(address, "?#"); end >= 0 {
+		address = address[:end]
+	}
+	if _, rest, found := strings.Cut(address, "://"); found {
+		address = rest
+	}
+	_, path, _ := strings.Cut(address, "/")
+	if path = strings.TrimRight(path, "/"); path == "" {
+		return ""
+	}
+
+	return "/" + path
 }
 
 func meaningfulSegments(path string) []string {

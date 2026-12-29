@@ -122,11 +122,50 @@ type postmanItem struct {
 }
 
 type postmanRequest struct {
-	Method string          `json:"method"`
-	Header []postmanHeader `json:"header"`
-	Body   *postmanBody    `json:"body"`
-	URL    postmanURL      `json:"url"`
-	Auth   *postmanAuth    `json:"auth"`
+	Method string         `json:"method"`
+	Header postmanHeaders `json:"header"`
+	Body   *postmanBody   `json:"body"`
+	URL    postmanURL     `json:"url"`
+	Auth   *postmanAuth   `json:"auth"`
+}
+
+// UnmarshalJSON reads a request, which a collection can write as its address
+// alone.
+func (r *postmanRequest) UnmarshalJSON(data []byte) error {
+	if _, isText := jsonText(data); isText {
+		return json.Unmarshal(data, &r.URL)
+	}
+
+	type object postmanRequest
+
+	return json.Unmarshal(data, (*object)(r))
+}
+
+// jsonText returns the text of a JSON string, and false for any other value.
+func jsonText(data []byte) (string, bool) {
+	var text string
+	if len(data) == 0 || data[0] != '"' || json.Unmarshal(data, &text) != nil {
+		return "", false
+	}
+
+	return text, true
+}
+
+type postmanHeaders []postmanHeader
+
+// UnmarshalJSON reads headers, which a collection can write as the text of a
+// request has them, one on a line.
+func (h *postmanHeaders) UnmarshalJSON(data []byte) error {
+	text, isText := jsonText(data)
+	if !isText {
+		return json.Unmarshal(data, (*[]postmanHeader)(h))
+	}
+	for line := range strings.Lines(text) {
+		name, value, _ := strings.Cut(line, ":")
+		*h = append(*h, postmanHeader{Key: strings.TrimSpace(name), Value: strings.TrimSpace(value)})
+	}
+
+	return nil
 }
 
 type postmanHeader struct {
@@ -159,13 +198,78 @@ type postmanBodyOptions struct {
 
 type postmanURL struct {
 	Raw      string         `json:"raw"`
-	Host     []string       `json:"host"`
-	Path     []string       `json:"path"`
+	Host     postmanHost    `json:"host"`
+	Path     postmanPath    `json:"path"`
 	Query    []postmanQuery `json:"query"`
 	Protocol string         `json:"protocol"`
 	Port     string         `json:"port"`
 	// Variable holds the values of the :name segments of the path.
 	Variable []postmanVariable `json:"variable"`
+}
+
+// UnmarshalJSON reads an address, which a collection can write as one text. The
+// host and the path of the text stand where those of an object do.
+func (u *postmanURL) UnmarshalJSON(data []byte) error {
+	text, isText := jsonText(data)
+	if !isText {
+		type object postmanURL
+
+		return json.Unmarshal(data, (*object)(u))
+	}
+
+	u.Raw = text
+	address, _, _ := strings.Cut(strings.TrimSpace(text), "#")
+	address, _, _ = strings.Cut(address, "?")
+	if _, rest, found := strings.Cut(address, "://"); found {
+		address = rest
+	}
+	host, path, _ := strings.Cut(address, "/")
+	u.Host, u.Path = postmanHost{host}, strings.Split(path, "/")
+
+	return nil
+}
+
+type postmanHost []string
+
+// UnmarshalJSON reads a host, which is a text or a list of its parts.
+func (h *postmanHost) UnmarshalJSON(data []byte) error {
+	if text, isText := jsonText(data); isText {
+		*h = postmanHost{text}
+		return nil
+	}
+
+	return json.Unmarshal(data, (*[]string)(h))
+}
+
+type postmanPath []string
+
+// UnmarshalJSON reads a path, which is a text or a list of its segments. A
+// segment is a text or an object with one.
+func (p *postmanPath) UnmarshalJSON(data []byte) error {
+	if text, isText := jsonText(data); isText {
+		*p = strings.Split(text, "/")
+		return nil
+	}
+
+	var segments []json.RawMessage
+	if err := json.Unmarshal(data, &segments); err != nil {
+		return err
+	}
+	for _, segment := range segments {
+		text, isText := jsonText(segment)
+		if !isText {
+			var object struct {
+				Value string `json:"value"`
+			}
+			if err := json.Unmarshal(segment, &object); err != nil {
+				return err
+			}
+			text = object.Value
+		}
+		*p = append(*p, text)
+	}
+
+	return nil
 }
 
 type postmanQuery struct {
@@ -180,7 +284,19 @@ type postmanEvent struct {
 }
 
 type postmanScript struct {
-	Exec []string `json:"exec"`
+	Exec postmanLines `json:"exec"`
+}
+
+type postmanLines []string
+
+// UnmarshalJSON reads a script, which is a text or a list of its lines.
+func (l *postmanLines) UnmarshalJSON(data []byte) error {
+	if text, isText := jsonText(data); isText {
+		*l = strings.Split(text, "\n")
+		return nil
+	}
+
+	return json.Unmarshal(data, (*[]string)(l))
 }
 
 type postmanAuth struct {
