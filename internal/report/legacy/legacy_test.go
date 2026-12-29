@@ -3,6 +3,7 @@ package legacy
 import (
 	"bytes"
 	"encoding/json"
+	"maps"
 	"testing"
 	"time"
 
@@ -29,6 +30,12 @@ func testTree(t *testing.T) *report.Tree {
 			Outcome:  model.OutcomeFailure,
 		}},
 	}
+	return scanItems(t, items...)
+}
+
+func scanItems(t *testing.T, items ...model.Item) *report.Tree {
+	t.Helper()
+
 	source := &report.Source{Reader: reporttest.Items(model.Run{}, nil, items...)}
 	tree, err := source.ScanTree(t.Context(), report.DefaultOptions())
 	if err != nil {
@@ -115,5 +122,42 @@ func TestRender(t *testing.T) {
 	visit(&root)
 	if !found {
 		t.Fatal("stats.json lost the decoded request name")
+	}
+}
+
+// TestRenderKeepsRequestsOfOneIdentifier holds that requests whose names differ
+// only in the spaces around them, and so share an identifier, all reach
+// stats.json, keyed in the order the log first holds them.
+func TestRenderKeepsRequestsOfOneIdentifier(t *testing.T) {
+	names := []string{"a", " a", "a "}
+	items := make([]model.Item, 0, len(names))
+	for i, name := range names {
+		items = append(items, model.Item{Kind: model.ItemSample, Sample: model.Sample{
+			Name:     name,
+			Start:    time.Unix(int64(i+1), 0),
+			Duration: model.Some(10 * time.Millisecond),
+			Outcome:  model.OutcomeSuccess,
+		}})
+	}
+
+	documents, err := Render(scanItems(t, items...), []Product{Stats})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var root treeNode
+	if err := json.Unmarshal(documents[Stats], &root); err != nil {
+		t.Fatal(err)
+	}
+	if root.Contents == nil {
+		t.Fatal("stats.json has no contents")
+	}
+
+	got := make(map[string]string, len(names))
+	for key, child := range *root.Contents {
+		got[key] = child.Name
+	}
+	want := map[string]string{"req_a-97": "a", "req_a-97-2": " a", "req_a-97-3": "a "}
+	if !maps.Equal(got, want) {
+		t.Fatalf("requests by key = %q, want %q", got, want)
 	}
 }
