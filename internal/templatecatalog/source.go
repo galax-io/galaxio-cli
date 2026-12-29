@@ -6,14 +6,14 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io"
-	"net/http"
 	"net/url"
 	"os"
 	"path"
 	"path/filepath"
 	"slices"
 	"strings"
+
+	"github.com/galax-io/galaxio-cli/internal/fetch"
 )
 
 // source is where the manifests and files of a registry or a pack come from. A
@@ -95,11 +95,11 @@ type urlSource struct {
 }
 
 func (s urlSource) manifest(ctx context.Context, _ string) ([]byte, error) {
-	return s.fetcher.readURL(ctx, s.url)
+	return s.fetcher.readManifestURL(ctx, s.url)
 }
 
 func (s urlSource) template(ctx context.Context, dir string) ([]byte, error) {
-	return s.fetcher.readURL(ctx, s.describe(dir))
+	return s.fetcher.readManifestURL(ctx, s.describe(dir))
 }
 
 func (s urlSource) open(context.Context, string) (openedTemplate, error) {
@@ -149,11 +149,11 @@ func parseGitHubSource(written string) (githubSource, error) {
 }
 
 func (s githubSource) manifest(ctx context.Context, name string) ([]byte, error) {
-	return s.fetcher.readURL(ctx, s.rawURL(name))
+	return s.fetcher.readManifestURL(ctx, s.rawURL(name))
 }
 
 func (s githubSource) template(ctx context.Context, dir string) ([]byte, error) {
-	return s.fetcher.readURL(ctx, s.rawURL(dir, templateFileName))
+	return s.fetcher.readManifestURL(ctx, s.rawURL(dir, templateFileName))
 }
 
 // open reads the manifest of a named ref from the same archive as the files, so
@@ -289,7 +289,7 @@ func (s githubSource) cachedTree(ctx context.Context) (string, error) {
 // It returns that directory, which the caller removes, and the one directory
 // the archive holds.
 func (s githubSource) download(ctx context.Context, parent string) (string, string, error) {
-	payload, err := s.fetcher.readURL(ctx, s.archiveURL())
+	payload, err := fetch.Get(ctx, s.fetcher.HTTPClient, fetch.Request{URL: s.archiveURL(), Timeout: fetch.ArchiveTimeout})
 	if err != nil {
 		return "", "", err
 	}
@@ -326,29 +326,9 @@ func (s githubSource) unpack(reader *zip.Reader, destination string) (string, er
 	return filepath.Join(destination, entries[0].Name()), nil
 }
 
-func (f SourceFetcher) readURL(ctx context.Context, url string) ([]byte, error) {
-	client := f.HTTPClient
-	if client == nil {
-		client = http.DefaultClient
-	}
-
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
-	if err != nil {
-		return nil, err
-	}
-	req.Header.Set("User-Agent", "galaxio-cli")
-
-	resp, err := client.Do(req)
-	if err != nil {
-		return nil, err
-	}
-	defer func() { _ = resp.Body.Close() }()
-
-	if resp.StatusCode < http.StatusOK || resp.StatusCode >= http.StatusMultipleChoices {
-		return nil, fmt.Errorf("GET %s returned %s", url, resp.Status)
-	}
-
-	return io.ReadAll(io.LimitReader(resp.Body, maxResponseBytes))
+// readManifestURL reads a manifest within its time limit.
+func (f SourceFetcher) readManifestURL(ctx context.Context, url string) ([]byte, error) {
+	return fetch.Get(ctx, f.HTTPClient, fetch.Request{URL: url, Timeout: fetch.ManifestTimeout})
 }
 
 func readLocalManifest(root string, manifest string) ([]byte, error) {

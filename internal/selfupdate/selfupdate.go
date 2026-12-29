@@ -18,12 +18,14 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"time"
+
+	"github.com/galax-io/galaxio-cli/internal/fetch"
 )
 
 const (
-	defaultAPIBase   = "https://api.github.com"
-	binaryName       = "galaxio"
-	maxResponseBytes = 256 << 20 // 256 MiB
+	defaultAPIBase = "https://api.github.com"
+	binaryName     = "galaxio"
 )
 
 // Options configures a self-update run.
@@ -98,12 +100,12 @@ func (u Updater) Run(ctx context.Context, opts Options) (Result, error) {
 		return Result{}, err
 	}
 
-	archiveBytes, err := u.download(ctx, archiveAsset.BrowserDownloadURL)
+	archiveBytes, err := u.download(ctx, archiveAsset.BrowserDownloadURL, fetch.ArchiveTimeout)
 	if err != nil {
 		return Result{}, fmt.Errorf("download release asset: %w", err)
 	}
 
-	checksumBytes, err := u.download(ctx, checksumAsset.BrowserDownloadURL)
+	checksumBytes, err := u.download(ctx, checksumAsset.BrowserDownloadURL, fetch.ManifestTimeout)
 	if err != nil {
 		return Result{}, fmt.Errorf("download checksums: %w", err)
 	}
@@ -163,48 +165,25 @@ func (u Updater) fetchRelease(ctx context.Context, opts Options) (release, error
 	return rel, nil
 }
 
-func (u Updater) download(ctx context.Context, url string) ([]byte, error) {
-	return u.downloadWithHeaders(ctx, url, map[string]string{
-		"Accept": "application/octet-stream",
-	})
+func (u Updater) download(ctx context.Context, url string, timeout time.Duration) ([]byte, error) {
+	return u.get(ctx, fetch.Request{URL: url, Header: http.Header{"Accept": {"application/octet-stream"}}, Timeout: timeout})
 }
 
 func (u Updater) downloadJSON(ctx context.Context, url string) ([]byte, error) {
-	return u.downloadWithHeaders(ctx, url, map[string]string{
-		"Accept":               "application/vnd.github+json",
-		"X-GitHub-Api-Version": "2022-11-28",
-	})
+	return u.get(ctx, fetch.Request{URL: url, Header: http.Header{
+		"Accept":               {"application/vnd.github+json"},
+		"X-Github-Api-Version": {"2022-11-28"},
+	}, Timeout: fetch.ManifestTimeout})
 }
 
-func (u Updater) downloadWithHeaders(ctx context.Context, url string, headers map[string]string) ([]byte, error) {
-	client := u.HTTPClient
-	if client == nil {
-		client = http.DefaultClient
+func (u Updater) get(ctx context.Context, request fetch.Request) ([]byte, error) {
+	payload, err := fetch.Get(ctx, u.HTTPClient, request)
+	var status fetch.StatusError
+	if errors.As(err, &status) && status.Code == http.StatusNotFound {
+		return nil, fmt.Errorf("%w; release was not found or repository is not accessible", err)
 	}
 
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
-	if err != nil {
-		return nil, err
-	}
-	req.Header.Set("User-Agent", "galaxio-cli")
-	for key, value := range headers {
-		req.Header.Set(key, value)
-	}
-
-	resp, err := client.Do(req)
-	if err != nil {
-		return nil, err
-	}
-	defer func() { _ = resp.Body.Close() }()
-
-	if resp.StatusCode < http.StatusOK || resp.StatusCode >= http.StatusMultipleChoices {
-		if resp.StatusCode == http.StatusNotFound {
-			return nil, fmt.Errorf("GET %s returned %s; release was not found or repository is not accessible", url, resp.Status)
-		}
-		return nil, fmt.Errorf("GET %s returned %s", url, resp.Status)
-	}
-
-	return io.ReadAll(io.LimitReader(resp.Body, maxResponseBytes))
+	return payload, err
 }
 
 func findAsset(assets []asset, name string) (asset, error) {

@@ -21,7 +21,6 @@ const (
 	packFileName          = "galaxio-pack.yaml"
 	templateFileName      = "galaxio-template.yaml"
 	cacheEnv              = "GALAXIO_CACHE_DIR"
-	maxResponseBytes      = 256 << 20 // 256 MiB
 )
 
 // ErrTemplateNotFound is returned when a registry does not contain a requested
