@@ -103,15 +103,43 @@ func TestRunSkipsOlderRelease(t *testing.T) {
 }
 
 func TestRunInstallsVerifiedArchive(t *testing.T) {
+	for _, linked := range []bool{false, true} {
+		t.Run(fmt.Sprintf("through a link %t", linked), func(t *testing.T) {
+			directory := t.TempDir()
+			target := filepath.Join(directory, "galaxio-1.2.2")
+			if err := os.WriteFile(target, []byte("old binary"), 0o755); err != nil {
+				t.Fatalf("write executable: %v", err)
+			}
+			executable := target
+			if linked {
+				executable = filepath.Join(directory, "galaxio")
+				if err := os.Symlink(target, executable); err != nil {
+					t.Skipf("symbolic links are not available: %v", err)
+				}
+			}
+
+			installThroughRun(t, executable)
+
+			got, err := os.ReadFile(target)
+			if err != nil || string(got) != "new binary" {
+				t.Errorf("target = %q, %v, want the new binary", got, err)
+			}
+			if info, err := os.Lstat(executable); err != nil || (info.Mode()&os.ModeSymlink != 0) != linked {
+				t.Errorf("the executable changed its kind: %v, %v", info, err)
+			}
+		})
+	}
+}
+
+// installThroughRun updates executable to 1.2.3 from a server of one release,
+// and fails the test when it is not installed.
+func installThroughRun(t *testing.T, executable string) {
+	t.Helper()
+
 	const assetName = "galaxio_1.2.3_linux_amd64.tar.gz"
 	archivePayload := tarGzipArchive(t, "galaxio", "new binary")
 	checksum := sha256.Sum256(archivePayload)
 	checksums := hex.EncodeToString(checksum[:]) + "  " + assetName + "\n"
-
-	executable := filepath.Join(t.TempDir(), "galaxio")
-	if err := os.WriteFile(executable, []byte("old binary"), 0o755); err != nil {
-		t.Fatalf("write executable: %v", err)
-	}
 
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
@@ -146,14 +174,6 @@ func TestRunInstallsVerifiedArchive(t *testing.T) {
 	}
 	if !result.Updated {
 		t.Fatal("expected update to be installed")
-	}
-
-	got, err := os.ReadFile(executable)
-	if err != nil {
-		t.Fatalf("read executable: %v", err)
-	}
-	if string(got) != "new binary" {
-		t.Fatalf("expected updated binary, got %q", got)
 	}
 }
 
@@ -353,4 +373,32 @@ func zipArchive(t *testing.T, name string, body string) []byte {
 	}
 
 	return buffer.Bytes()
+}
+
+func TestInstallBinaryReplacesTheTargetOfALink(t *testing.T) {
+	directory := t.TempDir()
+	target := filepath.Join(directory, "galaxio-1.0.0")
+	link := filepath.Join(directory, "galaxio")
+	if err := os.WriteFile(target, []byte("old"), 0o755); err != nil {
+		t.Fatalf("write binary: %v", err)
+	}
+	if err := os.Symlink(target, link); err != nil {
+		t.Skipf("symbolic links are not available: %v", err)
+	}
+
+	if err := installBinary(link, []byte("new")); err != nil {
+		t.Fatalf("installBinary() error = %v", err)
+	}
+
+	info, err := os.Lstat(link)
+	if err != nil {
+		t.Fatalf("lstat: %v", err)
+	}
+	payload, err := os.ReadFile(target)
+	if err != nil {
+		t.Fatalf("read binary: %v", err)
+	}
+	if info.Mode()&os.ModeSymlink == 0 || string(payload) != "new" {
+		t.Errorf("link mode = %v, target = %q; want the link kept and its target replaced", info.Mode(), payload)
+	}
 }
