@@ -311,3 +311,48 @@ func TestGenerateWritesNothingAfterAnInterrupt(t *testing.T) {
 		t.Errorf("exit %d, stat %v, stderr %q; want a failure that writes nothing", code, err, stderr.String())
 	}
 }
+
+// generateFrom runs generate over an input into a directory that does not exist
+// yet, and returns that directory with the exit code and what was reported.
+func generateFrom(t *testing.T, format string, name string, content string) (string, int, string) {
+	t.Helper()
+
+	destination := filepath.Join(t.TempDir(), "out")
+	code, _, stderr := runCLI("generate", format, "--from", writeInput(t, name, content), "--dest", destination)
+
+	return destination, code, stderr
+}
+
+// generatedText returns the text of the files of destination that match pattern.
+func generatedText(t *testing.T, destination string, pattern string) string {
+	t.Helper()
+
+	files, err := filepath.Glob(filepath.Join(destination, filepath.FromSlash(pattern)))
+	if err != nil || len(files) == 0 {
+		t.Fatalf("no file matches %s: %v", pattern, err)
+	}
+	var builder strings.Builder
+	for _, file := range files {
+		payload, err := os.ReadFile(file)
+		if err != nil {
+			t.Fatalf("read %s: %v", file, err)
+		}
+		builder.Write(payload)
+	}
+
+	return builder.String()
+}
+
+func TestGenerateKeepsTheTypeOfAnAuthSchemeInItsComment(t *testing.T) {
+	destination, code, stderr := generateFrom(t, "swagger", "auth.yaml", "swagger: \"2.0\"\ninfo: {title: a, version: \"1\"}\n"+
+		"securityDefinitions:\n  k: {type: \"x\\n  val leaked = 1\"}\npaths:\n  /a:\n    get:\n      responses: {\"200\": {description: ok}}\n")
+
+	if code != exitOK {
+		t.Fatalf("exit %d, stderr %q", code, stderr)
+	}
+	for line := range strings.Lines(generatedText(t, destination, "cases/AuthActions.scala")) {
+		if strings.Contains(line, "val leaked") && !strings.HasPrefix(strings.TrimSpace(line), "//") {
+			t.Errorf("the type left its comment: %q", line)
+		}
+	}
+}
