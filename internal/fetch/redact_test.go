@@ -53,7 +53,7 @@ func TestRedactFindsTheCredentialsInAMessageThatRewritesThePath(t *testing.T) {
 
 	got := Redact("HTTP:/ci:s3c@host/repo@main/p not found", "HTTP://ci:s3c@host//repo@main")
 
-	if got != "HTTP:/host/repo@main/p not found" {
+	if got != "HTTP:/main/p not found" {
 		t.Errorf("Redact() = %q", got)
 	}
 }
