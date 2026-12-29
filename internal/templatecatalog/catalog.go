@@ -209,7 +209,7 @@ func (f SourceFetcher) ListTemplates(ctx context.Context, registrySource string)
 		return nil, err
 	}
 
-	var result []TemplateRef
+	result := []TemplateRef{}
 	for _, registryPack := range registry.Packs {
 		pack, origin, err := f.loadPack(ctx, registryPack.Source)
 		if err != nil {
