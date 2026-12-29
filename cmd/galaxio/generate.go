@@ -178,6 +178,10 @@ func runGenerate(ctx context.Context, opts generateOptions, format generateForma
 		}
 	}
 
+	if err := ctx.Err(); err != nil {
+		return generateOutput{}, fmt.Errorf("write generated files: %w", err)
+	}
+
 	summary, err := project.Write(ctx, spec, target)
 	if err != nil {
 		return generateOutput{}, err
@@ -265,7 +269,11 @@ func resolveGenerateTemplateValues(opts generateOptions) (map[string]string, err
 	}
 
 	if strings.TrimSpace(values["Name"]) == "" {
-		values["Name"] = filepath.Base(opts.dest)
+		destination, err := filepath.Abs(opts.dest)
+		if err != nil {
+			return nil, fmt.Errorf("resolve destination %q: %w", opts.dest, err)
+		}
+		values["Name"] = filepath.Base(destination)
 	}
 	if strings.TrimSpace(values["NameWord"]) == "" {
 		values["NameWord"] = codegen.DeriveNameWord(values["Name"])
