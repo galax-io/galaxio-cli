@@ -342,16 +342,43 @@ func loadTemplateValues(path string) (map[string]string, error) {
 		return nil, UsageError{Err: fmt.Errorf("read values file %q: %w", path, err)}
 	}
 
-	values := map[string]any{}
+	values := map[string]yaml.Node{}
 	if err := yaml.Unmarshal(payload, &values); err != nil {
 		return nil, UsageError{Err: fmt.Errorf("decode values file %q: %w", path, err)}
 	}
 
 	result := make(map[string]string, len(values))
-	for key, value := range values {
-		result[key] = fmt.Sprint(value)
+	for key, node := range values {
+		text, err := templateValueText(&node)
+		if err != nil {
+			return nil, UsageError{Err: fmt.Errorf("decode value %q of values file %q: %w", key, path, err)}
+		}
+		result[key] = text
 	}
 	return result, nil
+}
+
+// templateValueText is a value of a values file as it is written there: a
+// number or a date keeps its digits, and a value left empty is empty.
+func templateValueText(node *yaml.Node) (string, error) {
+	if node.Kind == yaml.AliasNode {
+		node = node.Alias
+	}
+	if node.Kind == yaml.ScalarNode {
+		switch node.ShortTag() {
+		case "!!null":
+			return "", nil
+		case "!!int", "!!float", "!!timestamp":
+			return node.Value, nil
+		}
+	}
+
+	var value any
+	if err := node.Decode(&value); err != nil {
+		return "", err
+	}
+
+	return fmt.Sprint(value), nil
 }
 
 func parseTemplateValues(values []string) (map[string]string, error) {

@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -718,6 +719,52 @@ func TestVerboseLogAndErrorsNeverNameTheCredentialsOfARegistry(t *testing.T) {
 			}
 			if strings.Contains(stdout+stderr, "secret") || !strings.Contains(stderr, "[verbose]") {
 				t.Errorf("stdout %q, stderr %q; want a verbose log and an error without the password", stdout, stderr)
+			}
+		})
+	}
+}
+
+func TestLoadTemplateValuesKeepsWhatTheFileSays(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "values.yaml")
+	content := "empty:\ntilde: ~\nversion: 1.10\ncount: 007\nbig: 1000000.0\nday: 2026-01-02\nflag: True\ntext: \"1.20\"\nbase: &base 2.50\nalias: *base\n"
+	if err := os.WriteFile(file, []byte(content), 0o644); err != nil {
+		t.Fatalf("write values: %v", err)
+	}
+
+	got, err := loadTemplateValues(file)
+
+	if err != nil {
+		t.Fatalf("loadTemplateValues() error = %v", err)
+	}
+	want := map[string]string{"empty": "", "tilde": "", "version": "1.10", "count": "007", "big": "1000000.0",
+		"day": "2026-01-02", "flag": "true", "text": "1.20", "base": "2.50", "alias": "2.50"}
+	if !maps.Equal(got, want) {
+		t.Errorf("loadTemplateValues() = %q, want %q", got, want)
+	}
+}
+
+func TestTemplateInitRendersAValueAsTheValuesFileWritesIt(t *testing.T) {
+	registryRoot, _ := writeRenderableTemplateCatalogFixture(t)
+
+	for _, tt := range []struct {
+		name   string
+		values string
+		want   string
+	}{
+		{name: "a number", values: "Name: 1.10\n", want: "1.10"},
+		{name: "an empty value is an empty text", values: "Name:\n", want: ""},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			directory := t.TempDir()
+			writeTestFile(t, directory, "values.yaml", tt.values)
+			destination := filepath.Join(directory, "out")
+
+			code, _, stderr := runCLI("template", "init", "examples/service", "--registry", "local:"+registryRoot,
+				"--values", filepath.Join(directory, "values.yaml"), "--destination", destination)
+
+			payload, err := os.ReadFile(filepath.Join(destination, tt.want+".txt"))
+			if code != exitOK || err != nil || string(payload) != "hello "+tt.want+"\n" {
+				t.Errorf("exit %d, stderr %q, file %q, %v; want hello %s", code, stderr, payload, err, tt.want)
 			}
 		})
 	}
