@@ -11,12 +11,12 @@ body = """
 {% for group, group_commits in commits | group_by(attribute="group") %}
 ### {{ group | striptags | trim }}
 {% for commit in group_commits %}
-- {% if commit.scope %}**{{ commit.scope }}:** {% endif %}{{ commit.message | split(pat="\n") | first | trim | upper_first }} by {% if commit.remote.username %}@{{ commit.remote.username | replace(from="[bot]", to="") }}{% else %}{{ commit.author.name }}{% endif %} in {% if commit.remote.pr_number %}[#{{ commit.remote.pr_number }}](https://github.com/galax-io/galaxio-cli/pull/{{ commit.remote.pr_number }}){% else %}[`{{ commit.id | truncate(length=7, end="") }}`](https://github.com/galax-io/galaxio-cli/commit/{{ commit.id }}){% endif %}
+- {% if commit.scope %}**{{ commit.scope }}:** {% endif %}{{ commit.message | split(pat="\n") | first | trim | upper_first }}{% if commit.author.email != "noreply@anthropic.com" and commit.remote.username | default(value="") != "claude" %} by {% if commit.remote.username %}@{{ commit.remote.username | replace(from="[bot]", to="") }}{% else %}{{ commit.author.name }}{% endif %}{% endif %} in {% if commit.remote.pr_number %}[#{{ commit.remote.pr_number }}](https://github.com/galax-io/galaxio-cli/pull/{{ commit.remote.pr_number }}){% else %}[`{{ commit.id | truncate(length=7, end="") }}`](https://github.com/galax-io/galaxio-cli/commit/{{ commit.id }}){% endif %}
 {%- endfor %}
 {% endfor %}
 {%- set_global firsts = [] -%}
 {%- for person in github.contributors | default(value=[]) -%}
-{%- if person.is_first_time and person.username and not person.username is containing("[bot]") -%}
+{%- if person.is_first_time and person.username and not person.username is containing("[bot]") and person.username != "claude" -%}
 {%- set_global firsts = firsts | concat(with=person) -%}
 {%- endif -%}
 {%- endfor -%}
