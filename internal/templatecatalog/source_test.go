@@ -300,3 +300,35 @@ func TestRenderDoesNotReadTheRegistryForAFoundTemplate(t *testing.T) {
 		t.Errorf("Render() = %+v", result)
 	}
 }
+
+func TestLoadPackTakesAPercentEncodedSourceAsEncoded(t *testing.T) {
+	tests := []struct {
+		source string
+		want   string
+	}{
+		{source: "github:o/r#chore%2Fformatters", want: "https://raw.githubusercontent.com/o/r/chore/formatters/"},
+		{source: "github:o/r#%6dain", want: "https://raw.githubusercontent.com/o/r/main/"},
+		{source: "github:o/r/a%20b#fix%2312", want: "https://raw.githubusercontent.com/o/r/fix%2312/a%20b/"},
+		{source: "github:o/r/100%#dev", want: "https://raw.githubusercontent.com/o/r/dev/100%25/"},
+		{source: "github:o/r/%2e%2e"},
+	}
+
+	for _, test := range tests {
+		t.Run(test.source, func(t *testing.T) {
+			var requests []string
+			fetcher := SourceFetcher{HTTPClient: servingClient("1.0.0", nil, &requests)}
+
+			_, err := fetcher.LoadPack(context.Background(), test.source)
+
+			if test.want == "" {
+				if err == nil || !strings.Contains(err.Error(), `"." or ".." segments`) || len(requests) != 0 {
+					t.Errorf("LoadPack() error = %v after %q", err, requests)
+				}
+				return
+			}
+			if want := []string{test.want + packFileName}; err != nil || !slices.Equal(requests, want) {
+				t.Errorf("LoadPack() error = %v after %q, want %q", err, requests, want)
+			}
+		})
+	}
+}

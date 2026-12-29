@@ -94,10 +94,12 @@ func TestTemplateCommandsReadAnExplicitRef(t *testing.T) {
 	github := useFakeGitHub(t)
 	github.pack("o/r", "main", "", "from main")
 	github.pack("o/r", "dev", "", "from dev")
+	github.write("o/r", "dev", "galaxio-pack.yaml", "apiVersion: galaxio.io/v1\nkind: TemplatePack\nname: p\nversion: 1.0.0\ntemplates:\n  - name: t\n    path: tpl\n  - name: only-on-dev\n")
 	registry := registryOf(t, "github:o/r#dev")
 
-	if code, _, stderr := runCLI("template", "list", "--registry", registry); code != exitOK {
-		t.Fatalf("template list exited %d with %q", code, stderr)
+	code, listed, stderr := runCLI("template", "list", "--registry", registry)
+	if code != exitOK || !strings.Contains(listed, "only-on-dev") {
+		t.Fatalf("template list exited %d with %q and %q, want the templates of dev", code, listed, stderr)
 	}
 	code, stderr, content := initTemplate(t, registry)
 
