@@ -16,25 +16,26 @@ func TestNoErrorOrVerboseLineNamesThePasswordOfASource(t *testing.T) {
 	host := strings.TrimPrefix(server.URL, "http://")
 
 	sources := map[string]string{
-		"not found":         "http://ci:s3cret@" + host + "/galaxio-registry.yaml",
-		"percent sign":      "http://ci:s3c%et@" + host + "/galaxio-registry.yaml",
-		"slash":             "http://ci:s3c/ret@" + host + "/galaxio-registry.yaml",
-		"hash":              "http://ci:s3c#ret@" + host + "/galaxio-registry.yaml",
-		"question mark":     "http://ci:s3c?ret@" + host + "/galaxio-registry.yaml",
-		"space":             "http://ci:s3c ret@" + host + "/galaxio-registry.yaml",
-		"upper case":        "HTTP://ci:s3cret@" + host + "/galaxio-registry.yaml",
-		"starts with hash":  "http://ci:#s3c@" + host + "/galaxio-registry.yaml",
-		"starts with slash": "http://ci:/s3c@" + host + "/galaxio-registry.yaml",
-		"starts with query": "http://ci:?s3c@" + host + "/galaxio-registry.yaml",
-		"leading space":     " http://ci:s3cret@" + host + "/galaxio-registry.yaml",
-		"bracket":           "http://ci:a]s3c/x@" + host + "/galaxio-registry.yaml",
-		"at sign then hash": "http://ci:P@s3c#x@" + host + "/galaxio-registry.yaml",
-		"upper case path":   "HTTP://ci:s3cret@" + host + "//repo@main/galaxio-registry.yaml",
-		"space and a path":  " http://ci:s3cret@" + host + "/a/../repo@main/galaxio-registry.yaml",
-		"slashes in a path": "HTTP://ci:s3c://ret@" + host + "/galaxio-registry.yaml",
-		"local prefix":      "local:http://ci:s3c/ret@" + host + "/galaxio-registry.yaml",
-		"space in scheme":   "http ://ci:s3cret@" + host + "/galaxio-registry.yaml",
-		"at sign in path":   "http://ci:s3cret@" + host + "/org/repo@main/galaxio-registry.yaml",
+		"not found":          "http://ci:s3cret@" + host + "/galaxio-registry.yaml",
+		"percent sign":       "http://ci:s3c%et@" + host + "/galaxio-registry.yaml",
+		"slash":              "http://ci:s3c/ret@" + host + "/galaxio-registry.yaml",
+		"hash":               "http://ci:s3c#ret@" + host + "/galaxio-registry.yaml",
+		"question mark":      "http://ci:s3c?ret@" + host + "/galaxio-registry.yaml",
+		"space":              "http://ci:s3c ret@" + host + "/galaxio-registry.yaml",
+		"upper case":         "HTTP://ci:s3cret@" + host + "/galaxio-registry.yaml",
+		"starts with hash":   "http://ci:#s3c@" + host + "/galaxio-registry.yaml",
+		"starts with slash":  "http://ci:/s3c@" + host + "/galaxio-registry.yaml",
+		"starts with query":  "http://ci:?s3c@" + host + "/galaxio-registry.yaml",
+		"leading space":      " http://ci:s3cret@" + host + "/galaxio-registry.yaml",
+		"bracket":            "http://ci:a]s3c/x@" + host + "/galaxio-registry.yaml",
+		"at sign then hash":  "http://ci:P@s3c#x@" + host + "/galaxio-registry.yaml",
+		"upper case path":    "HTTP://ci:s3cret@" + host + "//repo@main/galaxio-registry.yaml",
+		"space and a path":   " http://ci:s3cret@" + host + "/a/../repo@main/galaxio-registry.yaml",
+		"slashes in a path":  "HTTP://ci:s3c://ret@" + host + "/galaxio-registry.yaml",
+		"local prefix":       "local:http://ci:s3c/ret@" + host + "/galaxio-registry.yaml",
+		"space in scheme":    "http ://ci:s3cret@" + host + "/galaxio-registry.yaml",
+		"at sign then slash": "http://ci:p@s3c.invalid/x@" + host + "/galaxio-registry.yaml",
+		"at sign in path":    "http://ci:s3cret@" + host + "/org/repo@main/galaxio-registry.yaml",
 	}
 	commands := map[string]func(string) []string{
 		"doctor":   func(source string) []string { return []string{"doctor", "--registry", source} },
@@ -67,6 +68,29 @@ func TestAnErrorKeepsAnAtSignOfTheAddressPath(t *testing.T) {
 
 	if !strings.Contains(stderr, address) {
 		t.Errorf("stderr %q; want the whole address %q", stderr, address)
+	}
+}
+
+func TestTemplateListReadsARegistryWithAPasswordAndAnAtSignInItsPath(t *testing.T) {
+	registryRoot, _ := writeRenderableTemplateCatalogFixture(t)
+	files := http.StripPrefix("/org/repo@main/", http.FileServer(http.Dir(registryRoot)))
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if user, password, ok := r.BasicAuth(); !ok || user != "ci" || password != "s3cret" {
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+		files.ServeHTTP(w, r)
+	}))
+	t.Cleanup(server.Close)
+	address := strings.Replace(server.URL, "http://", "http://ci:s3cret@", 1) + "/org/repo@main/galaxio-registry.yaml"
+
+	code, _, stderr := runCLI("template", "list", "--registry", address, "--verbose")
+
+	if code != exitOK {
+		t.Fatalf("exit %d, stderr %q", code, stderr)
+	}
+	if !strings.Contains(stderr, "***@main/galaxio-registry.yaml") || strings.Contains(stderr, "s3cret") {
+		t.Errorf("stderr %q; want the password masked", stderr)
 	}
 }
 
