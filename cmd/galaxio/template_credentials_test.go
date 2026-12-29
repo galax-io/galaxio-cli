@@ -32,6 +32,7 @@ func TestNoErrorOrVerboseLineNamesThePasswordOfASource(t *testing.T) {
 		"upper case path":   "HTTP://ci:s3cret@" + host + "//repo@main/galaxio-registry.yaml",
 		"space and a path":  " http://ci:s3cret@" + host + "/a/../repo@main/galaxio-registry.yaml",
 		"slashes in a path": "HTTP://ci:s3c://ret@" + host + "/galaxio-registry.yaml",
+		"local prefix":      "local:http://ci:s3c/ret@" + host + "/galaxio-registry.yaml",
 		"at sign in path":   "http://ci:s3cret@" + host + "/org/repo@main/galaxio-registry.yaml",
 	}
 	commands := map[string]func(string) []string{

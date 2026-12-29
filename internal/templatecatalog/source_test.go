@@ -447,3 +447,31 @@ func TestExtractZipDropsTheSpecialBitsOfAnEntry(t *testing.T) {
 		t.Errorf("mode = %v, want an executable file without special bits", info.Mode())
 	}
 }
+
+func TestLoadRegistryRefusesAnAddressWithAPasswordInsteadOfReadingItAsAPath(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name   string
+		source string
+	}{
+		{name: "upper case scheme", source: "HTTP://ci:s3c/ret@host"},
+		{name: "leading space", source: " http://ci:s3c/ret@host/p"},
+		{name: "local prefix", source: "local:http://ci:s3c/ret@host/p"},
+		{name: "one letter user", source: "HTTPS://c:s3c/ret@host/p"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			_, err := SourceFetcher{}.LoadRegistry(context.Background(), tt.source)
+
+			if err == nil || !strings.Contains(err.Error(), "not a valid address") {
+				t.Fatalf("LoadRegistry() error = %v, want the address refused", err)
+			}
+			if strings.Contains(err.Error(), "s3c") || strings.Contains(err.Error(), "ret") {
+				t.Errorf("LoadRegistry() error names the password: %v", err)
+			}
+		})
+	}
+}
