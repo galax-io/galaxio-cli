@@ -47,6 +47,35 @@ func TestPublish(t *testing.T) {
 	}
 }
 
+// TestPublishKeepsFileMode holds that replacing a file leaves its permissions as
+// they were, rather than those of the temporary file that replaces it.
+func TestPublishKeepsFileMode(t *testing.T) {
+	dir := t.TempDir()
+	documents := testDocuments()
+	if err := Publish(dir, documents, false); err != nil {
+		t.Fatal(err)
+	}
+
+	path := filepath.Join(dir, "js", "stats.json")
+	if err := os.Chmod(path, 0o640); err != nil {
+		t.Fatal(err)
+	}
+	before, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := Publish(dir, documents, true); err != nil {
+		t.Fatal(err)
+	}
+	after, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if after.Mode() != before.Mode() {
+		t.Fatalf("mode after overwrite = %v, want %v", after.Mode(), before.Mode())
+	}
+}
+
 func TestPublishWriteFailure(t *testing.T) {
 	if dir := os.Getenv("GALAXIO_TEST_LIMITED_PUBLISH_DIR"); dir != "" {
 		documents := map[Product][]byte{Stats: []byte(strings.Repeat("x", 4096))}
