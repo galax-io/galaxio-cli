@@ -699,3 +699,22 @@ func TestTemplateListOfPacksWithoutTemplatesIsAnEmptyJSONList(t *testing.T) {
 		t.Errorf("exit %d, stdout %q, stderr %q; want an empty list", code, stdout, stderr)
 	}
 }
+
+func TestVerboseLogAndErrorsNeverNameTheCredentialsOfARegistry(t *testing.T) {
+	registry := "http://user:secret@127.0.0.1:1/galaxio-registry.yaml"
+	for name, args := range map[string][]string{
+		"doctor":        {"doctor", "--registry", registry, "--verbose"},
+		"template list": {"template", "list", "--registry", registry, "--verbose"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			code, stdout, stderr := runCLI(args...)
+
+			if code != exitRuntime {
+				t.Errorf("exit %d, want a runtime error", code)
+			}
+			if strings.Contains(stdout+stderr, "secret") || !strings.Contains(stderr, "[verbose]") {
+				t.Errorf("stdout %q, stderr %q; want a verbose log and an error without the password", stdout, stderr)
+			}
+		})
+	}
+}
