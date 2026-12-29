@@ -187,7 +187,7 @@ func TestGenerateInitReadsAnExplicitRef(t *testing.T) {
 }
 
 func TestTemplateCommandsRefuseDotSegmentsInAGitHubSource(t *testing.T) {
-	sources := []string{"github:o/r/..", "github:o/r/../..", "github:o/r/sub/./x", "github:../r", "github:o/r/..#dev"}
+	sources := []string{"github:o/r/..", "github:o/r/../..", "github:o/r/sub/./x", "github:../r", "github:o/r/..#dev", "github:o/r#../../evil/pack/main"}
 
 	for _, source := range sources {
 		t.Run(source, func(t *testing.T) {

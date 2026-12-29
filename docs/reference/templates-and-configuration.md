@@ -61,7 +61,7 @@ Registry, pack, and validation commands accept the following source schemes:
 | with `#<ref>` | `<ref>` | `<ref>`, one archive, downloaded on every run |
 
 - `<ref>` is a branch, a tag or a commit and goes to GitHub as written. A source written percent-encoded is decoded once, so a literal `%` before two hex digits is written `%25`.
-- `<owner>`, `<repo>` and `<subpath>` must not contain `.` or `..` segments.
+- `<owner>`, `<repo>`, `<subpath>` and `<ref>` must not contain `.` or `..` segments.
 - `raw.githubusercontent.com` may serve a file up to 5 minutes old, so what `template list`, `template validate` and `doctor` read from a branch can lag behind a push. `template init` and `generate --init` with `#<ref>` read the template manifest from the archive of the files, but still find the template through the pack manifest.
 
 ---

@@ -151,7 +151,8 @@ type githubSource struct {
 func parseGitHubSource(written string) (githubSource, error) {
 	location, ref, _ := strings.Cut(written, "#")
 	decoded := unescaped(location)
-	segments := strings.FieldsFunc(decoded, func(r rune) bool { return r == '/' || r == '\\' })
+	named := unescaped(ref)
+	segments := strings.FieldsFunc(decoded+"/"+named, func(r rune) bool { return r == '/' || r == '\\' })
 	if slices.Contains(segments, ".") || slices.Contains(segments, "..") {
 		return githubSource{}, fmt.Errorf(`github source must not contain "." or ".." segments, got %q`, "github:"+written)
 	}
@@ -169,7 +170,7 @@ func parseGitHubSource(written string) (githubSource, error) {
 		owner:   parts[0],
 		repo:    parts[1],
 		sub:     strings.Trim(strings.Join(parts[2:], "/"), "/"),
-		ref:     unescaped(ref),
+		ref:     named,
 	}, nil
 }
 

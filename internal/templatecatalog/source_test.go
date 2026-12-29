@@ -127,6 +127,12 @@ func TestLoadPackRefusesDotSegmentsOnly(t *testing.T) {
 		{source: "github:o/r/..data"},
 		{source: "github:o/r/v1..2"},
 		{source: "github:o/.github"},
+		{source: "github:o/r#../../x/y/main", refused: true},
+		{source: "github:o/r#main/..", refused: true},
+		{source: "github:o/r#./main", refused: true},
+		{source: "github:o/r#%2E%2E/x", refused: true},
+		{source: `github:o/r#a\..\b`, refused: true},
+		{source: "github:o/r#release/1.0"},
 	}
 
 	for _, test := range tests {
