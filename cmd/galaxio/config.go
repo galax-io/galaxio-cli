@@ -45,7 +45,7 @@ func loadConfig() (config, error) {
 
 	var cfg config
 	if err := yaml.Unmarshal(payload, &cfg); err != nil {
-		return config{}, err
+		return config{}, fmt.Errorf("decode %s: %w", path, err)
 	}
 	return cfg, nil
 }
