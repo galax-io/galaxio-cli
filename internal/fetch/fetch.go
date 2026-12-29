@@ -37,6 +37,20 @@ type StatusError struct {
 
 func (e StatusError) Error() string { return fmt.Sprintf("GET %s returned %s", e.URL, e.Status) }
 
+// timeoutError reports a request that its own time limit ended. It keeps the
+// error of the client, so that context.DeadlineExceeded is still found in it.
+type timeoutError struct {
+	url   string
+	limit time.Duration
+	err   error
+}
+
+func (e timeoutError) Error() string {
+	return fmt.Sprintf("GET %s: no complete response within %s", e.url, e.limit)
+}
+
+func (e timeoutError) Unwrap() error { return e.err }
+
 // Get returns the body of the request, whole or not at all. A nil client is
 // http.DefaultClient.
 func Get(ctx context.Context, client *http.Client, request Request) ([]byte, error) {
@@ -85,7 +99,7 @@ func get(ctx context.Context, client *http.Client, request Request, limit int64)
 // the error of a caller that gave up first as it is.
 func (r Request) explain(caller context.Context, limited context.Context, err error) error {
 	if caller.Err() == nil && errors.Is(limited.Err(), context.DeadlineExceeded) {
-		return fmt.Errorf("GET %s: no complete response within %s", r.URL, r.Timeout)
+		return timeoutError{url: r.URL, limit: r.Timeout, err: err}
 	}
 
 	return err

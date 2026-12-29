@@ -334,7 +334,7 @@ func (s githubSource) download(ctx context.Context, parent string) (string, stri
 	}
 	reader, err := zip.NewReader(bytes.NewReader(payload), int64(len(payload)))
 	if err != nil {
-		return "", "", err
+		return "", "", SourceError{Source: s.archiveURL(), What: "unpack archive", Err: err}
 	}
 
 	temp, err := os.MkdirTemp(parent, "template-extract-*")

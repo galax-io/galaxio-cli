@@ -107,7 +107,7 @@ func TestGetKeepsTheTimeLimit(t *testing.T) {
 				_, err := Get(context.Background(), &http.Client{Transport: transport}, Request{URL: "https://example.com/a", Timeout: ManifestTimeout})
 
 				want := "GET https://example.com/a: no complete response within 2m0s"
-				if err == nil || err.Error() != want || time.Since(start) != ManifestTimeout {
+				if err == nil || err.Error() != want || !errors.Is(err, context.DeadlineExceeded) || time.Since(start) != ManifestTimeout {
 					t.Fatalf("Get() error = %v after %s, want %q after %s", err, time.Since(start), want, ManifestTimeout)
 				}
 			})

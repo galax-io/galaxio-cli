@@ -217,7 +217,7 @@ func TestRenderOfARefLeavesNothingBehindAFailure(t *testing.T) {
 		archive []byte
 		want    string
 	}{
-		{name: "not an archive", archive: []byte("not a zip"), want: "zip: not a valid zip file"},
+		{name: "not an archive", archive: []byte("not a zip"), want: `unpack archive "https://codeload.github.com/o/r/zip/dev": zip: not a valid zip file`},
 		{
 			name:    "no template manifest",
 			archive: zipSource(t, "r-dev/tpl/files/a.txt"),
