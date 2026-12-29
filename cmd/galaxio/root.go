@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"strings"
 
 	"github.com/spf13/cobra"
 )
@@ -91,16 +92,36 @@ func newRootCommand() *cobra.Command {
 	cmd.AddCommand(newUpdateCommand())
 	cmd.AddCommand(newVersionCommand())
 
-	// cobra builds the completion commands itself, during Execute, and gives
-	// them a bare cobra.NoArgs whose error no code here would otherwise see.
-	// Materialising them now is what lets wrapUsageArgs reach them: without it
-	// "galaxio completion bash extra" is a usage error that exits like a
-	// runtime failure. Both calls are idempotent and cobra repeats them.
-	cmd.InitDefaultHelpCmd()
-	cmd.InitDefaultCompletionCmd()
+	addBuiltinCommands(cmd)
 	wrapUsageArgs(cmd)
 
 	return cmd
+}
+
+// addBuiltinCommands adds the help and completion commands, which cobra would
+// only build during Execute, so that wrapUsageArgs reaches their validators, and
+// makes a topic neither of them knows an argument error. Both Init calls are
+// idempotent and cobra repeats them.
+func addBuiltinCommands(root *cobra.Command) {
+	root.InitDefaultHelpCmd()
+	root.InitDefaultCompletionCmd()
+	for _, child := range root.Commands() {
+		switch child.Name() {
+		case "help":
+			child.Args = helpTopic
+		case "completion":
+			child.RunE = func(cmd *cobra.Command, _ []string) error { return cmd.Help() }
+		}
+	}
+}
+
+// helpTopic refuses the arguments of "help" that name no command.
+func helpTopic(cmd *cobra.Command, args []string) error {
+	if _, rest, err := cmd.Root().Find(args); err != nil || len(rest) > 0 {
+		return fmt.Errorf("unknown help topic %q", strings.Join(args, " "))
+	}
+
+	return nil
 }
 
 // usageArgs gives an argument validator's error the type the exit code is read
