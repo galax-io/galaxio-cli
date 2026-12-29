@@ -145,3 +145,11 @@ func TestGetReportsAStatusAndSendsTheHeaders(t *testing.T) {
 		t.Errorf("headers = %v", sent)
 	}
 }
+
+func TestGetWithoutAClientRefusesAnAddressThatIsNotOne(t *testing.T) {
+	_, err := Get(context.Background(), nil, Request{URL: "https://exa mple.com", Timeout: time.Minute})
+
+	if err == nil || !strings.Contains(err.Error(), "invalid character") {
+		t.Errorf("Get() error = %v", err)
+	}
+}

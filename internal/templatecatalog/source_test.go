@@ -335,3 +335,50 @@ func TestLoadPackTakesAPercentEncodedSourceAsEncoded(t *testing.T) {
 		})
 	}
 }
+
+func TestSourcesThatCannotBeRenderedSayWhy(t *testing.T) {
+	tests := []struct {
+		name string
+		pack string
+		want string
+	}{
+		{name: "url", pack: "https://example.com/galaxio-pack.yaml", want: "rendering from URL sources is not supported yet"},
+		{name: "local template without a manifest", pack: "local:PACK", want: "read template manifest"},
+	}
+
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			pack, registry := t.TempDir(), t.TempDir()
+			writeFile(t, pack, packFileName, strings.Replace(sourcePack, "%s", "1.0.0", 1))
+			writeFile(t, registry, registryFileName, "apiVersion: galaxio.io/v1\nkind: TemplateRegistry\npacks:\n  - name: p\n    source: '"+strings.Replace(test.pack, "PACK", pack, 1)+"'\n")
+			var requests []string
+			fetcher := SourceFetcher{HTTPClient: servingClient("1.0.0", nil, &requests)}
+
+			_, err := fetcher.Render(context.Background(), RenderOptions{RegistrySource: registry, TemplateName: "p/t", Destination: t.TempDir()})
+
+			if err == nil || !strings.Contains(err.Error(), test.want) {
+				t.Errorf("Render() error = %v, want %q in it", err, test.want)
+			}
+		})
+	}
+}
+
+func TestLoadPackNamesWhatASourceLacks(t *testing.T) {
+	for source, want := range map[string]string{
+		"github:o/":   "github source must be owner/repo",
+		"github:o//":  "github source must be owner/repo",
+		"github:o//x": "github source must include repository name",
+		"local:":      "local source path is required",
+	} {
+		t.Run(source, func(t *testing.T) {
+			var requests []string
+			fetcher := SourceFetcher{HTTPClient: servingClient("1.0.0", nil, &requests)}
+
+			_, err := fetcher.LoadPack(context.Background(), source)
+
+			if err == nil || !strings.Contains(err.Error(), want) || len(requests) != 0 {
+				t.Errorf("LoadPack(%q) error = %v after %q, want %q", source, err, requests, want)
+			}
+		})
+	}
+}
