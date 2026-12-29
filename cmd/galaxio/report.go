@@ -364,14 +364,14 @@ func runReport(ctx context.Context, opts reportOptions) (reportOutput, error) {
 		return reportOutput{}, err
 	}
 	out := reportOutput{Location: loc, Run: src.Reader.Run(), Format: src.Format}
+	for _, w := range out.Run.Warnings {
+		_, _ = fmt.Fprintf(opts.Stderr, "report: warning: %s\n", printable(w.String()))
+	}
+
 	if len(products) != 0 {
 		return runReportExport(ctx, opts, out, src, options, products)
 	}
 	defer func() { _ = src.Close() }()
-
-	for _, w := range out.Run.Warnings {
-		_, _ = fmt.Fprintf(opts.Stderr, "report: warning: %s\n", printable(w.String()))
-	}
 
 	summary, scanErr := scanWithProgress(ctx, opts, loc.Log, src, options)
 	out.Summary = summary

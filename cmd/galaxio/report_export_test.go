@@ -337,3 +337,13 @@ func TestReportExportEmptyOutcomeColumns(t *testing.T) {
 		})
 	}
 }
+
+func TestReportExportWarnsAboutAnUnverifiedVersion(t *testing.T) {
+	dir := writeRun(t, []byte("RUN\tsim\tsim\t1000\t \t3.99.0\nREQUEST\t\trequest\t1000\t1010\tOK\t \n"))
+
+	code, stdout, stderr := runCLI("report", "gatling", dir, "-o", "global_stats")
+
+	if code != exitOK || stdout != "" || !strings.Contains(stderr, "report: warning: 3.99.0: ") {
+		t.Errorf("export = %d, stdout %q, stderr %q; want the version warning", code, stdout, stderr)
+	}
+}
