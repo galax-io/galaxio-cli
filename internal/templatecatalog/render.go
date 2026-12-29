@@ -98,7 +98,7 @@ func renderTree(templateRoot string, sourceRoot string, targetRoot string, data 
 		if err != nil {
 			return err
 		}
-		rendered = append(rendered, renderedFile{path: target, body: []byte(body), mode: info.Mode().Perm()})
+		rendered = append(rendered, renderedFile{path: target, body: []byte(body), mode: info.Mode()})
 		return nil
 	})
 	if err != nil {

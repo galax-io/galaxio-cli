@@ -2,6 +2,8 @@ package main
 
 import (
 	"encoding/json"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -701,7 +703,9 @@ func TestTemplateListOfPacksWithoutTemplatesIsAnEmptyJSONList(t *testing.T) {
 }
 
 func TestVerboseLogAndErrorsNeverNameTheCredentialsOfARegistry(t *testing.T) {
-	registry := "http://user:secret@127.0.0.1:1/galaxio-registry.yaml"
+	server := httptest.NewServer(http.NotFoundHandler())
+	t.Cleanup(server.Close)
+	registry := strings.Replace(server.URL, "http://", "http://user:secret@", 1) + "/galaxio-registry.yaml"
 	for name, args := range map[string][]string{
 		"doctor":        {"doctor", "--registry", registry, "--verbose"},
 		"template list": {"template", "list", "--registry", registry, "--verbose"},

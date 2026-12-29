@@ -95,7 +95,7 @@ func extractZip(reader *zip.Reader, destination string) error {
 		if err != nil {
 			return err
 		}
-		if err := copyFile(target, content, file.FileInfo().Mode().Perm()); err != nil {
+		if err := copyFile(target, content, file.FileInfo().Mode()); err != nil {
 			_ = content.Close()
 			return err
 		}
