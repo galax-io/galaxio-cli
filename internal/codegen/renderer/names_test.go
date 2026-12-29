@@ -1,8 +1,12 @@
 package renderer
 
 import (
+	"maps"
+	"path"
 	"slices"
+	"strings"
 	"testing"
+	"unicode/utf8"
 
 	"github.com/galax-io/galaxio-cli/internal/codegen"
 )
@@ -133,5 +137,53 @@ func TestNameProjectKeepsGroupsApartFromTheFilesOfTheProject(t *testing.T) {
 				t.Errorf("groups = %q, want %q", got, tt.want)
 			}
 		})
+	}
+}
+
+// TestRenderCallsAFileByANameAFileSystemAllows allows 255 bytes for the name of
+// a file, with .generated and a number in it.
+func TestRenderCallsAFileByANameAFileSystemAllows(t *testing.T) {
+	t.Parallel()
+
+	const greatest = 255
+	long := strings.Repeat("segment", 40)
+	body := &codegen.BodySchema{Type: "object"}
+	for _, name := range []string{long, strings.Repeat("я", 140), strings.Repeat("a", 236), strings.Repeat("b", 250)} {
+		files := renderFiles(t, &codegen.Spec{Groups: []codegen.Group{
+			{Name: name, Requests: []codegen.Request{
+				{Method: "POST", Path: "/a", Name: name, Body: body}, {Method: "POST", Path: "/b", Name: name, Body: body},
+			}},
+			{Name: name + "Other", Requests: []codegen.Request{request("get", "/c")}},
+		}})
+
+		bodies, actions := 0, 0
+		for file, content := range files {
+			if base := path.Base(file); len(base)+len(".generated") > greatest || !utf8.ValidString(base) {
+				t.Errorf("name of a file = %q with %d bytes, want text that leaves room for .generated in %d", base, len(base), greatest)
+			}
+			switch path.Dir(file) {
+			case "resources/bodies":
+				bodies++
+				if !slices.ContainsFunc(slices.Collect(maps.Values(files)), func(code string) bool {
+					return strings.Contains(code, `"bodies/`+path.Base(file)+`"`)
+				}) {
+					t.Errorf("no request sends the body %s, content %q", file, content)
+				}
+			case "cases":
+				actions++
+			}
+		}
+		if bodies != 2 || actions != 2 {
+			t.Errorf("%d bodies and %d files of requests, want 2 and 2", bodies, actions)
+		}
+	}
+}
+
+func TestRenderKeepsTheLongNameOfARequestWithoutAFile(t *testing.T) {
+	t.Parallel()
+
+	name := strings.Repeat("segment", 40)
+	if got := requestNames(name); !slices.Equal(got, []string{name}) {
+		t.Errorf("names = %q, want %q", got, name)
 	}
 }

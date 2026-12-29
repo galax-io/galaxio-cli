@@ -214,7 +214,7 @@ examples/templates/
 
 - `cases/`, `feeders/`, and `scenarios/` map to the same directories under `src/test/scala/<PackagePath>/<NameWord>/`.
 - `resources/` maps to `src/test/resources/`.
-- Derived template inputs injected automatically: `Name` (defaults to the base directory name of `--dest` if unset), `NameWord` (when unset, defaults to the lowercased concatenation of the words of `Name`, or `generated` if empty), `Package` (`--package`), and `PackagePath` (`--package` with `.` replaced by `/`).
+- Derived template inputs injected automatically: `Name` (defaults to the base directory name of `--dest` if unset), `NameWord` (when unset, defaults to the lowercased concatenation of the words of `Name`, with `project` before it when it starts with a digit or is a Scala keyword, or `generated` if empty), `Package` (`--package`), and `PackagePath` (`--package` with `.` replaced by `/`).
 - When the source has requests, three more inputs make the simulations run them: `ScenarioObject` (`<Group>Scenario`, or `AllScenario` with several groups), `DebugRequests` (the number of generated requests), and `HttpExampleEnabled` (`false`, so that the project has no example `GET /`). A value from `--values` or `--set` takes precedence, and with a `ScenarioObject` of your own `HttpExampleEnabled` is not passed. A template that does not declare all three is rendered with a warning, and its simulations do not run the generated scenario.
 - `Debug` passes when no request failed and at least `DebugRequests` succeeded. It stops after `testDuration` (input `TestDuration`, 5 seconds by default). Successful requests of enabled plugins and followed redirects count too.
 - Rendered Scala package when `--init` is active: `<--package>.<NameWord>`.
