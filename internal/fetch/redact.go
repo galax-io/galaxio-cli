@@ -45,7 +45,7 @@ func invalidAddress(address string) error {
 // last "@" of such an address is taken for them.
 func credentials(address string) string {
 	scheme, rest, found := strings.Cut(address, "://")
-	scheme = strings.ToLower(scheme)
+	scheme = strings.ToLower(strings.TrimSpace(scheme))
 	isHTTP := strings.HasSuffix(scheme, "http") || strings.HasSuffix(scheme, "https")
 	if !found || !isHTTP {
 		return ""
