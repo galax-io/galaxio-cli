@@ -1,8 +1,13 @@
 package main
 
 import (
+	"bytes"
+	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -276,5 +281,33 @@ func TestGenerateInitPrefersTheScenarioOfTheUser(t *testing.T) {
 				t.Errorf("files of the example = %q, want %d", found, tt.example)
 			}
 		})
+	}
+}
+
+func TestGenerateInitNamesTheProjectAfterTheCurrentDirectory(t *testing.T) {
+	directory := filepath.Join(t.TempDir(), "orders")
+	if err := os.Mkdir(directory, 0o755); err != nil {
+		t.Fatalf("create directory: %v", err)
+	}
+	t.Chdir(directory)
+
+	values, err := resolveGenerateTemplateValues(generateOptions{dest: ".", pkg: "org.example"})
+
+	if err != nil || values["Name"] != "orders" || values["NameWord"] != "orders" {
+		t.Errorf("Name = %q, NameWord = %q, error %v; want orders", values["Name"], values["NameWord"], err)
+	}
+}
+
+func TestGenerateWritesNothingAfterAnInterrupt(t *testing.T) {
+	spec := writeSpec(t, "  /a:\n    get:\n      responses:\n        '200': {description: ok}\n")
+	destination := filepath.Join(t.TempDir(), "out")
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	var stderr bytes.Buffer
+
+	code := executeContext(ctx, []string{"generate", "swagger", "--from", spec, "--dest", destination}, io.Discard, &stderr)
+
+	if _, err := os.Stat(destination); !errors.Is(err, os.ErrNotExist) || code != exitRuntime {
+		t.Errorf("exit %d, stat %v, stderr %q; want a failure that writes nothing", code, err, stderr.String())
 	}
 }
