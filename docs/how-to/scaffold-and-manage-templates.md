@@ -67,6 +67,33 @@ Verify that your configured registry and all declared packs are reachable and va
 galaxio doctor
 ```
 
+## Keep a pack in a subdirectory of a GitHub repository
+
+A pack does not need a repository of its own: it can live in a directory next to code or to other packs. Write the directory after the repository, and a branch, tag or commit after `#`:
+
+```sh
+galaxio template validate 'github:galax-io/galaxio-cli/examples/templates/packs/basic#v0.26.0'
+```
+
+To render from it, list the same source in a registry, here `my-registry/galaxio-registry.yaml`:
+
+```yaml
+apiVersion: galaxio.io/v1
+kind: TemplateRegistry
+packs:
+  - name: examples
+    source: github:galax-io/galaxio-cli/examples/templates/packs/basic#v0.26.0
+    description: A pack in a subdirectory of a repository
+```
+
+```sh
+galaxio template init examples/service --registry local:my-registry -d ./tmp/example-service
+```
+
+Write `#<ref>` for such a pack. Without it `galaxio` reads the registry and pack manifests from `main`, but the template itself from the tag `v<packVersion>` of the repository, and in a repository that holds more than the pack this tag is usually missing: see [GitHub refs](../reference/templates-and-configuration.md#github-refs).
+
+A `github:` source is read without a token, so the repository has to be public. For a private repository, clone it and use `local:`.
+
 ## Force a fresh download of cached templates
 
 The files of a tag `v<packVersion>` are cached locally. A source with `#<ref>`, such as `github:my-org/my-templates#main`, is downloaded on every run and needs no clearing. If a tag was moved or the cache needs to be purged, clear it before running `template init`:
