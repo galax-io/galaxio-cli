@@ -95,8 +95,8 @@ func TestTemplateListReadsARegistryWithAPasswordAndAnAtSignInItsPath(t *testing.
 	if code != exitOK {
 		t.Fatalf("exit %d, stderr %q", code, stderr)
 	}
-	if !strings.Contains(stderr, "***@main/galaxio-registry.yaml") || strings.Contains(stderr, "s3cret") {
-		t.Errorf("stderr %q; want the password masked", stderr)
+	if !strings.Contains(stderr, "(address with a password)") || strings.Contains(stderr, "s3cret") {
+		t.Errorf("stderr %q; want the address hidden", stderr)
 	}
 }
 

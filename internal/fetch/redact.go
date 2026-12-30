@@ -12,18 +12,19 @@ import (
 // from the rest of it.
 const hidden = "(address with a password)"
 
-// nameAndPassword is how a name and password read without "://", and mistyped
-// is the same at the start of a value, also after a scheme that lacks one or
-// both of its slashes.
+// mistyped is a name and password at the start of a value without "://", also
+// after a scheme that lacks one or both of its slashes; drive is the start of a
+// Windows path, which reads the same way; longFlag is a flag with its "=".
 var (
-	nameAndPassword = regexp.MustCompile(`[^/\\\s:@]*:[^/\\\s@]+@`)
-	mistyped        = regexp.MustCompile(`^(?:[A-Za-z][A-Za-z0-9+.-]*:)?/{0,2}[^/\\\s:@]*:[^/\\\s@]+@`)
+	mistyped = regexp.MustCompile(`^(?:[A-Za-z][A-Za-z0-9+.-]*:)?/{0,2}[^/\\\s:@]*:[^@]+@`)
+	drive    = regexp.MustCompile(`^[A-Za-z]:[/\\]`)
+	longFlag = regexp.MustCompile(`^--[A-Za-z][A-Za-z0-9-]*=`)
 )
 
 // WithoutCredentials gives address without the user and password written in it,
 // for messages.
 func WithoutCredentials(address string) string {
-	if !shows(address) {
+	if !isSeparable(address) {
 		return hidden
 	}
 
@@ -121,7 +122,7 @@ func hasNoPortAfterColon(host string) bool {
 // Mask gives address with the user and password written in it replaced by
 // "***@", for output.
 func Mask(address string) string {
-	if !shows(address) {
+	if !isSeparable(address) {
 		return hidden
 	}
 	secret := credentials(address)
@@ -145,6 +146,12 @@ func Accepts(address string) bool {
 	return isHTTP && shows(address)
 }
 
+// isSeparable reports an address whose credentials can be taken out of it and
+// leave the host it names: one that reads in two ways cannot.
+func isSeparable(address string) bool {
+	return shows(address) && !mayReachPastHost(credentials(address))
+}
+
 // shows reports that taking the credentials of address out of it leaves no name
 // and password, and that they swallow no second address.
 func shows(address string) bool {
@@ -160,16 +167,19 @@ func shows(address string) bool {
 // percent-encoded, one code at a time, so that a stray "%" hides none of them.
 var separators = strings.NewReplacer("%3A", ":", "%3a", ":", "%2F", "/", "%2f", "/", "%40", "@")
 
-// HoldsPassword reports text with a name and password of an address, also
-// written percent-encoded: after any "://" in it, at its start when the "://"
-// is missing or mistyped, or anywhere in what reads as a flag, as a flag given
+// HoldsPassword reports text with a name and password of an address, as
+// written or percent-encoded: after any "://" in it, or at its start when the
+// "://" is missing or mistyped. Of a flag its value is read, as a flag given
 // where a value was forgotten is taken for the value.
 func HoldsPassword(text string) bool {
-	text = separators.Replace(text)
-	if strings.HasPrefix(text, "-") && nameAndPassword.MatchString(text) {
-		return true
+	return holds(text) || holds(separators.Replace(text))
+}
+
+func holds(text string) bool {
+	for strings.HasPrefix(text, "-") {
+		text = flagValue(text)
 	}
-	if mistyped.MatchString(strings.TrimPrefix(strings.TrimPrefix(text, "local:"), "github:")) {
+	if isMistyped(text) {
 		return true
 	}
 	_, rest, found := strings.Cut(text, "://")
@@ -181,4 +191,27 @@ func HoldsPassword(text string) bool {
 	}
 
 	return false
+}
+
+// flagValue gives what a flag was written with: what follows the "=" of a long
+// one, or what is glued to a short one. A flag of neither shape is read whole,
+// without its dashes. The result is always shorter than flag.
+func flagValue(flag string) string {
+	if name := longFlag.FindString(flag); name != "" {
+		return flag[len(name):]
+	}
+	if strings.HasPrefix(flag, "--") {
+		return strings.TrimLeft(flag, "-")
+	}
+
+	return flag[min(len(flag), 2):]
+}
+
+// isMistyped reports a name and password before any "://" of value, which
+// "local:" or "github:" may precede.
+func isMistyped(value string) bool {
+	value = strings.TrimPrefix(strings.TrimPrefix(value, "local:"), "github:")
+	head, _, _ := strings.Cut(value, "://")
+
+	return !drive.MatchString(head) && mistyped.MatchString(head)
 }

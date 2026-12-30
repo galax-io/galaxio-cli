@@ -96,7 +96,7 @@ func get(ctx context.Context, client *http.Client, request Request, limit int64)
 	if err != nil {
 		var failed *url.Error
 		if errors.As(err, &failed) {
-			failed.URL = WithoutCredentials(failed.URL)
+			failed.URL = failedAddress(failed.URL, secret, request.URL)
 		}
 		if mayReachPastHost(secret) {
 			err = hiddenCauseError{address: request.URL, err: err}
@@ -121,6 +121,16 @@ func get(ctx context.Context, client *http.Client, request Request, limit int64)
 	}
 
 	return body, nil
+}
+
+// failedAddress is the address to name in an error of the client. The client
+// spells the name of a user unescaped, which cannot be read back, so where the
+// address asked for had credentials, it is named instead of the client's.
+func failedAddress(clients, secret, asked string) string {
+	if secret != "" {
+		return asked
+	}
+	return WithoutCredentials(clients)
 }
 
 // explain names the time limit when it is what ended the request, and leaves

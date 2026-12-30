@@ -26,8 +26,8 @@ func TestWithoutCredentials(t *testing.T) {
 		{name: "query mark in password", address: "http://ci:pa?ss@host/p", expected: "http://host/p"},
 		{name: "bracket in password", address: "http://ci:a]b/c@host/p", expected: "http://host/p"},
 		{name: "at sign then hash", address: "http://ci:P@ssw0rd#1@host/p", expected: "http://host/p"},
-		{name: "at sign then slash", address: "http://ci:p@ss/word@host/p", expected: "http://***@host/p"},
-		{name: "at sign in the path", address: "http://ci:s3c@host/repo@main/p", expected: "http://***@main/p"},
+		{name: "at sign then slash", address: "http://ci:p@ss/word@host/p", expected: hidden},
+		{name: "at sign in the path", address: "http://ci:s3c@host/repo@main/p", expected: hidden},
 		{name: "at sign then query mark", address: "http://ci:p@ss?word@host/p", expected: "http://host/p"},
 		{name: "ipv6 with credentials", address: "http://ci:s3c@[::1]:80/p", expected: "http://[::1]:80/p"},
 		{name: "upper case scheme", address: "HTTP://ci:s3cret@host/p", expected: "HTTP://host/p"},
@@ -150,11 +150,28 @@ func TestGetHidesTheCauseWhenAPasswordMayReachPastTheHost(t *testing.T) {
 	if !errors.Is(err, cause) {
 		t.Fatalf("Get() error = %v, want the cause kept for errors.Is", err)
 	}
-	if !strings.Contains(err.Error(), "http://***@host/p") || !strings.Contains(err.Error(), "%40") {
+	if !strings.Contains(err.Error(), "GET "+hidden) || !strings.Contains(err.Error(), "%40") {
 		t.Errorf("Get() error = %v, want the address and the way to see the cause", err)
 	}
 	if strings.Contains(err.Error(), "s3c") {
 		t.Errorf("Get() error names the password: %v", err)
+	}
+}
+
+func TestGetNamesNoUserOfAnAddressInTheErrorOfTheClient(t *testing.T) {
+	t.Parallel()
+	cause := errors.New("connection refused")
+	client := &http.Client{Transport: roundTripFunc(func(*http.Request) (*http.Response, error) {
+		return nil, cause
+	})}
+
+	_, err := Get(context.Background(), client, Request{URL: "http://t0k%2Fen:s3cret@host/p", Timeout: time.Minute})
+
+	if !errors.Is(err, cause) || !strings.Contains(err.Error(), `"http://host/p"`) {
+		t.Fatalf("Get() error = %v, want the cause and the address without its credentials", err)
+	}
+	if strings.Contains(err.Error(), "t0k") || strings.Contains(err.Error(), "s3cret") {
+		t.Errorf("Get() error names the user or password: %v", err)
 	}
 }
 
@@ -168,7 +185,8 @@ func TestMask(t *testing.T) {
 		{name: "user and password", address: "http://ci:s3cret@host/p", expected: "http://***@host/p"},
 		{name: "token as user", address: "https://t0ken@host/p", expected: "https://***@host/p"},
 		{name: "slash in password", address: "http://ci:pa/ss@host/p", expected: "http://***@host/p"},
-		{name: "at sign in the path", address: "http://ci:s3c@host/repo@main/p", expected: "http://***@main/p"},
+		{name: "a second at sign that moves the host", address: "http://a@127.0.0.1:8765/x@galaxio.invalid/pack.yaml", expected: hidden},
+		{name: "at sign in the path", address: "http://ci:s3c@host/repo@main/p", expected: hidden},
 		{name: "no credentials", address: "http://host:8080/repo@main/p", expected: "http://host:8080/repo@main/p"},
 		{name: "mistyped scheme", address: "htps://ci:s3cret@host/p", expected: "htps://***@host/p"},
 		{name: "another scheme", address: "ftp://ci:s3cret@host/p", expected: "ftp://***@host/p"},
@@ -250,6 +268,16 @@ func TestHoldsPassword(t *testing.T) {
 		{name: "flag glued to one with a mistyped address", text: "-ohttp:/ci:s3cret@host", expected: true},
 		{name: "flag taken for a value", text: "--registry=ci:s3cret@host", expected: true},
 		{name: "flag with a path", text: "--destination=./out", expected: false},
+		{name: "encoded slash in a token", text: "https://tok%2Fen@host", expected: true},
+		{name: "encoded slash in a token behind github", text: "github:o/r/https://tok%2Fen@host", expected: true},
+		{name: "no scheme, slash in password", text: "ci:ab/s3cret@host", expected: true},
+		{name: "no scheme, space in password", text: "ci:s3c ret@host", expected: true},
+		{name: "no scheme, slash first in password", text: "ci:/s3cret@host", expected: true},
+		{name: "equals in a password glued to dashes", text: "--ci:s3c=ret@host", expected: true},
+		{name: "at sign in the query after a port", text: "http://127.0.0.1:1?ref=a@b", expected: false},
+		{name: "flag with a local directory tag", text: "--registry=local:x@v2", expected: false},
+		{name: "flag with a windows path", text: "--destination=C:/Users/name@corp", expected: false},
+		{name: "windows path behind local", text: "local:C:/Users/name@corp", expected: false},
 	}
 
 	for _, tt := range tests {
@@ -258,6 +286,73 @@ func TestHoldsPassword(t *testing.T) {
 
 			if got := HoldsPassword(tt.text); got != tt.expected {
 				t.Errorf("HoldsPassword(%q) = %v, want %v", tt.text, got, tt.expected)
+			}
+		})
+	}
+}
+
+// TestNoSpecialCharacterShowsAPassword puts every ASCII character, raw and
+// percent-encoded, beside a password in each shape of address. A raw "/", "?"
+// or "#" in a name or in a token alone is left out: such an address names a
+// host, and nothing tells it apart from one that was meant to.
+func TestNoSpecialCharacterShowsAPassword(t *testing.T) {
+	t.Parallel()
+	const secret = "Zq9xS3cret"
+	characters := []string{"\t", "\n", "é", "%C3%A9", "%", "%%", "%2", "%252F", "%00", "%0A", "://", "@@", "%3A%2F%2F", "[", "]"}
+	for code := rune(' '); code <= '~'; code++ {
+		characters = append(characters, string(code), fmt.Sprintf("%%%02X", code), fmt.Sprintf("%%%02x", code))
+	}
+	forms := []struct {
+		name        string
+		form        string
+		isNamedHost bool
+	}{
+		{name: "token", form: "http://" + secret + "{c}x@host", isNamedHost: true},
+		{name: "end of a token", form: "http://x{c}" + secret + "@host", isNamedHost: true},
+		{name: "user", form: "http://" + secret + "{c}x:pw@host", isNamedHost: true},
+		{name: "password", form: "http://ci:" + secret + "{c}x@host"},
+		{name: "end of a password", form: "http://ci:x{c}" + secret + "@host"},
+		{name: "beside a path", form: "https://ci:" + secret + "@host/a{c}b"},
+		{name: "no scheme", form: "ci:x{c}" + secret + "@host"},
+		{name: "one slash", form: "http:/ci:x{c}" + secret + "@host"},
+		{name: "behind github", form: "github:o/r/http://ci:" + secret + "{c}x@host"},
+		{name: "behind local", form: "local:http://ci:x{c}" + secret + "@host"},
+		{name: "glued to a flag", form: "-rhttp://ci:x{c}" + secret + "@host"},
+		{name: "after the equals of a flag", form: "--registry=ci:x{c}" + secret + "@host"},
+	}
+	refused := func(*http.Request) (*http.Response, error) { return nil, errors.New("connection refused") }
+	missing := func(*http.Request) (*http.Response, error) {
+		return &http.Response{StatusCode: http.StatusNotFound, Status: "404 Not Found", Body: http.NoBody}, nil
+	}
+
+	for _, tt := range forms {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			for _, character := range characters {
+				if tt.isNamedHost && (character == "/" || character == "?" || character == "#") {
+					continue
+				}
+				address := strings.ReplaceAll(tt.form, "{c}", character)
+				if !HoldsPassword(address) {
+					t.Errorf("HoldsPassword(%q) = false", address)
+				}
+				if !Accepts(address) {
+					continue
+				}
+				shown := []string{Mask(address), WithoutCredentials(address)}
+				for _, answer := range []roundTripFunc{refused, missing} {
+					_, err := Get(context.Background(), &http.Client{Transport: answer}, Request{URL: address, Timeout: time.Minute})
+					if err == nil {
+						t.Errorf("Get(%q) succeeded", address)
+						continue
+					}
+					shown = append(shown, err.Error())
+				}
+				for _, text := range shown {
+					if strings.Contains(text, secret[:6]) {
+						t.Errorf("%q shows the password: %s", address, text)
+					}
+				}
 			}
 		})
 	}

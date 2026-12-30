@@ -28,6 +28,11 @@ var passwordForms = map[string]string{
 	"no slash":         "http:ci:" + matrixSecret + "@127.0.0.1:1",
 	"broken brackets":  "http://[::1]" + matrixSecret + "/x/@127.0.0.1:1",
 	"quote and slash":  `http://ci:a"` + matrixSecret + `\/b@127.0.0.1:1`,
+
+	"encoded slash in a token":     "http://" + matrixSecret + "%2Fx@127.0.0.1:1",
+	"encoded slash in a user":      "http://" + matrixSecret + "%2Fx:pw@127.0.0.1:1",
+	"encoded slash in github":      "github:o/r/http://" + matrixSecret + "%2Fx@127.0.0.1:1",
+	"no scheme, slash in password": "ci:ab/" + matrixSecret + "@127.0.0.1:1",
 }
 
 // commandLines are the places of command the value can be typed in: an
