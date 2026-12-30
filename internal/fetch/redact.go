@@ -259,17 +259,24 @@ func hasNameAndPassword(value string) bool {
 }
 
 // isPath reports a value written as a path, where a ":" and an "@" are parts of
-// names: one with a drive letter, one that starts with ".", "..", or "~", and
-// one that starts with "/" or two backslashes and whose first name holds no
+// names: one with a drive letter, one that starts with "." or "..", and one
+// that starts with "~", "/" or two backslashes and whose first name holds no
 // name and password.
 func isPath(value string) bool {
 	if drive.MatchString(value) {
 		return true
 	}
-	for _, start := range []string{"./", "../", `.\`, `..\`, "~"} {
+	for _, start := range []string{"./", "../", `.\`, `..\`} {
 		if strings.HasPrefix(value, start) {
 			return true
 		}
+	}
+	if strings.HasPrefix(value, "~") {
+		home := value
+		if end := strings.IndexAny(value, `/\`); end >= 0 {
+			home = value[:end]
+		}
+		return !hasNameAndPassword(home)
 	}
 	if share, found := strings.CutPrefix(value, `\\`); found {
 		server, _, _ := strings.Cut(share, `\`)

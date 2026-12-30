@@ -268,6 +268,7 @@ func TestAnAddressWithAPasswordWhereNoneIsTakenIsRefusedUnrepeated(t *testing.T)
 		{name: "as a destination", args: []string{"template", "init", "a/b", "-dhttp://ci:s3c//ret@host/out"}},
 		{name: "as a repository", args: []string{"update", "--repo", "http://ci:s3c ret@host", "--dry-run"}},
 		{name: "as a token in front of a repository", args: []string{"update", "--repo", "s3cToken@owner/repo", "--dry-run"}},
+		{name: "as a file address of a repository", args: []string{"update", "--repo", "file://ci/ci:s3cret@host", "--dry-run"}},
 		{name: "as a token in front of a github source", args: []string{"template", "configure", "--registry", "github:s3cToken@owner/repo"}},
 		{name: "as a password after a slash in github", args: []string{"doctor", "--registry", "github:/owner/ci:s3cret@host"}},
 		{name: "as a version", args: []string{"update", "--version", "http://ci:s3c ret@host", "--dry-run"}},
@@ -362,12 +363,17 @@ func TestShellCompletionOfALineWithAPasswordStillAnswers(t *testing.T) {
 }
 
 func TestShellCompletionOfALineItCannotParseRepeatsNoPassword(t *testing.T) {
-	for _, request := range []string{"__complete", "__completeNoDesc"} {
-		t.Run(request, func(t *testing.T) {
+	lines := map[string][]string{
+		"__complete":       {"__complete", "doctor", "--registry", "http://ci:s3cret@host/r.yaml", "--unknown", ""},
+		"__completeNoDesc": {"__completeNoDesc", "doctor", "--registry", "http://ci:s3cret@host/r.yaml", "--unknown", ""},
+		"repository":       {"__complete", "update", "--repo", "s3cToken@owner/repo", "--unknown", ""},
+	}
+	for name, args := range lines {
+		t.Run(name, func(t *testing.T) {
 			debug := filepath.Join(t.TempDir(), "completion.log")
 			t.Setenv("BASH_COMP_DEBUG_FILE", debug)
 
-			code, stdout, stderr := runCLI(request, "doctor", "--registry", "http://ci:s3cret@host/r.yaml", "--unknown", "")
+			code, stdout, stderr := runCLI(args...)
 
 			written, err := os.ReadFile(debug)
 			if err != nil {
@@ -376,7 +382,7 @@ func TestShellCompletionOfALineItCannotParseRepeatsNoPassword(t *testing.T) {
 			if code != exitOK || !strings.Contains(string(written), "unknown flag") {
 				t.Errorf("exit %d, log %q; want the line refused by the flag parser", code, written)
 			}
-			if strings.Contains(stdout+stderr+string(written), "s3cret") {
+			if strings.Contains(stdout+stderr+string(written), "s3c") {
 				t.Errorf("stdout %q, stderr %q, log %q; want no password", stdout, stderr, written)
 			}
 		})

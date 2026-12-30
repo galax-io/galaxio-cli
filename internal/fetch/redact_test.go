@@ -211,6 +211,8 @@ func TestHoldsPassword(t *testing.T) {
 		{name: "password after a name that starts with a dash", text: "--registry=-:s3cret@host", expected: true},
 		{name: "windows long path", text: `\\?\C:\Users\name@corp\api.yaml`, expected: false},
 		{name: "windows share with a domain user", text: `\\server\share\dir:1\name@corp`, expected: false},
+		{name: "password after a tilde", text: "~ci:s3cret@host", expected: true},
+		{name: "path in another home", text: `~alice\repo\v1:2@main`, expected: false},
 		{name: "password after two backslashes", text: `\\ci:s3cret@host\share`, expected: true},
 		{name: "no scheme", text: "ci:s3cret@host/p", expected: true},
 		{name: "one slash", text: "https:/ci:s3cret@host", expected: true},

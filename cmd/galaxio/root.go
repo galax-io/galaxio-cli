@@ -232,13 +232,19 @@ func isMisplaced(flag *pflag.Flag) bool {
 		return !fetch.Accepts(flag.Value.String())
 	}
 	if flag.Name == "repo" {
-		return fetch.HoldsPassword("github:" + flag.Value.String())
+		return holdsPasswordAsRepository(flag.Value.String())
 	}
 	if settings, ok := flag.Value.(pflag.SliceValue); ok && flag.Name == "set" {
 		return slices.ContainsFunc(settings.GetSlice(), isMisplacedSetting)
 	}
 
 	return fetch.HoldsPassword(flag.Value.String())
+}
+
+// holdsPasswordAsRepository reports a password in text read as written or as a
+// GitHub repository, the way --repo takes it.
+func holdsPasswordAsRepository(text string) bool {
+	return fetch.HoldsPassword(text) || fetch.HoldsPassword("github:"+text)
 }
 
 // isMisplacedSetting reports a setting with a password that is no Key=Value
@@ -287,7 +293,7 @@ func isCompletionRequest(args []string) bool {
 func withoutPasswords(args []string) []string {
 	safe := slices.Clone(args)
 	for i, arg := range safe {
-		if fetch.HoldsPassword(arg) {
+		if holdsPasswordAsRepository(arg) {
 			safe[i] = "hidden"
 		}
 	}
