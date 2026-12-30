@@ -16,7 +16,7 @@ If you need a specific release or a different target directory (the default is `
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/galax-io/galaxio-cli/main/scripts/install.sh | \
-  GALAXIO_VERSION=0.15.0 GALAXIO_BIN_DIR=/usr/local/bin sh
+  GALAXIO_VERSION=0.26.0 GALAXIO_BIN_DIR=/usr/local/bin sh
 ```
 
 If you are behind a corporate proxy, set `https_proxy` before invoking `sh`.
