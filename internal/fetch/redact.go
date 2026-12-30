@@ -1,34 +1,55 @@
 package fetch
 
 import (
+	"bytes"
 	"fmt"
 	"net/netip"
 	"regexp"
 	"strconv"
 	"strings"
+	"unicode"
 )
 
-// hidden stands for an address whose name and password cannot be told apart
-// from the rest of it.
+// hidden stands for an address with a password that cannot be shown without it.
 const hidden = "(address with a password)"
 
-// mistyped is a name and password at the start of a value without "://", also
-// after a scheme that lacks one or both of its slashes; drive is the start of a
-// Windows path, which reads the same way; longFlag is a flag with its "=".
+// HowToWritePassword says how an address with a password is written so that it
+// is taken.
+const HowToWritePassword = `in a name or password write "/", "?" and "#" as %2F, %3F and %23, ` +
+	`and after the host write "@" as %40`
+
 var (
-	mistyped = regexp.MustCompile(`^(?:[A-Za-z][A-Za-z0-9+.-]*:)?/{0,2}[^/\\\s:@]*:[^@]+@`)
-	drive    = regexp.MustCompile(`^[A-Za-z]:[/\\]`)
+	// named is the start of an address that names a host after "://".
+	named = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9+.-]*://[^/?#\s]`)
+	// drive is the start of a Windows path.
+	drive = regexp.MustCompile(`^[A-Za-z]:[/\\]`)
+	// longFlag is a flag with its "=".
 	longFlag = regexp.MustCompile(`^--[A-Za-z][A-Za-z0-9-]*=`)
 )
 
 // WithoutCredentials gives address without the user and password written in it,
 // for messages.
 func WithoutCredentials(address string) string {
-	if !isSeparable(address) {
+	return shown(address, "")
+}
+
+// Mask gives address with the user and password written in it replaced by
+// "***@", for output.
+func Mask(address string) string {
+	return shown(address, "***@")
+}
+
+// shown gives address with mask in place of its user and password, and nothing
+// of it where they cannot be told apart from the rest.
+func shown(address, mask string) string {
+	if !HoldsPassword(address) {
+		return address
+	}
+	if !Accepts(address) {
 		return hidden
 	}
 
-	return Redact(address, address)
+	return strings.ReplaceAll(address, credentials(address), mask)
 }
 
 // Redact gives message without the user and password written in address,
@@ -41,7 +62,7 @@ func Redact(message, address string) string {
 		return message
 	}
 	mask := ""
-	if mayReachPastHost(secret) {
+	if isAmbiguous(secret) {
 		mask = "***@"
 	}
 	quoted := strconv.Quote(secret)
@@ -50,19 +71,17 @@ func Redact(message, address string) string {
 	return strings.ReplaceAll(message, secret, mask)
 }
 
-// mayReachPastHost reports credentials that read both as a name and password
-// followed by a host and a path with an "@", and as a password holding "@" and
-// "/". Such an address is requested the first way, as the URL standard reads
-// it, and is written as if the second were true.
-func mayReachPastHost(secret string) bool {
+// isAmbiguous reports credentials that read both as a name and password
+// followed by a host and more with an "@", and as a password holding "@".
+func isAmbiguous(secret string) bool {
 	end := strings.IndexAny(secret, "/?#")
-	return end >= 0 && secret[end] == '/' && strings.Contains(secret[:end], "@")
+	return end >= 0 && strings.Contains(secret[:end], "@")
 }
 
-// splitsPassword reports credentials that end the host of their address too
-// early, so that it cannot be requested.
-func splitsPassword(secret string) bool {
-	return strings.ContainsAny(secret, "/?#") && !mayReachPastHost(secret)
+// isSplit reports credentials with a character that ends the host of an
+// address, so that the address cannot be requested as it was meant.
+func isSplit(secret string) bool {
+	return strings.ContainsAny(secret, "/?#")
 }
 
 // unbuilt is the error of an address no request could be made of. Its cause
@@ -77,8 +96,7 @@ func unbuilt(address string, cause error) error {
 // invalidAddress refuses an address by its name without the password and says
 // how to write the characters that make a password ambiguous.
 func invalidAddress(address string) error {
-	return fmt.Errorf(`GET %s: not a valid address: in a name or password write "/", "?" and "#" `+
-		`as %%2F, %%3F and %%23`, WithoutCredentials(address))
+	return fmt.Errorf("GET %s: not a valid address: %s", WithoutCredentials(address), HowToWritePassword)
 }
 
 // credentials is the "user:password@" of an address written with "://", whatever
@@ -119,68 +137,50 @@ func hasNoPortAfterColon(host string) bool {
 	return hasColon && !isPortNumber
 }
 
-// Mask gives address with the user and password written in it replaced by
-// "***@", for output.
-func Mask(address string) string {
-	if !isSeparable(address) {
-		return hidden
-	}
-	secret := credentials(address)
-	if secret == "" {
-		return address
-	}
-
-	return strings.ReplaceAll(address, secret, "***@")
-}
-
 // Accepts reports an address that may be read: one without a password, or one
 // "http://" or "https://" address whose name and password can all be taken out
 // of what is printed. Any other one with a password would be read as something
-// else, a path or a second address, and repeated in pieces.
+// else, a path, a second address or another host, and repeated in pieces.
 func Accepts(address string) bool {
 	if !HoldsPassword(address) {
 		return true
 	}
-	isHTTP := strings.HasPrefix(address, "http://") || strings.HasPrefix(address, "https://")
-
-	return isHTTP && shows(address)
-}
-
-// isSeparable reports an address whose credentials can be taken out of it and
-// leave the host it names: one that reads in two ways cannot.
-func isSeparable(address string) bool {
-	return shows(address) && !mayReachPastHost(credentials(address))
-}
-
-// shows reports that taking the credentials of address out of it leaves no name
-// and password, and that they swallow no second address.
-func shows(address string) bool {
-	secret := credentials(address)
-	if strings.Contains(separators.Replace(secret), "://") {
+	if !strings.HasPrefix(address, "http://") && !strings.HasPrefix(address, "https://") {
 		return false
 	}
+	secret := credentials(address)
+	isSecondAddress := strings.Contains(separators.Replace(secret), "://")
 
-	return !HoldsPassword(strings.Replace(address, secret, "", 1))
+	return !isSplit(secret) && !isSecondAddress && !HoldsPassword(strings.Replace(address, secret, "", 1))
 }
 
 // separators reads the characters that mark an address in text written
-// percent-encoded, one code at a time, so that a stray "%" hides none of them.
-var separators = strings.NewReplacer("%3A", ":", "%3a", ":", "%2F", "/", "%2f", "/", "%40", "@")
+// percent-encoded, one code at a time, so that a stray "%" hides none of them;
+// nameMarks reads only those of a name and password, so that an encoded "/"
+// stays a part of them.
+var (
+	separators = strings.NewReplacer("%3A", ":", "%3a", ":", "%2F", "/", "%2f", "/", "%40", "@")
+	nameMarks  = strings.NewReplacer("%3A", ":", "%3a", ":", "%40", "@")
+)
+
+// MayHoldPassword reports a document that may quote a password: one with an
+// "@", also percent-encoded.
+func MayHoldPassword(document []byte) bool {
+	return bytes.ContainsRune(document, '@') || bytes.Contains(document, []byte("%40"))
+}
 
 // HoldsPassword reports text with a name and password of an address, as
-// written or percent-encoded: after any "://" in it, or at its start when the
-// "://" is missing or mistyped. Of a flag its value is read, as a flag given
-// where a value was forgotten is taken for the value.
+// written or percent-encoded: after any "://" in it, or as a ":" with an "@"
+// after it in what is neither an address with a host nor a path. Of a flag its
+// value is read, as a flag given where a value was forgotten is taken for the
+// value.
 func HoldsPassword(text string) bool {
-	return holds(text) || holds(separators.Replace(text))
+	return holds(text) || holds(separators.Replace(text)) || holds(nameMarks.Replace(text))
 }
 
 func holds(text string) bool {
 	for strings.HasPrefix(text, "-") {
 		text = flagValue(text)
-	}
-	if isMistyped(text) {
-		return true
 	}
 	_, rest, found := strings.Cut(text, "://")
 	for found {
@@ -190,7 +190,7 @@ func holds(text string) bool {
 		_, rest, found = strings.Cut(rest, "://")
 	}
 
-	return false
+	return isMistyped(text)
 }
 
 // flagValue gives what a flag was written with: what follows the "=" of a long
@@ -204,14 +204,49 @@ func flagValue(flag string) string {
 		return strings.TrimLeft(flag, "-")
 	}
 
-	return flag[min(len(flag), 2):]
+	return strings.TrimPrefix(flag[min(len(flag), 2):], "=")
 }
 
-// isMistyped reports a name and password before any "://" of value, which
-// "local:" or "github:" may precede.
+// isMistyped reports a name and password in a value that is no address with a
+// host: a ":" with an "@" after it, unless the value is a path. In an address
+// that names a host, all that follows its first "," or space is read the same
+// way, as a second address whose password may hold either.
 func isMistyped(value string) bool {
-	value = strings.TrimPrefix(strings.TrimPrefix(value, "local:"), "github:")
-	head, _, _ := strings.Cut(value, "://")
+	value = strings.TrimSpace(value)
+	for _, prefix := range []string{"local:", "github:", "file://"} {
+		value = strings.TrimPrefix(value, prefix)
+	}
+	if named.MatchString(value) {
+		second := strings.IndexFunc(value, isBetweenAddresses)
+		return second >= 0 && hasNameAndPassword(value[second:])
+	}
 
-	return !drive.MatchString(head) && mistyped.MatchString(head)
+	return !isPath(value) && hasNameAndPassword(value)
+}
+
+func isBetweenAddresses(r rune) bool {
+	return r == ',' || unicode.IsSpace(r)
+}
+
+func hasNameAndPassword(value string) bool {
+	_, after, found := strings.Cut(value, ":")
+	return found && strings.Contains(after, "@")
+}
+
+// isPath reports a value written as a path, where a ":" and an "@" are parts of
+// names: one with a drive letter, one that starts with ".", "..", or "~", and
+// one that starts with "/" and whose first name holds no name and password.
+func isPath(value string) bool {
+	if drive.MatchString(value) {
+		return true
+	}
+	for _, start := range []string{"./", "../", `.\`, `..\`, "~"} {
+		if strings.HasPrefix(value, start) {
+			return true
+		}
+	}
+	rooted, found := strings.CutPrefix(value, "/")
+	first, _, _ := strings.Cut(rooted, "/")
+
+	return found && !strings.HasPrefix(rooted, "/") && !hasNameAndPassword(first)
 }

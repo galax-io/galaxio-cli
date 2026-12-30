@@ -1095,6 +1095,29 @@ func TestLoadRegistryWrapsDecodeErrors(t *testing.T) {
 	}
 }
 
+func TestLoadRegistryDecodeErrorQuotesNothingOfAManifestThatMayHoldAPassword(t *testing.T) {
+	for name, value := range map[string]string{
+		"at sign":         "ci:s3cret@host/pack.yaml",
+		"encoded at sign": "ci:s3cret%40host/pack.yaml",
+		"backtick":        "\"a`ci:s3cret@host\"",
+		"duplicate key":   `{"ci:s3cret@host": 1, "ci:s3cret@host": 2}`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			root := t.TempDir()
+			writeFile(t, root, registryFileName, "apiVersion: galaxio.io/v1\nkind: TemplateRegistry\npacks:\n  - "+value+"\n")
+
+			_, err := SourceFetcher{}.LoadRegistry(context.Background(), root)
+
+			if err == nil || !strings.Contains(err.Error(), "line 4") {
+				t.Fatalf("LoadRegistry() error = %v, want the line of the mistake", err)
+			}
+			if strings.Contains(err.Error(), "ci:") {
+				t.Errorf("LoadRegistry() error quotes the value: %v", err)
+			}
+		})
+	}
+}
+
 func TestLoadPackWrapsMissingManifest(t *testing.T) {
 	root := t.TempDir()
 

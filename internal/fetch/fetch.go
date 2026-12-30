@@ -52,20 +52,6 @@ func (e timeoutError) Error() string {
 
 func (e timeoutError) Unwrap() error { return e.err }
 
-// hiddenCauseError stands for the failure of a request whose address may hold
-// a password past its host, because the failure names that host.
-type hiddenCauseError struct {
-	address string
-	err     error
-}
-
-func (e hiddenCauseError) Error() string {
-	return fmt.Sprintf(`GET %s: request failed; the reason is not shown, because an "@" after the host `+
-		`may be part of a password (write it as %%40 to see the reason)`, e.address)
-}
-
-func (e hiddenCauseError) Unwrap() error { return e.err }
-
 // Get returns the body of the request, whole or not at all. A nil client is
 // http.DefaultClient. A user and password written in the address are sent and
 // never named in an error.
@@ -81,7 +67,7 @@ func get(ctx context.Context, client *http.Client, request Request, limit int64)
 	defer cancel()
 
 	secret := credentials(request.URL)
-	if splitsPassword(secret) {
+	if isSplit(secret) {
 		return nil, invalidAddress(request.URL)
 	}
 	req, err := http.NewRequestWithContext(limited, http.MethodGet, request.URL, nil)
@@ -97,9 +83,6 @@ func get(ctx context.Context, client *http.Client, request Request, limit int64)
 		var failed *url.Error
 		if errors.As(err, &failed) {
 			failed.URL = failedAddress(failed.URL, secret, request.URL)
-		}
-		if mayReachPastHost(secret) {
-			err = hiddenCauseError{address: request.URL, err: err}
 		}
 		return nil, request.explain(ctx, limited, err)
 	}

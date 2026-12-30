@@ -77,14 +77,15 @@ func TestAnErrorKeepsAnAtSignOfTheAddressPath(t *testing.T) {
 	}
 }
 
-func TestTemplateListReadsARegistryWithAPasswordAndAnAtSignInItsPath(t *testing.T) {
+func TestARegistryWithAPasswordTakesAnAtSignInItsPathOnlyEncoded(t *testing.T) {
 	registryRoot, _ := writeRenderableTemplateCatalogFixture(t)
-	files := http.StripPrefix("/org/repo@main/", http.FileServer(http.Dir(registryRoot)))
+	files := http.FileServer(http.Dir(registryRoot))
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if user, password, ok := r.BasicAuth(); !ok || user != "ci" || password != "s3cret" {
 			w.WriteHeader(http.StatusUnauthorized)
 			return
 		}
+		r.URL.Path, r.URL.RawPath = strings.TrimPrefix(r.URL.Path, "/org/repo@main"), ""
 		files.ServeHTTP(w, r)
 	}))
 	t.Cleanup(server.Close)
@@ -92,11 +93,14 @@ func TestTemplateListReadsARegistryWithAPasswordAndAnAtSignInItsPath(t *testing.
 
 	code, _, stderr := runCLI("template", "list", "--registry", address, "--verbose")
 
-	if code != exitOK {
-		t.Fatalf("exit %d, stderr %q", code, stderr)
+	if code != exitUsage || !strings.Contains(stderr, fetch.HowToWritePassword) || strings.Contains(stderr, "s3cret") {
+		t.Errorf("exit %d, stderr %q; want the address refused with the way to write it", code, stderr)
 	}
-	if !strings.Contains(stderr, "(address with a password)") || strings.Contains(stderr, "s3cret") {
-		t.Errorf("stderr %q; want the address hidden", stderr)
+
+	code, _, stderr = runCLI("template", "list", "--registry", strings.Replace(address, "repo@main", "repo%40main", 1), "--verbose")
+
+	if code != exitOK || strings.Contains(stderr, "s3cret") {
+		t.Errorf("exit %d, stderr %q; want the registry read and the password not shown", code, stderr)
 	}
 }
 
@@ -267,7 +271,6 @@ func TestAnAddressWithAPasswordWhereNoneIsTakenIsRefusedUnrepeated(t *testing.T)
 		{name: "as a setting without a key", args: []string{"template", "init", "a/b", "--set", address}},
 		{name: "as the registry of a command without one", args: []string{"report", "gatling", "-o", "--registry", "http://ci:s3c//ret@host/run"}},
 		{name: "as a registry after the end of flags", args: []string{"report", "gatling", "--", "--registry=http://ci:s3c//ret@host/run"}},
-		{name: "after shell completion", args: []string{"__complete", "report", "gatling", address}},
 	}
 
 	for _, tt := range tests {
@@ -322,13 +325,17 @@ func TestAnAddressWithAPasswordIsReadWhereOneIsTaken(t *testing.T) {
 func TestTemplateListKeepsApartPacksWhoseMaskedAddressesAreAlike(t *testing.T) {
 	var server *httptest.Server
 	server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		host := strings.Replace(server.URL, "http://", "http://ci:s3cret@", 1)
-		manifests := map[string]string{
-			"/galaxio-registry.yaml": "apiVersion: galaxio.io/v1\nkind: TemplateRegistry\npacks:\n  - name: a\n    source: " + host + "/a@v1/pack.yaml\n  - name: b\n    source: " + host + "/b@v1/pack.yaml\n",
-			"/a@v1/pack.yaml":        "apiVersion: galaxio.io/v1\nkind: TemplatePack\nname: soon\nversion: \"1.0.0\"\ntemplates:\n  - name: first\n",
-			"/b@v1/pack.yaml":        "apiVersion: galaxio.io/v1\nkind: TemplatePack\nname: soon\nversion: \"1.0.0\"\ntemplates:\n  - name: second\n",
+		user, _, _ := r.BasicAuth()
+		source := func(name string) string {
+			return strings.Replace(server.URL, "http://", "http://"+name+":s3cret@", 1) + "/pack.yaml"
 		}
-		_, _ = io.WriteString(w, manifests[r.URL.Path])
+		if r.URL.Path == "/galaxio-registry.yaml" {
+			_, _ = io.WriteString(w, "apiVersion: galaxio.io/v1\nkind: TemplateRegistry\npacks:\n  - name: a\n    source: "+
+				source("first")+"\n  - name: b\n    source: "+source("second")+"\n")
+			return
+		}
+		_, _ = io.WriteString(w, "apiVersion: galaxio.io/v1\nkind: TemplatePack\nname: soon\nversion: \"1.0.0\"\n"+
+			"templates:\n  - name: "+user+"\n")
 	}))
 	t.Cleanup(server.Close)
 
@@ -336,6 +343,14 @@ func TestTemplateListKeepsApartPacksWhoseMaskedAddressesAreAlike(t *testing.T) {
 
 	if code != exitOK || strings.Count(stdout, "Pack: soon\n") != 2 || strings.Contains(stdout, "s3cret") {
 		t.Errorf("exit %d, stdout %q, stderr %q; want two packs and no password", code, stdout, stderr)
+	}
+}
+
+func TestShellCompletionOfALineWithAPasswordStillAnswers(t *testing.T) {
+	code, stdout, stderr := runCLI("__complete", "doctor", "--registry", "http://ci:s3cret@host/r.yaml", "--")
+
+	if code != exitOK || !strings.Contains(stdout, "--output") || strings.Contains(stdout+stderr, "s3cret") {
+		t.Errorf("exit %d, stdout %q, stderr %q; want completions and no password", code, stdout, stderr)
 	}
 }
 

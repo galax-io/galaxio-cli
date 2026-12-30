@@ -77,7 +77,8 @@ func buildRootCommand(opts *globalOptions) *cobra.Command {
 		},
 		PersistentPreRunE: func(cmd *cobra.Command, args []string) error {
 			opts.isChecked = true
-			if err := refuseMisplacedPassword(cmd, args); err != nil {
+			isCompletion := cmd.Name() == cobra.ShellCompRequestCmd
+			if err := refuseMisplacedPassword(cmd, args); err != nil && !isCompletion {
 				return err
 			}
 			if opts.verbose && opts.quiet {
@@ -222,7 +223,8 @@ func refuseMisplacedPassword(cmd *cobra.Command, args []string) error {
 
 func refusedPassword(place string) error {
 	return UsageError{Err: fmt.Errorf("%s holds an address with a password, which is taken only as one "+
-		`"http://" or "https://" address by --registry and "template validate", and in a --set Key=Value`, place)}
+		`"http://" or "https://" address by --registry and "template validate", and in a --set Key=Value; %s`,
+		place, fetch.HowToWritePassword)}
 }
 
 // isMisplaced reports a flag whose value holds a password it may not.

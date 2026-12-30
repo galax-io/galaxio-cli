@@ -33,6 +33,15 @@ var passwordForms = map[string]string{
 	"encoded slash in a user":      "http://" + matrixSecret + "%2Fx:pw@127.0.0.1:1",
 	"encoded slash in github":      "github:o/r/http://" + matrixSecret + "%2Fx@127.0.0.1:1",
 	"no scheme, slash in password": "ci:ab/" + matrixSecret + "@127.0.0.1:1",
+
+	"scheme without its colon": "http//ci:" + matrixSecret + "@127.0.0.1:1",
+	"one slash too many":       "http:///ci:" + matrixSecret + "@127.0.0.1:1",
+	"empty password":           matrixSecret + ":@127.0.0.1:1",
+	"leading space":            " ci:" + matrixSecret + "@127.0.0.1:1",
+	"after a comma":            "http://127.0.0.1:1/a,ci:" + matrixSecret + "@127.0.0.1:1",
+	"at sign and slash":        "http://ci:P@127.0.0.1:1/" + matrixSecret + "@127.0.0.1:1",
+	"backslash in github":      `github:\ci:` + matrixSecret + "@127.0.0.1:1",
+	"encoded scheme and slash": "github:o/r/http%3A%2F%2F" + matrixSecret + "%2Fx@127.0.0.1:1",
 }
 
 // commandLines are the places of command the value can be typed in: an
@@ -42,6 +51,9 @@ func commandLines(command *cobra.Command, value string) [][]string {
 	path := strings.Fields(command.CommandPath())[1:]
 	lines := [][]string{
 		{value},
+		{"a/b", value},
+		{"a/b", "--registry", value},
+		{"a/b", "--destination", value},
 		{"--", value},
 		{"--nope=" + value},
 		{"--nope", value},

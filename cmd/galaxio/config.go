@@ -1,12 +1,12 @@
 package main
 
 import (
-	"bytes"
 	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
 
+	"github.com/galax-io/galaxio-cli/internal/fetch"
 	"github.com/galax-io/galaxio-cli/internal/templatecatalog"
 	"gopkg.in/yaml.v3"
 )
@@ -47,8 +47,7 @@ func loadConfig() (config, error) {
 
 	var cfg config
 	if err := yaml.Unmarshal(payload, &cfg); err != nil {
-		mayQuoteAPassword := bytes.ContainsRune(payload, '@')
-		if mayQuoteAPassword {
+		if fetch.MayHoldPassword(payload) {
 			return config{}, fmt.Errorf("decode %s: not a valid configuration file; "+
 				"its text is not shown, as it may hold a password", path)
 		}
