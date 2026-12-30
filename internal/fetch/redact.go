@@ -23,6 +23,8 @@ var (
 	named = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9+.-]*://[^/?#\s]`)
 	// drive is the start of a Windows path.
 	drive = regexp.MustCompile(`^[A-Za-z]:[/\\]`)
+	// flagLike is the start of a flag.
+	flagLike = regexp.MustCompile(`^--?[A-Za-z]`)
 	// longFlag is a flag with its "=".
 	longFlag = regexp.MustCompile(`^--[A-Za-z][A-Za-z0-9-]*=`)
 )
@@ -164,9 +166,9 @@ var (
 )
 
 // MayHoldPassword reports a document that may quote a password: one with an
-// "@", also percent-encoded.
+// "@", also percent-encoded, or with a backslash, which may escape one.
 func MayHoldPassword(document []byte) bool {
-	return bytes.ContainsRune(document, '@') || bytes.Contains(document, []byte("%40"))
+	return bytes.ContainsAny(document, `@\`) || bytes.Contains(document, []byte("%40"))
 }
 
 // HoldsPassword reports text with a name and password of an address, as
@@ -179,7 +181,7 @@ func HoldsPassword(text string) bool {
 }
 
 func holds(text string) bool {
-	for strings.HasPrefix(text, "-") {
+	for flagLike.MatchString(text) {
 		text = flagValue(text)
 	}
 	_, rest, found := strings.Cut(text, "://")
@@ -213,15 +215,38 @@ func flagValue(flag string) string {
 // way, as a second address whose password may hold either.
 func isMistyped(value string) bool {
 	value = strings.TrimSpace(value)
-	for _, prefix := range []string{"local:", "github:", "file://"} {
+	for _, prefix := range []string{"local:", "file://"} {
 		value = strings.TrimPrefix(value, prefix)
 	}
+	location, isRepository := strings.CutPrefix(value, "github:")
+	if isRepository {
+		return isMistypedRepository(location)
+	}
 	if named.MatchString(value) {
-		second := strings.IndexFunc(value, isBetweenAddresses)
-		return second >= 0 && hasNameAndPassword(value[second:])
+		return hasSecondAddress(value)
 	}
 
 	return !isPath(value) && hasNameAndPassword(value)
+}
+
+// isMistypedRepository reports, in what follows "github:", which is no file
+// path, a name and password or a token written in front of the owner. No owner
+// holds an "@".
+func isMistypedRepository(location string) bool {
+	location = strings.TrimLeft(location, "/")
+	if named.MatchString(location) {
+		return hasSecondAddress(location)
+	}
+	owner, _, _ := strings.Cut(location, "/")
+
+	return strings.Contains(owner, "@") || hasNameAndPassword(location)
+}
+
+// hasSecondAddress reports a name and password in what follows the first "," or
+// space of an address.
+func hasSecondAddress(address string) bool {
+	second := strings.IndexFunc(address, isBetweenAddresses)
+	return second >= 0 && hasNameAndPassword(address[second:])
 }
 
 func isBetweenAddresses(r rune) bool {
@@ -235,7 +260,8 @@ func hasNameAndPassword(value string) bool {
 
 // isPath reports a value written as a path, where a ":" and an "@" are parts of
 // names: one with a drive letter, one that starts with ".", "..", or "~", and
-// one that starts with "/" and whose first name holds no name and password.
+// one that starts with "/" or two backslashes and whose first name holds no
+// name and password.
 func isPath(value string) bool {
 	if drive.MatchString(value) {
 		return true
@@ -244,6 +270,10 @@ func isPath(value string) bool {
 		if strings.HasPrefix(value, start) {
 			return true
 		}
+	}
+	if share, found := strings.CutPrefix(value, `\\`); found {
+		server, _, _ := strings.Cut(share, `\`)
+		return !hasNameAndPassword(server)
 	}
 	rooted, found := strings.CutPrefix(value, "/")
 	first, _, _ := strings.Cut(rooted, "/")

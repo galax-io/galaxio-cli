@@ -267,6 +267,9 @@ func TestAnAddressWithAPasswordWhereNoneIsTakenIsRefusedUnrepeated(t *testing.T)
 		{name: "percent-encoded", args: []string{"report", "gatling", "http%3A%2F%2Fci:s3cret@host"}},
 		{name: "as a destination", args: []string{"template", "init", "a/b", "-dhttp://ci:s3c//ret@host/out"}},
 		{name: "as a repository", args: []string{"update", "--repo", "http://ci:s3c ret@host", "--dry-run"}},
+		{name: "as a token in front of a repository", args: []string{"update", "--repo", "s3cToken@owner/repo", "--dry-run"}},
+		{name: "as a token in front of a github source", args: []string{"template", "configure", "--registry", "github:s3cToken@owner/repo"}},
+		{name: "as a password after a slash in github", args: []string{"doctor", "--registry", "github:/owner/ci:s3cret@host"}},
 		{name: "as a version", args: []string{"update", "--version", "http://ci:s3c ret@host", "--dry-run"}},
 		{name: "as a setting without a key", args: []string{"template", "init", "a/b", "--set", address}},
 		{name: "as the registry of a command without one", args: []string{"report", "gatling", "-o", "--registry", "http://ci:s3c//ret@host/run"}},
@@ -294,13 +297,14 @@ func TestAnAddressWithAPasswordWhereNoneIsTakenIsRefusedUnrepeated(t *testing.T)
 func TestAnAddressWithAPasswordIsReadWhereOneIsTaken(t *testing.T) {
 	address := "http://ci:s3cret@127.0.0.1:1/galaxio-registry.yaml"
 	spec := filepath.Join(t.TempDir(), "openapi.yaml")
+	writeTestFile(t, filepath.Dir(spec), "openapi.yaml", "openapi: 3.0.0\ninfo:\n  title: t\n  version: \"1\"\npaths:\n  /a:\n    get:\n      responses:\n        \"200\":\n          description: ok\n")
 	tests := []struct {
 		name string
 		args []string
 	}{
 		{name: "registry", args: []string{"doctor", "--registry", address}},
 		{name: "registry with an equals sign", args: []string{"doctor", "--registry=" + address}},
-		{name: "registry of generate", args: []string{"generate", "swagger", "--from", spec, "--init", "--registry", address}},
+		{name: "registry of generate", args: []string{"generate", "swagger", "--from", spec, "--dest", filepath.Join(t.TempDir(), "out"), "--init", "--registry", address}},
 		{name: "pack to validate", args: []string{"--verbose", "template", "validate", address}},
 		{name: "setting", args: []string{"template", "init", "a/b", "--registry", address, "--set", "BaseUrl=" + address}},
 		{name: "setting with an equals sign", args: []string{"template", "init", "a/b", "--registry", address, "--set=BaseUrl=" + address}},
@@ -314,6 +318,9 @@ func TestAnAddressWithAPasswordIsReadWhereOneIsTaken(t *testing.T) {
 
 			if code == exitOK || strings.Contains(stderr, "holds an address with a password") {
 				t.Errorf("exit %d, stderr %q; want the address taken", code, stderr)
+			}
+			if !strings.Contains(stderr, "127.0.0.1:1") {
+				t.Errorf("stderr %q; want the address reached", stderr)
 			}
 			if strings.Contains(stdout+stderr, "s3cret") {
 				t.Errorf("stdout %q, stderr %q; want no password", stdout, stderr)
@@ -351,6 +358,28 @@ func TestShellCompletionOfALineWithAPasswordStillAnswers(t *testing.T) {
 
 	if code != exitOK || !strings.Contains(stdout, "--output") || strings.Contains(stdout+stderr, "s3cret") {
 		t.Errorf("exit %d, stdout %q, stderr %q; want completions and no password", code, stdout, stderr)
+	}
+}
+
+func TestShellCompletionOfALineItCannotParseRepeatsNoPassword(t *testing.T) {
+	for _, request := range []string{"__complete", "__completeNoDesc"} {
+		t.Run(request, func(t *testing.T) {
+			debug := filepath.Join(t.TempDir(), "completion.log")
+			t.Setenv("BASH_COMP_DEBUG_FILE", debug)
+
+			code, stdout, stderr := runCLI(request, "doctor", "--registry", "http://ci:s3cret@host/r.yaml", "--unknown", "")
+
+			written, err := os.ReadFile(debug)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if code != exitOK || !strings.Contains(string(written), "unknown flag") {
+				t.Errorf("exit %d, log %q; want the line refused by the flag parser", code, written)
+			}
+			if strings.Contains(stdout+stderr+string(written), "s3cret") {
+				t.Errorf("stdout %q, stderr %q, log %q; want no password", stdout, stderr, written)
+			}
+		})
 	}
 }
 

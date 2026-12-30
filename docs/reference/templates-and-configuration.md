@@ -15,7 +15,7 @@ For step-by-step usage, see [How to scaffold and manage templates](../how-to/sca
 
 A user and password written in a source are not printed: results show `***@` in their place, errors and `--verbose` leave them out, and an address they are not taken out of is shown as `(address with a password)`. A password is taken in one `http://` or `https://` address, by `--registry` and `template validate`, and in a `--set Key=Value`. A command line with a password anywhere else, or written another way there (no scheme, `github:`, `local:`, percent-encoded, two addresses), is refused before the command runs and is not repeated (exit code 2). In such an address, write `/`, `?` and `#` in a name or password as `%2F`, `%3F` and `%23`, and write an `@` after the host as `%40`.
 
-What counts as a password: the `name:password@` of an address, and any other value with a `:` and later an `@`. Not counted: the path of an `http://`, `https://` or other `scheme://host` address without a space or comma, and a file path that starts with `/`, `./`, `../`, `~` or a drive letter. A token or a name without a `:` reads as part of a host or a path, as in any URL.
+What counts as a password: the `name:password@` of an address, and any other value with a `:` and later an `@`. Not counted: the path of an `http://`, `https://` or other `scheme://host` address without a space or comma, and a file path that starts with `/`, `./`, `../`, `~`, `\\` or a drive letter. In `github:` and in `update --repo` an `@` in front of the owner is a token and is refused too. Elsewhere a token or a name without a `:` reads as part of a host or a path, as in any URL.
 
 ### Schema
 

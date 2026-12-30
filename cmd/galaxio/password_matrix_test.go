@@ -2,6 +2,7 @@ package main
 
 import (
 	"io/fs"
+	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -84,12 +85,13 @@ func commandLines(command *cobra.Command, value string) [][]string {
 	command.LocalFlags().VisitAll(add)
 	command.InheritedFlags().VisitAll(add)
 
-	full := make([][]string, 0, 3*len(lines))
+	full := make([][]string, 0, 4*len(lines))
 	for _, line := range lines {
 		base := append(append([]string{}, path...), line...)
 		full = append(full, base,
 			append([]string{"--verbose"}, base...),
 			append([]string{cobra.ShellCompRequestCmd}, base...),
+			append(append([]string{cobra.ShellCompRequestCmd}, base...), ""),
 		)
 	}
 
@@ -112,6 +114,8 @@ func TestNoCommandLineShowsAPassword(t *testing.T) {
 			t.Chdir(dir)
 			t.Setenv("HOME", dir)
 			t.Setenv(configEnv, filepath.Join(dir, "config.yaml"))
+			debug := filepath.Join(dir, "completion.log")
+			t.Setenv("BASH_COMP_DEBUG_FILE", debug)
 			leaks := 0
 
 			for _, command := range everyCommand(newRootCommand()) {
@@ -124,7 +128,15 @@ func TestNoCommandLineShowsAPassword(t *testing.T) {
 				}
 			}
 
-			err := filepath.WalkDir(dir, func(path string, _ fs.DirEntry, err error) error {
+			written, err := os.ReadFile(debug)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if strings.Contains(string(written), matrixSecret) {
+				t.Error("the completion log shows the password")
+			}
+
+			err = filepath.WalkDir(dir, func(path string, _ fs.DirEntry, err error) error {
 				if strings.Contains(path, matrixSecret) {
 					t.Errorf("a file name holds the password: %s", path)
 				}
@@ -147,7 +159,7 @@ func TestNoStoredOrListedAddressShowsAPassword(t *testing.T) {
 		{"template", "list", "-o", "json"},
 		{"template", "init", "a/b"},
 		{"template", "configure", "--show"},
-		{"generate", "swagger", "--from", "openapi.yaml", "--init"},
+		{"generate", "swagger", "--from", "openapi.yaml", "--dest", "out", "--init"},
 	}
 	spec := "openapi: 3.0.0\ninfo:\n  title: t\n  version: \"1\"\npaths:\n  /a:\n    get:\n      responses:\n        \"200\":\n          description: ok\n"
 

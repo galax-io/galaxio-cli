@@ -1101,6 +1101,7 @@ func TestLoadRegistryDecodeErrorQuotesNothingOfAManifestThatMayHoldAPassword(t *
 		"encoded at sign": "ci:s3cret%40host/pack.yaml",
 		"backtick":        "\"a`ci:s3cret@host\"",
 		"duplicate key":   `{"ci:s3cret@host": 1, "ci:s3cret@host": 2}`,
+		"escaped at sign": "\"ci:s3cret\\x40host\"",
 	} {
 		t.Run(name, func(t *testing.T) {
 			root := t.TempDir()

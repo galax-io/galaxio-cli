@@ -6,7 +6,6 @@ import (
 	"os"
 	"path/filepath"
 
-	"github.com/galax-io/galaxio-cli/internal/fetch"
 	"github.com/galax-io/galaxio-cli/internal/templatecatalog"
 	"gopkg.in/yaml.v3"
 )
@@ -46,11 +45,7 @@ func loadConfig() (config, error) {
 	}
 
 	var cfg config
-	if err := yaml.Unmarshal(payload, &cfg); err != nil {
-		if fetch.MayHoldPassword(payload) {
-			return config{}, fmt.Errorf("decode %s: not a valid configuration file; "+
-				"its text is not shown, as it may hold a password", path)
-		}
+	if err := templatecatalog.Decode(payload, &cfg); err != nil {
 		return config{}, fmt.Errorf("decode %s: %w", path, err)
 	}
 	return cfg, nil

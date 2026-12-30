@@ -77,8 +77,7 @@ func buildRootCommand(opts *globalOptions) *cobra.Command {
 		},
 		PersistentPreRunE: func(cmd *cobra.Command, args []string) error {
 			opts.isChecked = true
-			isCompletion := cmd.Name() == cobra.ShellCompRequestCmd
-			if err := refuseMisplacedPassword(cmd, args); err != nil && !isCompletion {
+			if err := refuseMisplacedPassword(cmd, args); err != nil {
 				return err
 			}
 			if opts.verbose && opts.quiet {
@@ -232,6 +231,9 @@ func isMisplaced(flag *pflag.Flag) bool {
 	if flag.Name == "registry" {
 		return !fetch.Accepts(flag.Value.String())
 	}
+	if flag.Name == "repo" {
+		return fetch.HoldsPassword("github:" + flag.Value.String())
+	}
 	if settings, ok := flag.Value.(pflag.SliceValue); ok && flag.Name == "set" {
 		return slices.ContainsFunc(settings.GetSlice(), isMisplacedSetting)
 	}
@@ -257,6 +259,9 @@ func isMisplacedSetting(setting string) bool {
 func runCommand(ctx context.Context, args []string, stdout io.Writer, stderr io.Writer) error {
 	opts := &globalOptions{}
 	cmd := buildRootCommand(opts)
+	if isCompletionRequest(args) {
+		args = withoutPasswords(args)
+	}
 	cmd.SetArgs(args)
 	cmd.SetOut(stdout)
 	cmd.SetErr(stderr)
@@ -268,6 +273,26 @@ func runCommand(ctx context.Context, args []string, stdout io.Writer, stderr io.
 	}
 
 	return typedError(err)
+}
+
+// isCompletionRequest reports the arguments a shell completion script runs the
+// command with.
+func isCompletionRequest(args []string) bool {
+	return len(args) > 0 && (args[0] == cobra.ShellCompRequestCmd || args[0] == cobra.ShellCompNoDescRequestCmd)
+}
+
+// withoutPasswords gives args with a word in place of each one that holds a
+// password: completion needs none of them, and cobra repeats a line it cannot
+// parse, past the writers it was given.
+func withoutPasswords(args []string) []string {
+	safe := slices.Clone(args)
+	for i, arg := range safe {
+		if fetch.HoldsPassword(arg) {
+			safe[i] = "hidden"
+		}
+	}
+
+	return safe
 }
 
 func buildVersionString() string {
