@@ -31,12 +31,14 @@ func newDoctorCommand() *cobra.Command {
 				return err
 			}
 
+			shown := fetch.Mask(registrySource)
+
 			return writeStatus(cmd, output, doctorOutput{
-				Registry:        registrySource,
+				Registry:        shown,
 				Status:          "ok",
 				TemplateEntries: len(templates),
 			}, func(w io.Writer) error {
-				_, err := fmt.Fprintf(w, "OK template registry: %s\nOK template entries: %d\n", registrySource, len(templates))
+				_, err := fmt.Fprintf(w, "OK template registry: %s\nOK template entries: %d\n", shown, len(templates))
 				return err
 			})
 		},

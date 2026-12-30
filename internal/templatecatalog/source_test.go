@@ -477,3 +477,21 @@ func TestLoadRegistryRefusesAnAddressWithAPasswordInsteadOfReadingItAsAPath(t *t
 		})
 	}
 }
+
+func TestParseSourceRefusesAPasswordBehindAGitHubPrefix(t *testing.T) {
+	t.Parallel()
+	for _, raw := range []string{
+		"github:http://ci:s3cret@host/owner/repo",
+		"github:https://ci:s3c ret@host/owner/repo",
+		"github:http://s3ctoken@host/owner/repo#main",
+		"github:owner/repo/http://a/b#http://ci:s3c%41ret@host",
+		"github:owner/repo/http%3A%2F%2Fci:s3cret@host",
+		"local:/x/http://a/b/http://ci:s3cret@host",
+	} {
+		_, err := (SourceFetcher{}).parseSource(raw)
+
+		if err == nil || strings.Contains(err.Error(), "s3c") {
+			t.Errorf("parseSource(%q) error = %v; want a refusal without the password", raw, err)
+		}
+	}
+}

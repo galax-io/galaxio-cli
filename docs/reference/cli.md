@@ -383,6 +383,8 @@ galaxio template configure [flags]
 
 Positional arguments are not accepted. There is no `-o` flag on this command.
 
+The saved file is readable by its owner only, and a user and password in the address are printed as `***@`: see [the configuration file](templates-and-configuration.md#cli-configuration-file).
+
 **Output**
 
 ```text

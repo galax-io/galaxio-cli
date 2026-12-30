@@ -7,15 +7,22 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"slices"
 	"strings"
 
+	"github.com/galax-io/galaxio-cli/internal/fetch"
 	"github.com/spf13/cobra"
+	"github.com/spf13/pflag"
 )
 
 type globalOptions struct {
 	noColor bool
 	verbose bool
 	quiet   bool
+	// isChecked is set once the parsed command line reaches the check for a
+	// misplaced password. An error of cobra from before that repeats what was
+	// typed unchecked.
+	isChecked bool
 }
 
 type contextKey struct{}
@@ -48,8 +55,11 @@ func verboseLog(cmd *cobra.Command, format string, args ...any) {
 
 // newRootCommand builds the root command for the galaxio CLI.
 func newRootCommand() *cobra.Command {
-	opts := &globalOptions{}
+	return buildRootCommand(&globalOptions{})
+}
 
+// buildRootCommand builds the command tree with its global flags read into opts.
+func buildRootCommand(opts *globalOptions) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:           "galaxio",
 		Short:         "Enterprise command-line toolkit for Galaxio.",
@@ -66,6 +76,10 @@ func newRootCommand() *cobra.Command {
 			return cmd.Help()
 		},
 		PersistentPreRunE: func(cmd *cobra.Command, args []string) error {
+			opts.isChecked = true
+			if err := refuseMisplacedPassword(cmd, args); err != nil {
+				return err
+			}
 			if opts.verbose && opts.quiet {
 				return UsageError{Err: fmt.Errorf("--verbose and --quiet cannot be used together")}
 			}
@@ -168,10 +182,68 @@ func execute(args []string, stdout io.Writer, stderr io.Writer) int {
 func executeContext(ctx context.Context, args []string, stdout io.Writer, stderr io.Writer) int {
 	err := runCommand(ctx, args, stdout, stderr)
 	if err != nil {
-		_, _ = fmt.Fprintf(stderr, "Error: %s\n", err)
+		_, _ = fmt.Fprintf(stderr, "Error: %s\n", redactArgs(err.Error(), args))
 	}
 
 	return exitCode(err)
+}
+
+// redactArgs gives message without the user and password of any address among
+// args: an error of a command that takes an address may repeat it as typed.
+func redactArgs(message string, args []string) string {
+	for _, arg := range args {
+		message = fetch.Redact(message, arg)
+	}
+
+	return message
+}
+
+// refuseMisplacedPassword refuses a parsed command line with a password
+// anywhere but where one is taken: the value of --registry, a --set Key=Value
+// and the source of "template validate", and there only in an address that can
+// be read. It names the place and never what was typed there.
+func refuseMisplacedPassword(cmd *cobra.Command, args []string) error {
+	takesSource := cmd.CommandPath() == "galaxio template validate"
+	for _, arg := range args {
+		if takesSource && !fetch.Accepts(arg) || !takesSource && fetch.HoldsPassword(arg) {
+			return refusedPassword("an argument")
+		}
+	}
+
+	var err error
+	cmd.Flags().Visit(func(flag *pflag.Flag) {
+		if err == nil && isMisplaced(flag) {
+			err = refusedPassword("--" + flag.Name)
+		}
+	})
+
+	return err
+}
+
+func refusedPassword(place string) error {
+	return UsageError{Err: fmt.Errorf("%s holds an address with a password, which is taken only as one "+
+		`"http://" or "https://" address by --registry and "template validate", and in a --set Key=Value`, place)}
+}
+
+// isMisplaced reports a flag whose value holds a password it may not.
+func isMisplaced(flag *pflag.Flag) bool {
+	if flag.Name == "registry" {
+		return !fetch.Accepts(flag.Value.String())
+	}
+	if settings, ok := flag.Value.(pflag.SliceValue); ok && flag.Name == "set" {
+		return slices.ContainsFunc(settings.GetSlice(), isMisplacedSetting)
+	}
+
+	return fetch.HoldsPassword(flag.Value.String())
+}
+
+// isMisplacedSetting reports a setting with a password that is no Key=Value
+// with a plain key.
+func isMisplacedSetting(setting string) bool {
+	key, _, found := strings.Cut(setting, "=")
+	isPlainKey := found && key != "" && !strings.Contains(key, "://") && !fetch.HoldsPassword(key)
+
+	return !isPlainKey && fetch.HoldsPassword(setting)
 }
 
 // runCommand runs the command args name and returns its error, a UsageError or a
@@ -181,12 +253,19 @@ func executeContext(ctx context.Context, args []string, stdout io.Writer, stderr
 // fire and the only way to stop a multi-gigabyte read would be to kill the
 // process.
 func runCommand(ctx context.Context, args []string, stdout io.Writer, stderr io.Writer) error {
-	cmd := newRootCommand()
+	opts := &globalOptions{}
+	cmd := buildRootCommand(opts)
 	cmd.SetArgs(args)
 	cmd.SetOut(stdout)
 	cmd.SetErr(stderr)
 
-	return typedError(cmd.ExecuteContext(ctx))
+	err := cmd.ExecuteContext(ctx)
+	if err != nil && !opts.isChecked && slices.ContainsFunc(args, fetch.HoldsPassword) {
+		return UsageError{Err: errors.New("the command line is not valid; " +
+			"it holds an address with a password, so it is not repeated")}
+	}
+
+	return typedError(err)
 }
 
 func buildVersionString() string {

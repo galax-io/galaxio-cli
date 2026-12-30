@@ -11,6 +11,9 @@ For step-by-step usage, see [How to scaffold and manage templates](../how-to/sca
 - **Default path**: `~/.galaxio/config.yaml`
 - **Override**: `GALAXIO_CONFIG` environment variable.
 - **Behavior**: If the file does not exist, `galaxio` treats the configuration as empty and falls back to defaults.
+- **Permissions**: `template configure --registry` leaves the file closed to everyone but its owner (a file open to others becomes `0600`; Linux and macOS), as a registry address may hold a password. It fails on a file open to others that belongs to another user. The address is stored as written.
+
+A user and password written in a source are not printed: results show `***@` in their place, errors and `--verbose` leave them out, and a source they cannot be taken out of is shown as `(address with a password)`. Where the path also holds an `@`, `***@` takes the host and the path up to it too. A password is taken in one `http://` or `https://` address, by `--registry` and `template validate`, and in a `--set Key=Value`. A command line with a password anywhere else, or written another way there (no scheme, `github:`, `local:`, percent-encoded, two addresses), is refused before the command runs and is not repeated (exit code 2). A value that starts like `name:password@host` counts as a password.
 
 ### Schema
 

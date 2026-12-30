@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"slices"
 	"strings"
 	"text/tabwriter"
 
@@ -66,8 +67,12 @@ func newTemplateListCommand() *cobra.Command {
 				return err
 			}
 			verboseLog(cmd, "resolved %d template(s)", len(templates))
+			listed := slices.Clone(templates)
+			for i := range listed {
+				listed[i].Source = fetch.Mask(listed[i].Source)
+			}
 
-			return writeResult(cmd, output, templates, func(w io.Writer) error {
+			return writeResult(cmd, output, listed, func(w io.Writer) error {
 				return writeTemplateList(w, templates)
 			})
 		},
@@ -190,7 +195,7 @@ fails; use --overwrite to replace them without a question.`,
 				Template:    template.Name,
 				Version:     template.Version,
 				PackVersion: template.PackVersion,
-				Source:      template.Source,
+				Source:      fetch.Mask(template.Source),
 				Status:      templateInitStatusComingSoon,
 			}
 
@@ -288,11 +293,13 @@ func newTemplateValidateCommand() *cobra.Command {
 				return err
 			}
 
+			shown := fetch.Mask(source)
+
 			return writeStatus(cmd, output, templateValidateOutput{
-				Source: source,
+				Source: shown,
 				Status: "valid",
 			}, func(w io.Writer) error {
-				_, err := fmt.Fprintf(w, "Template pack %s is valid\n", source)
+				_, err := fmt.Fprintf(w, "Template pack %s is valid\n", shown)
 				return err
 			})
 		},
@@ -322,11 +329,13 @@ func printTemplateConfig(cmd *cobra.Command, override string) error {
 	if _, err := fmt.Fprintf(cmd.OutOrStdout(), "config: %s\n", path); err != nil {
 		return err
 	}
-	_, err = fmt.Fprintf(cmd.OutOrStdout(), "registry: %s\n", registry)
+	_, err = fmt.Fprintf(cmd.OutOrStdout(), "registry: %s\n", fetch.Mask(registry))
 	return err
 }
 
 func printTemplateInitResult(cmd *cobra.Command, result templatecatalog.RenderResult, output outputFormat) error {
+	result.Source = fetch.Mask(result.Source)
+
 	return writeStatus(cmd, output, result, func(w io.Writer) error {
 		_, err := fmt.Fprintf(w, "Rendered %s to %s (%d files)\n", result.Template, result.Destination, result.Files)
 		return err
@@ -408,7 +417,7 @@ func writeTemplateList(writer io.Writer, templates []templatecatalog.TemplateRef
 		if _, err := fmt.Fprintf(writer, "Pack version: %s\n", group.PackVersion); err != nil {
 			return err
 		}
-		if _, err := fmt.Fprintf(writer, "Source: %s\n", group.Source); err != nil {
+		if _, err := fmt.Fprintf(writer, "Source: %s\n", fetch.Mask(group.Source)); err != nil {
 			return err
 		}
 

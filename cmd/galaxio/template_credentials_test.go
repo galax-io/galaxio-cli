@@ -8,6 +8,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/galax-io/galaxio-cli/internal/fetch"
 )
 
 func TestNoErrorOrVerboseLineNamesThePasswordOfASource(t *testing.T) {
@@ -48,8 +50,12 @@ func TestNoErrorOrVerboseLineNamesThePasswordOfASource(t *testing.T) {
 			t.Run(name+"/"+command, func(t *testing.T) {
 				code, stdout, stderr := runCLI(append(args(source), "--verbose")...)
 
-				if code == exitOK || !strings.Contains(stderr, "[verbose]") {
-					t.Errorf("exit %d, stderr %q; want a verbose line and an error", code, stderr)
+				expected := "[verbose]"
+				if !fetch.Accepts(source) {
+					expected = "holds an address with a password"
+				}
+				if code == exitOK || !strings.Contains(stderr, expected) {
+					t.Errorf("exit %d, stderr %q; want %q and an error", code, stderr, expected)
 				}
 				if strings.Contains(stdout+stderr, "s3c") {
 					t.Errorf("stdout %q, stderr %q; want no password", stdout, stderr)
@@ -143,5 +149,252 @@ func TestTemplateInitDropsTheSpecialBitsOfATemplateFile(t *testing.T) {
 	}
 	if info.Mode()&(os.ModeSetuid|os.ModeSetgid) != 0 {
 		t.Errorf("mode %v; want no special bits", info.Mode())
+	}
+}
+
+// protectedRegistry serves a registry and its pack behind a password and gives
+// their addresses with it, and the host they are on.
+func protectedRegistry(t *testing.T) (registry string, pack string, host string) {
+	t.Helper()
+	server := httptest.NewUnstartedServer(nil)
+	host = server.Listener.Addr().String()
+	registry = "http://ci:s3cret@" + host + "/galaxio-registry.yaml"
+	pack = "http://ci:s3cret@" + host + "/galaxio-pack.yaml"
+	manifests := map[string]string{
+		"/galaxio-registry.yaml": "apiVersion: galaxio.io/v1\nkind: TemplateRegistry\npacks:\n  - name: soon\n    source: " + pack + "\n",
+		"/galaxio-pack.yaml":     "apiVersion: galaxio.io/v1\nkind: TemplatePack\nname: soon\nversion: \"1.0.0\"\ntemplates:\n  - name: service\n",
+	}
+	server.Config.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if user, password, ok := r.BasicAuth(); !ok || user != "ci" || password != "s3cret" {
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+		_, _ = io.WriteString(w, manifests[r.URL.Path])
+	})
+	server.Start()
+	t.Cleanup(server.Close)
+
+	return registry, pack, host
+}
+
+func TestASuccessfulCommandMasksThePasswordOfASource(t *testing.T) {
+	registry, pack, host := protectedRegistry(t)
+	maskedRegistry := "http://***@" + host + "/galaxio-registry.yaml"
+	maskedPack := "http://***@" + host + "/galaxio-pack.yaml"
+	tests := []struct {
+		name  string
+		args  []string
+		shown string
+	}{
+		{name: "doctor", args: []string{"doctor", "--registry", registry}, shown: "OK template registry: " + maskedRegistry + "\n"},
+		{name: "doctor json", args: []string{"doctor", "--registry", registry, "-o", "json"}, shown: `"registry":"` + maskedRegistry + `"`},
+		{name: "configure", args: []string{"template", "configure", "--registry", registry}, shown: "registry: " + maskedRegistry + "\n"},
+		{name: "list", args: []string{"template", "list", "--registry", registry}, shown: "Source: " + maskedPack + "\n"},
+		{name: "list json", args: []string{"template", "list", "--registry", registry, "-o", "json"}, shown: `"source":"` + maskedPack + `"`},
+		{name: "init json", args: []string{"template", "init", "soon/service", "--registry", registry, "-o", "json"}, shown: `"source":"` + maskedPack + `"`},
+		{name: "validate", args: []string{"template", "validate", pack}, shown: "Template pack " + maskedPack + " is valid\n"},
+		{name: "validate json", args: []string{"template", "validate", pack, "-o", "json"}, shown: `"source":"` + maskedPack + `"`},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Setenv(configEnv, filepath.Join(t.TempDir(), "config.yaml"))
+
+			code, stdout, stderr := runCLI(append(tt.args, "--verbose")...)
+
+			if code != exitOK || !strings.Contains(stdout, tt.shown) {
+				t.Errorf("exit %d, stdout %q, stderr %q; want %q", code, stdout, stderr, tt.shown)
+			}
+			if strings.Contains(stdout+stderr, "s3cret") || strings.Contains(stdout+stderr, "ci:") {
+				t.Errorf("stdout %q, stderr %q; want no name and no password", stdout, stderr)
+			}
+		})
+	}
+}
+
+func TestTemplateConfigureKeepsTheWholeAddressAndShowsItMasked(t *testing.T) {
+	registry, _, host := protectedRegistry(t)
+	masked := "http://***@" + host + "/galaxio-registry.yaml"
+	configFile := filepath.Join(t.TempDir(), "config.yaml")
+	t.Setenv(configEnv, configFile)
+
+	if code, _, stderr := runCLI("template", "configure", "--registry", registry); code != exitOK {
+		t.Fatalf("configure: exit %d, stderr %q", code, stderr)
+	}
+	saved, err := os.ReadFile(configFile)
+	if err != nil || !strings.Contains(string(saved), registry) {
+		t.Fatalf("saved %q, error %v; want the whole address", saved, err)
+	}
+	for _, args := range [][]string{{"template", "configure", "--show"}, {"doctor"}} {
+		code, stdout, stderr := runCLI(args...)
+
+		if code != exitOK || !strings.Contains(stdout, masked) || strings.Contains(stdout+stderr, "s3cret") {
+			t.Errorf("%v: exit %d, stdout %q, stderr %q; want %q and no password", args, code, stdout, stderr, masked)
+		}
+	}
+}
+
+func TestAnAddressWithAPasswordWhereNoneIsTakenIsRefusedUnrepeated(t *testing.T) {
+	address := "http://ci:s3cret@host/galaxio-registry.yaml"
+	broken := "http://ci:s3c=ret@host/r.yaml"
+	tests := []struct {
+		name string
+		args []string
+	}{
+		{name: "as a command", args: []string{address}},
+		{name: "after doctor", args: []string{"doctor", address}},
+		{name: "after list", args: []string{"template", "list", address}},
+		{name: "after configure", args: []string{"template", "configure", address}},
+		{name: "as a template", args: []string{"template", "init", address}},
+		{name: "as a help topic", args: []string{"help", address}},
+		{name: "as an output format", args: []string{"doctor", "-o", address}},
+		{name: "as a flag with its value", args: []string{"doctor", "--output=" + address}},
+		{name: "with a quote in the password", args: []string{"doctor", `http://ci:s3c"ret@host/r.yaml`}},
+		{name: "glued to a short flag", args: []string{"doctor", "-o" + broken}},
+		{name: "glued to a dash", args: []string{"doctor", "-" + broken}},
+		{name: "as an unknown flag", args: []string{"doctor", "--" + broken}},
+		{name: "after the end of flags", args: []string{"doctor", "--", "-o" + broken}},
+		{name: "as formats with a comma", args: []string{"report", "gatling", "-o", "http://ci:s3c,ret@host/r.yaml"}},
+		{name: "second in a list", args: []string{"report", "gatling", "-o", "http://a/b,http://ci:s3cret@host/r"}},
+		{name: "as percentile ranks", args: []string{"report", "gatling", "--percentiles", "http://a/b,http://ci:s3cret@host/r"}},
+		{name: "as bounds", args: []string{"report", "gatling", "--bounds", address}},
+		{name: "as a run", args: []string{"report", "gatling", "http://ci:s3c//ret@host/run"}},
+		{name: "as a run with parent segments", args: []string{"report", "gatling", "http://ci:s3c/../../s3cret/x@host/.."}},
+		{name: "percent-encoded", args: []string{"report", "gatling", "http%3A%2F%2Fci:s3cret@host"}},
+		{name: "as a destination", args: []string{"template", "init", "a/b", "-dhttp://ci:s3c//ret@host/out"}},
+		{name: "as a repository", args: []string{"update", "--repo", "http://ci:s3c ret@host", "--dry-run"}},
+		{name: "as a version", args: []string{"update", "--version", "http://ci:s3c ret@host", "--dry-run"}},
+		{name: "as a setting without a key", args: []string{"template", "init", "a/b", "--set", address}},
+		{name: "as the registry of a command without one", args: []string{"report", "gatling", "-o", "--registry", "http://ci:s3c//ret@host/run"}},
+		{name: "as a registry after the end of flags", args: []string{"report", "gatling", "--", "--registry=http://ci:s3c//ret@host/run"}},
+		{name: "after shell completion", args: []string{"__complete", "report", "gatling", address}},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Setenv(configEnv, filepath.Join(t.TempDir(), "config.yaml"))
+
+			code, stdout, stderr := runCLI(tt.args...)
+
+			if code != exitUsage || !strings.Contains(stderr, "holds an address with a password") {
+				t.Errorf("exit %d, stderr %q; want the argument refused", code, stderr)
+			}
+			for _, piece := range []string{"s3c", "ret@", "ci:"} {
+				if strings.Contains(stdout+stderr, piece) {
+					t.Errorf("stdout %q, stderr %q; want no %q", stdout, stderr, piece)
+				}
+			}
+		})
+	}
+}
+
+func TestAnAddressWithAPasswordIsReadWhereOneIsTaken(t *testing.T) {
+	address := "http://ci:s3cret@127.0.0.1:1/galaxio-registry.yaml"
+	spec := filepath.Join(t.TempDir(), "openapi.yaml")
+	tests := []struct {
+		name string
+		args []string
+	}{
+		{name: "registry", args: []string{"doctor", "--registry", address}},
+		{name: "registry with an equals sign", args: []string{"doctor", "--registry=" + address}},
+		{name: "registry of generate", args: []string{"generate", "swagger", "--from", spec, "--init", "--registry", address}},
+		{name: "pack to validate", args: []string{"--verbose", "template", "validate", address}},
+		{name: "setting", args: []string{"template", "init", "a/b", "--registry", address, "--set", "BaseUrl=" + address}},
+		{name: "setting with an equals sign", args: []string{"template", "init", "a/b", "--registry", address, "--set=BaseUrl=" + address}},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Setenv(configEnv, filepath.Join(t.TempDir(), "config.yaml"))
+
+			code, stdout, stderr := runCLI(tt.args...)
+
+			if code == exitOK || strings.Contains(stderr, "holds an address with a password") {
+				t.Errorf("exit %d, stderr %q; want the address taken", code, stderr)
+			}
+			if strings.Contains(stdout+stderr, "s3cret") {
+				t.Errorf("stdout %q, stderr %q; want no password", stdout, stderr)
+			}
+		})
+	}
+}
+
+func TestTemplateListKeepsApartPacksWhoseMaskedAddressesAreAlike(t *testing.T) {
+	var server *httptest.Server
+	server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		host := strings.Replace(server.URL, "http://", "http://ci:s3cret@", 1)
+		manifests := map[string]string{
+			"/galaxio-registry.yaml": "apiVersion: galaxio.io/v1\nkind: TemplateRegistry\npacks:\n  - name: a\n    source: " + host + "/a@v1/pack.yaml\n  - name: b\n    source: " + host + "/b@v1/pack.yaml\n",
+			"/a@v1/pack.yaml":        "apiVersion: galaxio.io/v1\nkind: TemplatePack\nname: soon\nversion: \"1.0.0\"\ntemplates:\n  - name: first\n",
+			"/b@v1/pack.yaml":        "apiVersion: galaxio.io/v1\nkind: TemplatePack\nname: soon\nversion: \"1.0.0\"\ntemplates:\n  - name: second\n",
+		}
+		_, _ = io.WriteString(w, manifests[r.URL.Path])
+	}))
+	t.Cleanup(server.Close)
+
+	code, stdout, stderr := runCLI("template", "list", "--registry", server.URL+"/galaxio-registry.yaml")
+
+	if code != exitOK || strings.Count(stdout, "Pack: soon\n") != 2 || strings.Contains(stdout, "s3cret") {
+		t.Errorf("exit %d, stdout %q, stderr %q; want two packs and no password", code, stdout, stderr)
+	}
+}
+
+func TestTemplateConfigureMasksAnAddressNothingIsRequestedFrom(t *testing.T) {
+	tests := []struct {
+		name    string
+		address string
+		shown   string
+	}{
+		{name: "a token alone", address: "http://s3cretToken@host/r.yaml", shown: "http://***@host/r.yaml"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Setenv(configEnv, filepath.Join(t.TempDir(), "config.yaml"))
+
+			code, stdout, stderr := runCLI("template", "configure", "--registry", tt.address)
+
+			if code != exitOK || !strings.Contains(stdout, "registry: "+tt.shown+"\n") || strings.Contains(stdout+stderr, "s3cret") {
+				t.Errorf("exit %d, stdout %q, stderr %q; want %q", code, stdout, stderr, tt.shown)
+			}
+		})
+	}
+}
+
+func TestTemplateValidateNeverNamesThePasswordBesideATemplatePath(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/galaxio-pack.yaml" {
+			w.WriteHeader(http.StatusNotFound)
+			return
+		}
+		_, _ = io.WriteString(w, "apiVersion: galaxio.io/v1\nkind: TemplatePack\nname: p\nversion: \"1.0.0\"\ntemplates:\n  - name: t\n    path: tpl\n")
+	}))
+	t.Cleanup(server.Close)
+	address := strings.Replace(server.URL, "http://", "http://ci:s3cret@", 1) + "/galaxio-pack.yaml"
+
+	code, stdout, stderr := runCLI("template", "validate", address, "--verbose")
+
+	if code == exitOK || !strings.Contains(stderr, "tpl") {
+		t.Errorf("exit %d, stderr %q; want an error about the template", code, stderr)
+	}
+	if strings.Contains(stdout+stderr, "s3cret") || strings.Contains(stdout+stderr, "ci:") {
+		t.Errorf("stdout %q, stderr %q; want no name and no password", stdout, stderr)
+	}
+}
+
+func TestGenerateInitNeverNamesThePasswordOfARegistry(t *testing.T) {
+	server := httptest.NewServer(http.NotFoundHandler())
+	t.Cleanup(server.Close)
+	address := strings.Replace(server.URL, "http://", "http://ci:s3cret@", 1) + "/galaxio-registry.yaml"
+	dir := t.TempDir()
+	writeTestFile(t, dir, "openapi.yaml", "openapi: 3.0.0\ninfo:\n  title: t\n  version: \"1\"\npaths:\n  /a:\n    get:\n      responses:\n        \"200\":\n          description: ok\n")
+
+	code, stdout, stderr := runCLI("generate", "swagger", "--from", filepath.Join(dir, "openapi.yaml"), "--dest", filepath.Join(dir, "out"), "--init", "--registry", address)
+
+	if code == exitOK || !strings.Contains(stderr, "galaxio-registry.yaml") {
+		t.Errorf("exit %d, stderr %q; want an error about the registry", code, stderr)
+	}
+	if strings.Contains(stdout+stderr, "s3cret") || strings.Contains(stdout+stderr, "ci:") {
+		t.Errorf("stdout %q, stderr %q; want no name and no password", stdout, stderr)
 	}
 }

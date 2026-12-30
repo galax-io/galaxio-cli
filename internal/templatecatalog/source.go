@@ -67,6 +67,10 @@ func (e hiddenDirError) Unwrap() error { return e.err }
 
 func (f SourceFetcher) parseSource(raw string) (source, error) {
 	switch {
+	case !fetch.Accepts(raw):
+		return nil, errors.New(`not a valid address: an address with a password is one "http://" or "https://" address`)
+	case strings.HasPrefix(raw, "http://") || strings.HasPrefix(raw, "https://"):
+		return urlSource{fetcher: f, url: raw}, nil
 	case strings.HasPrefix(raw, "github:"):
 		parsed, err := parseGitHubSource(strings.TrimPrefix(raw, "github:"))
 		if err != nil {
@@ -74,10 +78,6 @@ func (f SourceFetcher) parseSource(raw string) (source, error) {
 		}
 		parsed.fetcher = f
 		return parsed, nil
-	case strings.HasPrefix(raw, "http://") || strings.HasPrefix(raw, "https://"):
-		return urlSource{fetcher: f, url: raw}, nil
-	case fetch.WithoutCredentials(raw) != raw:
-		return nil, errors.New(`not a valid address: an address with a password starts with "http://" or "https://"`)
 	case strings.HasPrefix(raw, "local:"):
 		return localSource{prefix: "local:", dir: strings.TrimPrefix(raw, "local:")}, nil
 	default:
