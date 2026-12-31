@@ -378,13 +378,13 @@ func TestScanDoesNotAllocatePerRecord(t *testing.T) {
 		open      func(repeats int) func() io.Reader
 	}{
 		{
-			name: "text", few: 100, many: 400,
+			name: "text", few: 40, many: 400,
 			open: func(repeats int) func() io.Reader {
 				return func() io.Reader { return reporttest.Replay(header, body, repeats) }
 			},
 		},
 		{
-			name: "binary", few: 1000, many: 4000,
+			name: "binary", few: 400, many: 4000,
 			open: func(rounds int) func() io.Reader {
 				log := reporttest.BinaryLog(rounds)
 

@@ -23,6 +23,7 @@ func TestBinaryLog(t *testing.T) {
 	type record struct {
 		kind    model.ItemKind
 		outcome model.Outcome
+		user    model.UserEventKind
 	}
 
 	got := map[record]int{}
@@ -44,6 +45,8 @@ func TestBinaryLog(t *testing.T) {
 			read.outcome = item.Sample.Outcome
 		case model.ItemGroup:
 			read.outcome = item.Group.Outcome
+		case model.ItemUser:
+			read.user = item.User.Kind
 		}
 
 		got[read]++
@@ -54,7 +57,8 @@ func TestBinaryLog(t *testing.T) {
 		{kind: model.ItemSample, outcome: model.OutcomeFailure}: 4,
 		{kind: model.ItemGroup, outcome: model.OutcomeSuccess}:  3,
 		{kind: model.ItemGroup, outcome: model.OutcomeFailure}:  3,
-		{kind: model.ItemUser}:                                  6,
+		{kind: model.ItemUser, user: model.UserStart}:           3,
+		{kind: model.ItemUser, user: model.UserEnd}:             3,
 		{kind: model.ItemError}:                                 3,
 	}
 	if !maps.Equal(got, want) {

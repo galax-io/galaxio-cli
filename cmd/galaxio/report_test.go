@@ -946,9 +946,10 @@ func TestReportLineWidth(t *testing.T) {
 	}
 }
 
-// TestReportDoesNotAllocatePerRecord holds the whole command to the same in both
-// log formats: a run ten times as long costs it no allocation per record, and an
-// export only the position key of each request and group traversal. The shorter
+// TestReportDoesNotAllocatePerRecord holds the whole command to a constant number
+// of allocations in both log formats: a run ten times as long costs it no
+// allocation per record, and an export only the position key of each request and
+// group traversal. The shorter
 // run is long enough for the digests to have reached their full size, and the
 // slack is what pools and the race detector add: one allocation per record of any
 // kind would be thousands.
@@ -957,8 +958,8 @@ func TestReportDoesNotAllocatePerRecord(t *testing.T) {
 		name      string
 		few, many string
 	}{
-		{name: "text", few: replayRun(t, 100, nil), many: replayRun(t, 400, nil)},
-		{name: "binary", few: writeRun(t, reporttest.BinaryLog(1000)), many: writeRun(t, reporttest.BinaryLog(4000))},
+		{name: "text", few: replayRun(t, 40, nil), many: replayRun(t, 400, nil)},
+		{name: "binary", few: writeRun(t, reporttest.BinaryLog(400)), many: writeRun(t, reporttest.BinaryLog(4000))},
 	}
 
 	outputs := []struct {
