@@ -1,6 +1,6 @@
 name: ci
 
-# A removed label runs the checks of a pull request again: the speed job takes `slower` from the event.
+# A removed label runs the checks of a pull request again: the speed job passes a slowdown by its `slower` label.
 on:
   pull_request:
     types: [opened, synchronize, reopened, unlabeled]
@@ -137,7 +137,19 @@ jobs:
     runs-on: ubuntu-latest
     if: github.event_name == 'pull_request'
     timeout-minutes: 15
+    permissions:
+      contents: read
+      pull-requests: read
     steps:
+      - name: Read the label as it is now
+        id: label
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          allow="$(gh api "repos/$GITHUB_REPOSITORY/issues/$PR/labels" --jq 'any(.name == "slower")')"
+          echo "allow=$allow" >>"$GITHUB_OUTPUT"
+
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -157,7 +169,7 @@ jobs:
 
       - name: Judge
         env:
-          ALLOW: ${{ contains(github.event.pull_request.labels.*.name, 'slower') }}
+          ALLOW: ${{ steps.label.outputs.allow }}
         run: |
           if [ "$ALLOW" = true ]; then
             scripts/check-speed.sh judge --allow-slower "$RUNNER_TEMP/speed"

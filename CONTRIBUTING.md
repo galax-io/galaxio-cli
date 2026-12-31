@@ -28,4 +28,4 @@ d="$(mktemp -d)"
 scripts/check-speed.sh measure origin/main "$d" && scripts/check-speed.sh judge "$d"
 ```
 
-If the slowdown is deliberate, say why in the pull request, label it `slower` and push a commit.
+If the slowdown is deliberate, say why in the pull request, label it `slower` and run the `speed` job again.

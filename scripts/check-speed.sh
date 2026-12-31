@@ -208,7 +208,7 @@ note() {
 
 # quote <file> — that file to the output and, fenced, to the job summary.
 quote() {
-  sed 's/^/  /' "$1"
+  printf '%s\n' "$(sed 's/^/  /' "$1")"
   # shellcheck disable=SC2016
   printf '\n```text\n%s\n```\n' "$(cat "$1")" | note
 }
@@ -220,7 +220,7 @@ check-speed: to repeat the comparison on your machine:
   d="$(mktemp -d)"
   scripts/check-speed.sh measure origin/main "$d" && scripts/check-speed.sh judge "$d"
 If the slowdown is deliberate, say why in the description of the pull request, label it `slower`
-and push a commit: a re-run of this job does not see a new label.
+and run the speed job again.
 MSG
 }
 
@@ -334,7 +334,8 @@ against_release() {
   local dir=$1 release="the last release" rows
   [ ! -s "$dir/release-name.txt" ] || release="$(cat "$dir/release-name.txt")"
 
-  if [ ! -s "$dir/release.txt" ] || ! rows="$(compare "$dir/release.txt" "$dir/head.txt" 0)"; then
+  if [ ! -s "$dir/release.txt" ] || ! rows="$(compare "$dir/release.txt" "$dir/head.txt" 0)" ||
+    ! grep -qv '|n/a$' <<<"$rows"; then
     unmeasured "$release" "$dir"
     return 0
   fi

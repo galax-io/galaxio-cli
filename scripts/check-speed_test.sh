@@ -213,7 +213,7 @@ run judge "$dir"
 check "without the label a slowdown fails" exits 1
 check "and it says how to repeat the comparison" says "scripts/check-speed.sh measure origin/main"
 check "and how to let a deliberate one through" says 'label it `slower`'
-check "and that a re-run does not see the label" says "push a commit"
+check "and that a re-run of the job reads the label" says "run the speed job again"
 
 run judge --allow-slower "$dir"
 check "with it the slowdown passes" exits 0
@@ -372,6 +372,15 @@ run judge "$dir"
 check "a release the benchmark does not build on changes nothing" exits 0
 check "it is named with the reason" says "v1.10.0 is not measured"
 check "in the summary too" summary_says "undefined: execute"
+
+same_set
+printf 'goos: linux\npanic: no recording found' >"$dir/release.txt"
+printf 'panic: no recording found' >"$dir/release-failed.txt"
+echo v1.10.0 >"$dir/release-name.txt"
+run judge "$dir"
+check "a release that ran no benchmark at all is not measured" says "v1.10.0 is not measured"
+check "with no table of nothing" silent_on "n/a"
+check "and the reason does not run into the next line" grep -qx '  panic: no recording found' <<<"$out"
 
 same_set
 echo "there is no release tag" >"$dir/release-failed.txt"
@@ -593,7 +602,7 @@ FAIL_RUN=released measured main "$tmp/out/a"
 check "a release whose benchmarks fail does not stop the measurement either" exits 0
 run judge "$tmp/out/a"
 check "and judge passes it too" exits 0
-check "showing it as not measured" says "$TEXT_PRINT: n/a"
+check "saying it is not measured" says "v1.10.0 is not measured"
 check "with the output of the release as the reason" summary_says "no recording found"
 
 git -C "$repo" tag -d v1.2.0 v1.10.0 >/dev/null
@@ -651,7 +660,10 @@ check "on its own, next to the other jobs" not_in_job '^    needs:'
 check "with the whole history, for the base and the release tags" in_job "fetch-depth: 0"
 check "it measures against the base of the merge commit" in_job 'scripts/check-speed.sh measure HEAD^1'
 check "it judges what it measured" in_job 'scripts/check-speed.sh judge "$RUNNER_TEMP/speed"'
-check "and the label lets a slowdown through" in_job "contains(github.event.pull_request.labels.*.name, 'slower')"
+check "the label is read as it is now, not as the event carried it" in_job 'gh api "repos/$GITHUB_REPOSITORY/issues/$PR/labels"'
+check "before any code of the pull request is there" test "$(grep -n 'issues/$PR/labels' <<<"$job" | cut -d: -f1)" -lt "$(grep -n 'actions/checkout@' <<<"$job" | cut -d: -f1)"
+check "with no right to write" in_job "pull-requests: read"
+check "the label lets a slowdown through" in_job 'scripts/check-speed.sh judge --allow-slower "$RUNNER_TEMP/speed"'
 check "only when it is there" in_job 'if [ "$ALLOW" = true ]; then'
 check "removing a label runs the check again" grep -qxF '    types: [opened, synchronize, reopened, unlabeled]' "$ci"
 
