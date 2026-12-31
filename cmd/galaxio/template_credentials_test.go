@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -51,8 +52,12 @@ func TestNoErrorOrVerboseLineNamesThePasswordOfASource(t *testing.T) {
 				code, stdout, stderr := runCLI(append(args(source), "--verbose")...)
 
 				expected := "[verbose]"
-				if !fetch.Accepts(source) {
+				switch {
+				case fetch.IsShown(source):
+				case command == "validate":
 					expected = "holds an address with a password"
+				default:
+					expected = "--registry is not an http(s) address"
 				}
 				if code == exitOK || !strings.Contains(stderr, expected) {
 					t.Errorf("exit %d, stderr %q; want %q and an error", code, stderr, expected)
@@ -93,7 +98,7 @@ func TestARegistryWithAPasswordTakesAnAtSignInItsPathOnlyEncoded(t *testing.T) {
 
 	code, _, stderr := runCLI("template", "list", "--registry", address, "--verbose")
 
-	if code != exitUsage || !strings.Contains(stderr, fetch.HowToWritePassword) || strings.Contains(stderr, "s3cret") {
+	if code != exitUsage || !strings.Contains(stderr, fetch.HowToWriteAnAddress) || strings.Contains(stderr, "s3cret") {
 		t.Errorf("exit %d, stderr %q; want the address refused with the way to write it", code, stderr)
 	}
 
@@ -104,13 +109,13 @@ func TestARegistryWithAPasswordTakesAnAtSignInItsPathOnlyEncoded(t *testing.T) {
 	}
 }
 
-func TestAnErrorKeepsAnAtSignOfAnAddressThatDoesNotParse(t *testing.T) {
+func TestAnAddressThatDoesNotParseIsNotRepeatedWithAnAtSign(t *testing.T) {
 	address := "http://127.0.0.1:8080/100%/repo@main/galaxio-registry.yaml"
 
-	_, _, stderr := runCLI("doctor", "--registry", address)
+	code, _, stderr := runCLI("doctor", "--registry", address)
 
-	if !strings.Contains(stderr, address) {
-		t.Errorf("stderr %q; want the whole address %q", stderr, address)
+	if code != exitUsage || !strings.Contains(stderr, fetch.HowToWriteAnAddress) || strings.Contains(stderr, address) {
+		t.Errorf("exit %d, stderr %q; want the address refused unrepeated", code, stderr)
 	}
 }
 
@@ -244,6 +249,7 @@ func TestAnAddressWithAPasswordWhereNoneIsTakenIsRefusedUnrepeated(t *testing.T)
 	tests := []struct {
 		name string
 		args []string
+		says string
 	}{
 		{name: "as a command", args: []string{address}},
 		{name: "after doctor", args: []string{"doctor", address}},
@@ -266,13 +272,13 @@ func TestAnAddressWithAPasswordWhereNoneIsTakenIsRefusedUnrepeated(t *testing.T)
 		{name: "as a run with parent segments", args: []string{"report", "gatling", "http://ci:s3c/../../s3cret/x@host/.."}},
 		{name: "percent-encoded", args: []string{"report", "gatling", "http%3A%2F%2Fci:s3cret@host"}},
 		{name: "as a destination", args: []string{"template", "init", "a/b", "-dhttp://ci:s3c//ret@host/out"}},
-		{name: "as a repository", args: []string{"update", "--repo", "http://ci:s3c ret@host", "--dry-run"}},
-		{name: "as a token in front of a repository", args: []string{"update", "--repo", "s3cToken@owner/repo", "--dry-run"}},
-		{name: "as a file address of a repository", args: []string{"update", "--repo", "file://ci/ci:s3cret@host", "--dry-run"}},
-		{name: "as a token in front of a github source", args: []string{"template", "configure", "--registry", "github:s3cToken@owner/repo"}},
-		{name: "as a password after a slash in github", args: []string{"doctor", "--registry", "github:/owner/ci:s3cret@host"}},
-		{name: "as a version", args: []string{"update", "--version", "http://ci:s3c ret@host", "--dry-run"}},
-		{name: "as a setting without a key", args: []string{"template", "init", "a/b", "--set", address}},
+		{name: "as a repository", args: []string{"update", "--repo", "http://ci:s3c ret@host", "--dry-run"}, says: `--repo takes no "@"`},
+		{name: "as a token in front of a repository", args: []string{"update", "--repo", "s3cToken@owner/repo", "--dry-run"}, says: `--repo takes no "@"`},
+		{name: "as a file address of a repository", args: []string{"update", "--repo", "file://ci/ci:s3cret@host", "--dry-run"}, says: `--repo takes no "@"`},
+		{name: "as a token in front of a github source", args: []string{"template", "configure", "--registry", "github:s3cToken@owner/repo"}, says: "--registry is not an http(s) address"},
+		{name: "as a password after a slash in github", args: []string{"doctor", "--registry", "github:/owner/ci:s3cret@host"}, says: "--registry is not an http(s) address"},
+		{name: "as a version", args: []string{"update", "--version", "http://ci:s3c ret@host", "--dry-run"}, says: `--version takes no "@"`},
+		{name: "as a setting without a key", args: []string{"template", "init", "a/b", "--set", address}, says: "--set must use Key=Value"},
 		{name: "as the registry of a command without one", args: []string{"report", "gatling", "-o", "--registry", "http://ci:s3c//ret@host/run"}},
 		{name: "as a registry after the end of flags", args: []string{"report", "gatling", "--", "--registry=http://ci:s3c//ret@host/run"}},
 	}
@@ -283,7 +289,8 @@ func TestAnAddressWithAPasswordWhereNoneIsTakenIsRefusedUnrepeated(t *testing.T)
 
 			code, stdout, stderr := runCLI(tt.args...)
 
-			if code != exitUsage || !strings.Contains(stderr, "holds an address with a password") {
+			says := cmp.Or(tt.says, "holds an address with a password")
+			if code != exitUsage || !strings.Contains(stderr, says) {
 				t.Errorf("exit %d, stderr %q; want the argument refused", code, stderr)
 			}
 			for _, piece := range []string{"s3c", "ret@", "ci:"} {
@@ -446,5 +453,51 @@ func TestGenerateInitNeverNamesThePasswordOfARegistry(t *testing.T) {
 	}
 	if strings.Contains(stdout+stderr, "s3cret") || strings.Contains(stdout+stderr, "ci:") {
 		t.Errorf("stdout %q, stderr %q; want no name and no password", stdout, stderr)
+	}
+}
+
+func TestAnArgumentThatIsNeitherAnAddressNorAFileIsRefusedUnrepeated(t *testing.T) {
+	tests := [][]string{
+		{"help", "ci:s3cret@host"},
+		{"report", "gatling", "ci:s3cret@host"},
+		{"template", "init", "ci:s3cret@host"},
+		{"template", "validate", "git@s3cret:org/repo"},
+	}
+
+	for _, args := range tests {
+		t.Run(strings.Join(args[:len(args)-1], " "), func(t *testing.T) {
+			code, stdout, stderr := runCLI(args...)
+
+			if code != exitUsage || strings.Contains(stdout+stderr, "s3cret") {
+				t.Errorf("exit %d, stdout %q, stderr %q; want the argument refused unrepeated", code, stdout, stderr)
+			}
+		})
+	}
+}
+
+func TestAValueWithAnAtSignThatIsNoAddressStaysUsable(t *testing.T) {
+	existing := filepath.Join(t.TempDir(), "run@nightly")
+	if err := os.Mkdir(existing, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	tests := []struct {
+		name string
+		args []string
+	}{
+		{name: "new directory", args: []string{"template", "init", "a/b", "--destination", "./team@corp", "--registry", "missing"}},
+		{name: "setting", args: []string{"template", "init", "a/b", "--set", "Email=user@example.com", "--registry", "missing"}},
+		{name: "existing path as an argument", args: []string{"report", "gatling", existing}},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Setenv(configEnv, filepath.Join(t.TempDir(), "config.yaml"))
+
+			_, _, stderr := runCLI(tt.args...)
+
+			if strings.Contains(stderr, "holds an address with a password") || strings.Contains(stderr, "(not shown)") {
+				t.Errorf("stderr %q; want the value taken", stderr)
+			}
+		})
 	}
 }

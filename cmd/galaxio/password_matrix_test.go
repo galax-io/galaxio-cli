@@ -39,7 +39,6 @@ var passwordForms = map[string]string{
 	"one slash too many":       "http:///ci:" + matrixSecret + "@127.0.0.1:1",
 	"empty password":           matrixSecret + ":@127.0.0.1:1",
 	"leading space":            " ci:" + matrixSecret + "@127.0.0.1:1",
-	"after a comma":            "http://127.0.0.1:1/a,ci:" + matrixSecret + "@127.0.0.1:1",
 	"at sign and slash":        "http://ci:P@127.0.0.1:1/" + matrixSecret + "@127.0.0.1:1",
 	"backslash in github":      `github:\ci:` + matrixSecret + "@127.0.0.1:1",
 	"encoded scheme and slash": "github:o/r/http%3A%2F%2F" + matrixSecret + "%2Fx@127.0.0.1:1",

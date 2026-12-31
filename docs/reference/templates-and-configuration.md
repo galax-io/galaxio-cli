@@ -13,9 +13,17 @@ For step-by-step usage, see [How to scaffold and manage templates](../how-to/sca
 - **Behavior**: If the file does not exist, `galaxio` treats the configuration as empty and falls back to defaults.
 - **Permissions**: `template configure --registry` leaves the file closed to everyone but its owner (a file open to others becomes `0600`; Linux and macOS), as a registry address may hold a password. It fails on a file open to others that belongs to another user. The address is stored as written. A file saved by an earlier version keeps its permissions until this command is run again, or `chmod 600 ~/.galaxio/config.yaml`.
 
-A user and password written in a source are not printed: results show `***@` in their place, errors and `--verbose` leave them out, and an address they are not taken out of is shown as `(address with a password)`. A password is taken in one `http://` or `https://` address, by `--registry` and `template validate`, and in a `--set Key=Value`. A command line with a password anywhere else, or written another way there (no scheme, `github:`, `local:`, percent-encoded, two addresses), is refused before the command runs and is not repeated (exit code 2). In such an address, write `/`, `?` and `#` in a name or password as `%2F`, `%3F` and `%23`, and write an `@` after the host as `%40`.
+A user and password written in an `http://` or `https://` address are not printed: results show `***@` in their place, errors and `--verbose` leave them out. They are taken by `--registry`, by `template validate`, in the sources a registry lists and in a `--set Key=Value`.
 
-What counts as a password: the `name:password@` of an address, and any other value with a `:` and later an `@`. Not counted: the path of an `http://`, `https://` or other `scheme://host` address without a space or comma, and a file path that starts with `/`, `./`, `../`, `~`, `\\` or a drive letter. In `github:` and in `update --repo` an `@` in front of the owner is a token and is refused too. Elsewhere a token or a name without a `:` reads as part of a host or a path, as in any URL.
+A value with an `@` is repeated and read only if it is one of these, and is shown as `(not shown)` otherwise:
+
+- an `http://` or `https://` address. In a name or password write `@`, `/`, `?` and `#` as `%40`, `%2F`, `%3F` and `%23`, and after the host of an address with them write `@` as `%40`;
+- a `github:owner/repo[/path][#ref]` source;
+- a path that exists.
+
+A command is refused before it runs, without repeating what was typed (exit code 2), when `--registry` gets a value that is shown as `(not shown)`, when `--repo` or `--version` gets an `@`, when an argument holds a name or password, or when another flag gets such an address written with `://`.
+
+A password written without `http://` or `https://` in front of it, in the value of a flag such as `--dest`, is taken as the path it looks like.
 
 ### Schema
 

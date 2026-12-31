@@ -66,23 +66,24 @@ func get(ctx context.Context, client *http.Client, request Request, limit int64)
 	limited, cancel := context.WithTimeout(ctx, request.Timeout)
 	defer cancel()
 
-	secret := credentials(request.URL)
-	if isSplit(secret) {
-		return nil, invalidAddress(request.URL)
+	named := WithoutCredentials(request.URL)
+	if named == hidden {
+		return nil, fmt.Errorf("GET %s: not a valid address: %s", named, HowToWriteAnAddress)
 	}
 	req, err := http.NewRequestWithContext(limited, http.MethodGet, request.URL, nil)
 	if err != nil {
-		return nil, unbuilt(request.URL, err)
+		return nil, err
 	}
 	maps.Copy(req.Header, request.Header)
 	req.Header.Set("User-Agent", "galaxio-cli")
-	request.URL = WithoutCredentials(request.URL)
+	hasUser := named != request.URL
+	request.URL = named
 
 	resp, err := client.Do(req)
 	if err != nil {
 		var failed *url.Error
 		if errors.As(err, &failed) {
-			failed.URL = failedAddress(failed.URL, secret, request.URL)
+			failed.URL = failedAddress(failed.URL, named, hasUser)
 		}
 		return nil, request.explain(ctx, limited, err)
 	}
@@ -108,9 +109,9 @@ func get(ctx context.Context, client *http.Client, request Request, limit int64)
 
 // failedAddress is the address to name in an error of the client. The client
 // spells the name of a user unescaped, which cannot be read back, so where the
-// address asked for had credentials, it is named instead of the client's.
-func failedAddress(clients, secret, asked string) string {
-	if secret != "" {
+// address asked for had one, it is named instead of the client's.
+func failedAddress(clients, asked string, hasUser bool) string {
+	if hasUser {
 		return asked
 	}
 	return WithoutCredentials(clients)

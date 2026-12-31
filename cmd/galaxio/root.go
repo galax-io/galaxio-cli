@@ -189,71 +189,87 @@ func executeContext(ctx context.Context, args []string, stdout io.Writer, stderr
 }
 
 // redactArgs gives message without the user and password of any address among
-// args: an error of a command that takes an address may repeat it as typed.
+// args: an error of a command may repeat one as typed.
 func redactArgs(message string, args []string) string {
 	for _, arg := range args {
-		message = fetch.Redact(message, arg)
+		for _, value := range typedValues(arg) {
+			message = fetch.Redact(message, value)
+		}
 	}
 
 	return message
 }
 
+// typedValues gives arg and what follows each "=" in it: the value of a flag or
+// of a setting.
+func typedValues(arg string) []string {
+	values := []string{arg}
+	for _, value, found := strings.Cut(arg, "="); found; _, value, found = strings.Cut(value, "=") {
+		values = append(values, value)
+	}
+
+	return values
+}
+
+// isHidden reports an argument that may not be printed as it was typed.
+func isHidden(arg string) bool {
+	return slices.ContainsFunc(typedValues(arg), func(value string) bool {
+		return fetch.WithoutCredentials(value) != value
+	})
+}
+
 // refuseMisplacedPassword refuses a parsed command line with a password
 // anywhere but where one is taken: the value of --registry, a --set Key=Value
-// and the source of "template validate", and there only in an address that can
-// be read. It names the place and never what was typed there.
+// and the source of "template validate". It names the place and never what was
+// typed there.
 func refuseMisplacedPassword(cmd *cobra.Command, args []string) error {
 	takesSource := cmd.CommandPath() == "galaxio template validate"
 	for _, arg := range args {
-		if takesSource && !fetch.Accepts(arg) || !takesSource && fetch.HoldsPassword(arg) {
+		isTaken := takesSource && fetch.IsShown(arg)
+		if !isTaken && fetch.WithoutCredentials(arg) != arg {
 			return refusedPassword("an argument")
 		}
 	}
 
 	var err error
 	cmd.Flags().Visit(func(flag *pflag.Flag) {
-		if err == nil && isMisplaced(flag) {
-			err = refusedPassword("--" + flag.Name)
+		if err == nil {
+			err = refusedFlag(flag)
 		}
 	})
 
 	return err
 }
 
+// refusedFlag refuses the value of a flag. --registry takes what may be read,
+// and --repo and --version name nothing with an "@". Any other flag may name a
+// new file with one, so of those only an address, written with "://", is
+// refused.
+func refusedFlag(flag *pflag.Flag) error {
+	value := flag.Value.String()
+	switch flag.Name {
+	case "registry":
+		if !fetch.IsShown(value) {
+			return UsageError{Err: fmt.Errorf("--registry is not an http(s) address, a github: source or a directory; %s",
+				fetch.HowToWriteAnAddress)}
+		}
+	case "repo", "version":
+		if strings.Contains(value, "@") || strings.Contains(value, "%40") {
+			return UsageError{Err: fmt.Errorf(`--%s takes no "@"`, flag.Name)}
+		}
+	case "set":
+	default:
+		if strings.Contains(value, "://") && fetch.WithoutCredentials(value) != value {
+			return refusedPassword("--" + flag.Name)
+		}
+	}
+
+	return nil
+}
+
 func refusedPassword(place string) error {
-	return UsageError{Err: fmt.Errorf("%s holds an address with a password, which is taken only as one "+
-		`"http://" or "https://" address by --registry and "template validate", and in a --set Key=Value; %s`,
-		place, fetch.HowToWritePassword)}
-}
-
-// isMisplaced reports a flag whose value holds a password it may not.
-func isMisplaced(flag *pflag.Flag) bool {
-	if flag.Name == "registry" {
-		return !fetch.Accepts(flag.Value.String())
-	}
-	if flag.Name == "repo" {
-		return holdsPasswordAsRepository(flag.Value.String())
-	}
-	if settings, ok := flag.Value.(pflag.SliceValue); ok && flag.Name == "set" {
-		return slices.ContainsFunc(settings.GetSlice(), isMisplacedSetting)
-	}
-
-	return fetch.HoldsPassword(flag.Value.String())
-}
-
-// holdsPasswordAsRepository reports a password in text read as written or as a
-// GitHub repository, the way --repo takes it.
-func holdsPasswordAsRepository(text string) bool {
-	return fetch.HoldsPassword(text) || fetch.HoldsPassword("github:"+text)
-}
-
-// isMisplacedSetting reports a setting with a password that is no Key=Value
-// with a plain key.
-func isMisplacedSetting(setting string) bool {
-	key, _, found := strings.Cut(setting, "=")
-	isPlainKey := found && key != "" && !strings.Contains(key, "://") && !fetch.HoldsPassword(key)
-
-	return !isPlainKey && fetch.HoldsPassword(setting)
+	return UsageError{Err: fmt.Errorf("%s holds an address with a password, which is taken only by --registry "+
+		`and "template validate", and in a --set Key=Value; %s`, place, fetch.HowToWriteAnAddress)}
 }
 
 // runCommand runs the command args name and returns its error, a UsageError or a
@@ -273,7 +289,7 @@ func runCommand(ctx context.Context, args []string, stdout io.Writer, stderr io.
 	cmd.SetErr(stderr)
 
 	err := cmd.ExecuteContext(ctx)
-	if err != nil && !opts.isChecked && slices.ContainsFunc(args, fetch.HoldsPassword) {
+	if err != nil && !opts.isChecked && slices.ContainsFunc(args, isHidden) {
 		return UsageError{Err: errors.New("the command line is not valid; " +
 			"it holds an address with a password, so it is not repeated")}
 	}
@@ -287,13 +303,13 @@ func isCompletionRequest(args []string) bool {
 	return len(args) > 0 && (args[0] == cobra.ShellCompRequestCmd || args[0] == cobra.ShellCompNoDescRequestCmd)
 }
 
-// withoutPasswords gives args with a word in place of each one that holds a
-// password: completion needs none of them, and cobra repeats a line it cannot
+// withoutPasswords gives args with a word in place of each one that may not be
+// repeated: completion needs none of them, and cobra repeats a line it cannot
 // parse, past the writers it was given.
 func withoutPasswords(args []string) []string {
 	safe := slices.Clone(args)
 	for i, arg := range safe {
-		if holdsPasswordAsRepository(arg) {
+		if isHidden(arg) {
 			safe[i] = "hidden"
 		}
 	}

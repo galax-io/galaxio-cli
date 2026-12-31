@@ -66,11 +66,11 @@ func (e hiddenDirError) Error() string {
 func (e hiddenDirError) Unwrap() error { return e.err }
 
 func (f SourceFetcher) parseSource(raw string) (source, error) {
+	lower := strings.ToLower(raw)
 	switch {
-	case !fetch.Accepts(raw):
-		return nil, errors.New(`not a valid address: an address with a password is one "http://" or "https://" address; ` +
-			fetch.HowToWritePassword)
-	case strings.HasPrefix(raw, "http://") || strings.HasPrefix(raw, "https://"):
+	case !fetch.IsShown(raw):
+		return nil, errors.New("not a valid address: " + fetch.HowToWriteAnAddress)
+	case strings.HasPrefix(lower, "http://") || strings.HasPrefix(lower, "https://"):
 		return urlSource{fetcher: f, url: raw}, nil
 	case strings.HasPrefix(raw, "github:"):
 		parsed, err := parseGitHubSource(strings.TrimPrefix(raw, "github:"))

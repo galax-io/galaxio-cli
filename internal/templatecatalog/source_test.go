@@ -6,6 +6,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"io"
 	"net/http"
 	"os"
@@ -493,5 +494,40 @@ func TestParseSourceRefusesAPasswordBehindAGitHubPrefix(t *testing.T) {
 		if err == nil || strings.Contains(err.Error(), "s3c") {
 			t.Errorf("parseSource(%q) error = %v; want a refusal without the password", raw, err)
 		}
+	}
+}
+
+func TestASourceThatIsNotRepeatedIsNotRequested(t *testing.T) {
+	t.Parallel()
+	for _, source := range []string{"github:s3cToken@owner/repo", "http://ci:s3c@host/repo@main", "git@s3c:org/repo"} {
+		t.Run(source, func(t *testing.T) {
+			t.Parallel()
+			requests := 0
+			fetcher := SourceFetcher{HTTPClient: &http.Client{Transport: roundTripFunc(func(*http.Request) (*http.Response, error) {
+				requests++
+				return nil, errors.New("no request is expected")
+			})}}
+
+			_, err := fetcher.LoadRegistry(context.Background(), source)
+
+			if requests != 0 || err == nil || !strings.Contains(err.Error(), "(not shown)") || strings.Contains(err.Error(), "s3c") {
+				t.Errorf("%d requests, error %v; want the source refused unrepeated", requests, err)
+			}
+		})
+	}
+}
+
+func TestAnAddressWithAnUpperCaseSchemeIsReadOverHTTP(t *testing.T) {
+	t.Parallel()
+	var requested string
+	fetcher := SourceFetcher{HTTPClient: &http.Client{Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
+		requested = req.URL.Host
+		return nil, errors.New("connection refused")
+	})}}
+
+	_, err := fetcher.LoadRegistry(context.Background(), "HTTP://ci:s3cret@host/galaxio-registry.yaml")
+
+	if requested != "host" || err == nil || strings.Contains(err.Error(), "s3cret") {
+		t.Errorf("requested %q, error %v; want a request and no password", requested, err)
 	}
 }
