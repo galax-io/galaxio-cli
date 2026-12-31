@@ -361,6 +361,76 @@ func TestSummaryMemoryDoesNotGrowWithTheLog(t *testing.T) {
 	}
 }
 
+// TestScanDoesNotAllocatePerRecord holds a walk to a constant number of
+// allocations: a log ten times as long may not cost one more per record. The
+// report tree is allowed the position key it files each request and group
+// traversal under, and nothing for any other record. The shorter log is long
+// enough for the digests to have reached their full size, and the slack is what
+// pools and the race detector add: one allocation per record would be tens of
+// thousands.
+func TestScanDoesNotAllocatePerRecord(t *testing.T) {
+	header, body := splitCorpus(t)
+
+	tests := []struct {
+		name string
+		walk func(context.Context, simlog.RunReader) (Tally, error)
+		keys func(Tally) int
+	}{
+		{
+			name: "summary",
+			walk: func(ctx context.Context, rd simlog.RunReader) (Tally, error) {
+				summary, err := Scan(ctx, rd, DefaultOptions(), nil)
+
+				return summary.Tally, err
+			},
+			keys: func(Tally) int { return 0 },
+		},
+		{
+			name: "report tree",
+			walk: func(ctx context.Context, rd simlog.RunReader) (Tally, error) {
+				tree, err := (&Source{Reader: rd}).ScanTree(ctx, DefaultOptions())
+				if err != nil {
+					return Tally{}, err
+				}
+
+				return tree.Summary.Tally, nil
+			},
+			keys: func(tally Tally) int { return tally.Requests + tally.Groups },
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			measure := func(repeats int) (float64, Tally) {
+				var tally Tally
+
+				allocs := testing.AllocsPerRun(1, func() {
+					rd, err := simlog.NewRunReader(reporttest.Replay(header, body, repeats))
+					if err != nil {
+						t.Fatalf("NewRunReader: %v", err)
+					}
+
+					if tally, err = tt.walk(t.Context(), rd); err != nil {
+						t.Fatalf("walk: %v", err)
+					}
+				})
+
+				return allocs, tally
+			}
+
+			fewAllocs, few := measure(100)
+			manyAllocs, many := measure(1000)
+
+			const slack = 1000
+
+			want := tt.keys(many) - tt.keys(few) + slack
+			if grown := manyAllocs - fewAllocs; grown > float64(want) {
+				t.Errorf("%d more requests cost %.0f more allocations, want at most %d", many.Requests-few.Requests, grown, want)
+			}
+		})
+	}
+}
+
 // namedRequests yields n successful requests one at a time, never holding them:
 // each named after its position when distinct is set and "r" otherwise, and
 // each taking its position modulo 1000 milliseconds, so the two runs feed the

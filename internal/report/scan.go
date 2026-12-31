@@ -87,8 +87,10 @@ func Scan(ctx context.Context, rd simlog.RunReader, opts Options, tick func(Summ
 }
 
 // scanHooks keeps the shared traversal private. collect runs synchronously after
-// the summary consumes each item; it must not mutate the item or retain borrowed
-// parser storage. A collector needing names beyond the call must copy them.
+// the summary consumes each item. The item is the walk's one buffer, valid only
+// during the call: collect must not mutate it, keep its address or retain
+// borrowed parser storage. A collector needing names beyond the call must copy
+// them.
 type scanHooks struct {
 	tick    func(Summary)
 	collect func(*model.Item) error
@@ -102,6 +104,8 @@ func scan(ctx context.Context, rd simlog.RunReader, opts Options, hooks scanHook
 
 	s := Summary{Options: opts}
 
+	var item model.Item
+
 	for n := 0; ; n++ {
 		if n%cancelCheckInterval == 0 {
 			if hooks.tick != nil {
@@ -113,7 +117,7 @@ func scan(ctx context.Context, rd simlog.RunReader, opts Options, hooks scanHook
 			}
 		}
 
-		item, err := rd.Next()
+		item, err = rd.Next()
 		if err != nil {
 			if errors.Is(err, io.EOF) {
 				return s, nil

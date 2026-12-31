@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"io"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -942,5 +943,68 @@ func TestReportLineWidth(t *testing.T) {
 		if line[reportKeyWidth] != ' ' || line[reportKeyWidth+1] == ' ' {
 			t.Errorf("line %q does not start its value at column %d: a key is wider than reportKeyWidth = %d", line, reportKeyWidth+1, reportKeyWidth)
 		}
+	}
+}
+
+// TestRunReportDoesNotAllocatePerRecord holds the whole command to the same: a
+// run ten times as long costs it no allocation per record, and an export only
+// the position key of each request and group traversal. The shorter run is long
+// enough for the digests to have reached their full size, and the slack is what
+// pools and the race detector add: one allocation per record would be tens of
+// thousands.
+func TestRunReportDoesNotAllocatePerRecord(t *testing.T) {
+	const fewRepeats, manyRepeats = 100, 1000
+
+	fewRun := replayRun(t, fewRepeats, nil)
+	manyRun := replayRun(t, manyRepeats, nil)
+
+	tests := []struct {
+		name   string
+		output string
+		keys   func(report.Tally) int
+	}{
+		{name: "report", keys: func(report.Tally) int { return 0 }},
+		{
+			name:   "export",
+			output: "stats,global_stats",
+			keys:   func(tally report.Tally) int { return tally.Requests + tally.Groups },
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			measure := func(dir string) (float64, report.Tally) {
+				var tally report.Tally
+
+				allocs := testing.AllocsPerRun(1, func() {
+					out, err := runReport(t.Context(), reportOptions{
+						Tool:      "gatling",
+						Path:      dir,
+						PathSet:   true,
+						Output:    tt.output,
+						Overwrite: tt.output != "",
+						Stdout:    io.Discard,
+						Stderr:    io.Discard,
+					})
+					if err != nil {
+						t.Fatalf("runReport: %v", err)
+					}
+
+					tally = out.Summary.Tally
+				})
+
+				return allocs, tally
+			}
+
+			fewAllocs, few := measure(fewRun)
+			manyAllocs, many := measure(manyRun)
+
+			const slack = 1000
+
+			want := tt.keys(many) - tt.keys(few) + slack
+			if grown := manyAllocs - fewAllocs; grown > float64(want) {
+				t.Errorf("%d more requests cost %.0f more allocations, want at most %d", many.Requests-few.Requests, grown, want)
+			}
+		})
 	}
 }
