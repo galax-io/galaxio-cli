@@ -131,11 +131,7 @@ jobs:
   # The report command on the base of a pull request and on the pull request, on one runner, with the
   # last release next to them (BCKLG-1589). A push to main skips the job, which a release accepts.
   speed:
-    name: speed (${{ matrix.run }})
-    strategy:
-      fail-fast: false
-      matrix:
-        run: [1, 2, 3, 4, 5, 6, slow]
+    name: speed
     runs-on: ubuntu-latest
     if: github.event_name == 'pull_request'
     timeout-minutes: 15
@@ -151,12 +147,6 @@ jobs:
         with:
           go-version-file: go.mod
           cache: true
-
-      - name: Slow the read down in one entry of this temporary matrix
-        if: matrix.run == 'slow'
-        run: |
-          perl -0pi -e 's/import \(\n/import (\n\t"time"\n/; s/for n := 0; ; n\+\+ \{\n/for n := 0; ; n++ {\n\t\tif n%1000 == 0 {\n\t\t\ttime.Sleep(time.Millisecond)\n\t\t}\n/' internal/report/scan.go
-          git diff --stat
 
       - name: Measure
         run: |
