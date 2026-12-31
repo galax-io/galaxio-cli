@@ -362,16 +362,38 @@ func TestSummaryMemoryDoesNotGrowWithTheLog(t *testing.T) {
 }
 
 // TestScanDoesNotAllocatePerRecord holds a walk to a constant number of
-// allocations: a log ten times as long may not cost one more per record. The
-// report tree is allowed the position key it files each request and group
-// traversal under, and nothing for any other record. The shorter log is long
-// enough for the digests to have reached their full size, and the slack is what
-// pools and the race detector add: one allocation per record would be tens of
-// thousands.
+// allocations in both log formats: a log ten times as long may not cost one more
+// per record. The report tree is allowed the position key it files each request
+// and group traversal under, and nothing for any other record. The binary log
+// holds every record kind and both outcomes of a request and of a group. The
+// shorter log is long enough for the digests to have reached their full size,
+// and the slack is what pools and the race detector add: one allocation per
+// record of any kind would be thousands.
 func TestScanDoesNotAllocatePerRecord(t *testing.T) {
 	header, body := splitCorpus(t)
 
-	tests := []struct {
+	logs := []struct {
+		name      string
+		few, many int
+		open      func(repeats int) func() io.Reader
+	}{
+		{
+			name: "text", few: 100, many: 400,
+			open: func(repeats int) func() io.Reader {
+				return func() io.Reader { return reporttest.Replay(header, body, repeats) }
+			},
+		},
+		{
+			name: "binary", few: 1000, many: 4000,
+			open: func(rounds int) func() io.Reader {
+				log := reporttest.BinaryLog(rounds)
+
+				return func() io.Reader { return bytes.NewReader(log) }
+			},
+		},
+	}
+
+	walks := []struct {
 		name string
 		walk func(context.Context, simlog.RunReader) (Tally, error)
 		keys func(Tally) int
@@ -399,35 +421,38 @@ func TestScanDoesNotAllocatePerRecord(t *testing.T) {
 		},
 	}
 
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			measure := func(repeats int) (float64, Tally) {
-				var tally Tally
+	for _, log := range logs {
+		for _, tt := range walks {
+			t.Run(log.name+"/"+tt.name, func(t *testing.T) {
+				measure := func(repeats int) (float64, Tally) {
+					var tally Tally
 
-				allocs := testing.AllocsPerRun(1, func() {
-					rd, err := simlog.NewRunReader(reporttest.Replay(header, body, repeats))
-					if err != nil {
-						t.Fatalf("NewRunReader: %v", err)
-					}
+					open := log.open(repeats)
+					allocs := testing.AllocsPerRun(1, func() {
+						rd, err := simlog.NewRunReader(open())
+						if err != nil {
+							t.Fatalf("NewRunReader: %v", err)
+						}
 
-					if tally, err = tt.walk(t.Context(), rd); err != nil {
-						t.Fatalf("walk: %v", err)
-					}
-				})
+						if tally, err = tt.walk(t.Context(), rd); err != nil {
+							t.Fatalf("walk: %v", err)
+						}
+					})
 
-				return allocs, tally
-			}
+					return allocs, tally
+				}
 
-			fewAllocs, few := measure(100)
-			manyAllocs, many := measure(1000)
+				fewAllocs, few := measure(log.few)
+				manyAllocs, many := measure(log.many)
 
-			const slack = 1000
+				const slack = 1000
 
-			want := tt.keys(many) - tt.keys(few) + slack
-			if grown := manyAllocs - fewAllocs; grown > float64(want) {
-				t.Errorf("%d more requests cost %.0f more allocations, want at most %d", many.Requests-few.Requests, grown, want)
-			}
-		})
+				want := tt.keys(many) - tt.keys(few) + slack
+				if grown := manyAllocs - fewAllocs; grown > float64(want) {
+					t.Errorf("%d more requests cost %.0f more allocations, want at most %d", many.Requests-few.Requests, grown, want)
+				}
+			})
+		}
 	}
 }
 

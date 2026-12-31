@@ -4,11 +4,11 @@ import (
 	"bytes"
 	"context"
 	"errors"
-	"io"
 	"os"
 	"path/filepath"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -946,65 +946,92 @@ func TestReportLineWidth(t *testing.T) {
 	}
 }
 
-// TestRunReportDoesNotAllocatePerRecord holds the whole command to the same: a
-// run ten times as long costs it no allocation per record, and an export only
-// the position key of each request and group traversal. The shorter run is long
-// enough for the digests to have reached their full size, and the slack is what
-// pools and the race detector add: one allocation per record would be tens of
-// thousands.
-func TestRunReportDoesNotAllocatePerRecord(t *testing.T) {
-	const fewRepeats, manyRepeats = 100, 1000
-
-	fewRun := replayRun(t, fewRepeats, nil)
-	manyRun := replayRun(t, manyRepeats, nil)
-
-	tests := []struct {
-		name   string
-		output string
-		keys   func(report.Tally) int
+// TestReportDoesNotAllocatePerRecord holds the whole command to the same in both
+// log formats: a run ten times as long costs it no allocation per record, and an
+// export only the position key of each request and group traversal. The shorter
+// run is long enough for the digests to have reached their full size, and the
+// slack is what pools and the race detector add: one allocation per record of any
+// kind would be thousands.
+func TestReportDoesNotAllocatePerRecord(t *testing.T) {
+	logs := []struct {
+		name      string
+		few, many string
 	}{
-		{name: "report", keys: func(report.Tally) int { return 0 }},
-		{
-			name:   "export",
-			output: "stats,global_stats",
-			keys:   func(tally report.Tally) int { return tally.Requests + tally.Groups },
-		},
+		{name: "text", few: replayRun(t, 100, nil), many: replayRun(t, 400, nil)},
+		{name: "binary", few: writeRun(t, reporttest.BinaryLog(1000)), many: writeRun(t, reporttest.BinaryLog(4000))},
 	}
 
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			measure := func(dir string) (float64, report.Tally) {
-				var tally report.Tally
+	outputs := []struct {
+		name  string
+		args  []string
+		keyed bool
+	}{
+		{name: "report"},
+		{name: "export", args: []string{"-o", "stats,global_stats", "--overwrite"}, keyed: true},
+	}
 
-				allocs := testing.AllocsPerRun(1, func() {
-					out, err := runReport(t.Context(), reportOptions{
-						Tool:      "gatling",
-						Path:      dir,
-						PathSet:   true,
-						Output:    tt.output,
-						Overwrite: tt.output != "",
-						Stdout:    io.Discard,
-						Stderr:    io.Discard,
+	for _, log := range logs {
+		keys := reportedKeys(t, log.many) - reportedKeys(t, log.few)
+
+		for _, tt := range outputs {
+			t.Run(log.name+"/"+tt.name, func(t *testing.T) {
+				measure := func(dir string) float64 {
+					args := append([]string{"report", "gatling", dir}, tt.args...)
+
+					return testing.AllocsPerRun(1, func() {
+						if code, _, stderr := runCLI(args...); code != exitOK {
+							t.Fatalf("expected exit code %d, got %d; stderr: %s", exitOK, code, stderr)
+						}
 					})
-					if err != nil {
-						t.Fatalf("runReport: %v", err)
-					}
+				}
 
-					tally = out.Summary.Tally
-				})
+				grown := measure(log.many) - measure(log.few)
 
-				return allocs, tally
-			}
+				const slack = 1000
 
-			fewAllocs, few := measure(fewRun)
-			manyAllocs, many := measure(manyRun)
+				want := slack
+				if tt.keyed {
+					want += keys
+				}
 
-			const slack = 1000
-
-			want := tt.keys(many) - tt.keys(few) + slack
-			if grown := manyAllocs - fewAllocs; grown > float64(want) {
-				t.Errorf("%d more requests cost %.0f more allocations, want at most %d", many.Requests-few.Requests, grown, want)
-			}
-		})
+				if grown > float64(want) {
+					t.Errorf("the longer run cost %.0f more allocations, want at most %d", grown, want)
+				}
+			})
+		}
 	}
+}
+
+// reportedKeys is how many requests and group traversals the report of the run in
+// dir counts, one position key for each.
+func reportedKeys(t *testing.T, dir string) int {
+	t.Helper()
+
+	code, stdout, stderr := runCLI("report", "gatling", dir)
+	if code != exitOK {
+		t.Fatalf("expected exit code %d, got %d; stderr: %s", exitOK, code, stderr)
+	}
+
+	keys, counted := 0, 0
+
+	for line := range strings.SplitSeq(stdout, "\n") {
+		fields := strings.Fields(line)
+		if len(fields) < 2 || fields[0] != "requests" && fields[0] != "groups" {
+			continue
+		}
+
+		count, err := strconv.Atoi(fields[1])
+		if err != nil {
+			t.Fatalf("count in %q: %v", line, err)
+		}
+
+		keys += count
+		counted++
+	}
+
+	if counted != 2 {
+		t.Fatalf("expected a count of requests and of groups, got:\n%s", stdout)
+	}
+
+	return keys
 }
