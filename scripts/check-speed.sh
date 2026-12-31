@@ -18,6 +18,7 @@ readonly ITERATIONS=2x
 readonly PACKAGE=cmd/galaxio
 readonly BENCH_FILE=cmd/galaxio/report_bench_test.go
 readonly SUPPORT=internal/report/reporttest
+readonly SUPPORT_FILES="binary.go replay.go"
 readonly RECORDING=internal/report/testdata/corpus/gatling/3.12.0/simulation.log
 readonly BENCHMARKS="BenchmarkReport/text-print BenchmarkReport/text-export BenchmarkReport/binary-print BenchmarkReport/binary-export"
 
@@ -96,15 +97,18 @@ build() {
   )
 }
 
-# prepare <commit> <tree> <root> — the sources of that commit, with the benchmark, its support
-# package and its recording taken from this checkout.
+# prepare <commit> <tree> <root> — the sources of that commit, with the benchmark, the files of its
+# support package and its recording taken from this checkout. No other file of the package is
+# kept: what else it holds follows the parsec of this checkout, not of that commit.
 prepare() {
-  local commit=$1 tree=$2 root=$3
+  local commit=$1 tree=$2 root=$3 file
   git -c core.hooksPath=/dev/null worktree add --quiet --detach "$tree" "$commit" >&2 || return 1
-  mkdir -p "$tree/$PACKAGE" "$tree/$(dirname "$SUPPORT")" "$tree/$(dirname "$RECORDING")"
-  rm -rf "${tree:?}/$SUPPORT"
-  cp -R "$root/$SUPPORT" "$tree/$SUPPORT"
-  cp "$root/$BENCH_FILE" "$tree/$BENCH_FILE"
+  rm -rf "${tree:?}/$SUPPORT" || return 1
+  mkdir -p "$tree/$PACKAGE" "$tree/$SUPPORT" "$tree/$(dirname "$RECORDING")" || return 1
+  for file in $SUPPORT_FILES; do
+    cp "$root/$SUPPORT/$file" "$tree/$SUPPORT/$file" || return 1
+  done
+  cp "$root/$BENCH_FILE" "$tree/$BENCH_FILE" || return 1
   cp "$root/$RECORDING" "$tree/$RECORDING"
 }
 
@@ -130,24 +134,24 @@ latest_release() {
 # fault, and the label must not let it through.
 measure() {
   [ $# -eq 2 ] || misused "measure takes a base and a directory"
-  local base=$1 out=$2 root release side round order with_release=0
+  local base=$1 out=$2 root release side round order measured=""
 
-  root="$(git rev-parse --show-toplevel)"
-  mkdir -p "$out"
-  out="$(cd "$out" && pwd)"
+  root="$(git rev-parse --show-toplevel)" || die "not in a git repository"
+  mkdir -p "$out" || die "cannot make the directory for the runs"
+  out="$(cd "$out" && pwd)" || die "cannot enter the directory for the runs"
   rm -f "$out/base.txt" "$out/head.txt" "$out/release.txt" "$out/release-name.txt" \
     "$out/base-failed.txt" "$out/release-failed.txt"
 
   git rev-parse --verify --quiet "$base^{commit}" >/dev/null || die "no commit $base to compare with"
   trap cleanup EXIT
-  work="$(mktemp -d)"
+  work="$(mktemp -d)" || die "cannot make a temporary directory"
 
   if ! try head "$root"; then
     tail -n 20 "$work/error.txt" >&2
     die "the benchmark of this checkout does not build or run"
   fi
 
-  prepare "$base" "$work/base" "$root" || die "cannot check out $base"
+  prepare "$base" "$work/base" "$root" || die "cannot prepare the sources of $base"
   if ! try base "$work/base"; then
     mv "$work/error.txt" "$out/base-failed.txt"
     echo "check-speed: the benchmark of this checkout does not build or run on $base"
@@ -159,11 +163,12 @@ measure() {
     echo "there is no release tag" >"$out/release-failed.txt"
   else
     echo "$release" >"$out/release-name.txt"
-    if prepare "$release" "$work/release" "$root" && build "$work/release" "$work/release.test" >"$work/error.txt" 2>&1; then
-      with_release=1
+    if prepare "$release" "$work/release" "$root" >"$work/error.txt" 2>&1 &&
+      build "$work/release" "$work/release.test" >>"$work/error.txt" 2>&1; then
+      measured=$release
     else
       tail -n 20 "$work/error.txt" >"$out/release-failed.txt"
-      echo "check-speed: $release is not measured: the benchmark of this checkout does not build on it"
+      echo "check-speed: $release is not measured: the benchmark of this checkout cannot be built on it"
     fi
   fi
 
@@ -175,13 +180,14 @@ measure() {
         head) run_once "$root" "$work/head.test" "$ITERATIONS" >>"$out/head.txt" 2>&1 || failed head "$out" ;;
         base) run_once "$work/base" "$work/base.test" "$ITERATIONS" >>"$out/base.txt" 2>&1 || failed base "$out" ;;
         release)
-          [ "$with_release" = 1 ] || continue
-          run_once "$work/release" "$work/release.test" "$ITERATIONS" >>"$out/release.txt" 2>&1 || true
+          [ -n "$measured" ] || continue
+          run_once "$work/release" "$work/release.test" "$ITERATIONS" >>"$out/release.txt" 2>&1 ||
+            tail -n 20 "$out/release.txt" >"$out/release-failed.txt"
           ;;
       esac
     done
   done
-  echo "check-speed: measured against $base${release:+ and $release}, $ROUNDS rounds"
+  echo "check-speed: measured against $base${measured:+ and $measured}, $ROUNDS rounds"
 }
 
 # failed <side> <out-dir> — a benchmark that stopped in the middle of the measurement.
@@ -198,6 +204,13 @@ note() {
   else
     cat >/dev/null
   fi
+}
+
+# quote <file> — that file to the output and, fenced, to the job summary.
+quote() {
+  sed 's/^/  /' "$1"
+  # shellcheck disable=SC2016
+  printf '\n```text\n%s\n```\n' "$(cat "$1")" | note
 }
 
 # advice — what the author of a slower change does next.
@@ -219,7 +232,7 @@ MSG
 # than 100 * 1.15.
 compare() {
   local dir
-  dir="$(cd "$(dirname "$1")" && pwd)"
+  dir="$(cd "$(dirname "$1")" && pwd)" || return 2
   awk -v want="$BENCHMARKS" -v rounds="$ROUNDS" -v limit="$LIMIT" -v strict="$3" '
     function refuse(why) { print "check-speed: " why > "/dev/stderr"; refused = 1; exit 2 }
     function value(unit, least,    i) {
@@ -310,17 +323,9 @@ table() {
 
 # unmeasured <release> <out-dir> — why there is nothing to show against the release.
 unmeasured() {
-  local why="$2/release-failed.txt"
   echo "check-speed: $1 is not measured"
-  [ ! -s "$why" ] || sed 's/^/  /' "$why"
-  {
-    printf '\n%s is not measured.\n' "$1"
-    if [ -s "$why" ]; then
-      printf '\n```text\n'
-      cat "$why"
-      printf '```\n'
-    fi
-  } | note
+  printf '\n%s is not measured.\n' "$1" | note
+  [ ! -s "$2/release-failed.txt" ] || quote "$2/release-failed.txt"
 }
 
 # against_release <out-dir> — this checkout next to the last release. It never decides: whatever is
@@ -339,6 +344,7 @@ against_release() {
     printf '\nAgainst %s, for information; it never fails a pull request.\n\n' "$release"
     table 0 <<<"$rows"
   } | note
+  [ ! -s "$dir/release-failed.txt" ] || quote "$dir/release-failed.txt"
 }
 
 # judge_unmeasured <out-dir> <allow> — the answer when the base could not be measured.
@@ -352,14 +358,11 @@ judge_unmeasured() {
   fi
 
   echo "check-speed: $why:"
-  sed 's/^/  /' "$error"
-  {
-    printf '**speed:** %s.\n\n```text\n' "$why"
-    cat "$error"
-    printf '```\n'
-  } | note
+  printf '**speed:** %s.\n' "$why" | note
+  quote "$error"
   if [ "$allow" = 1 ]; then
     echo "check-speed: allowed: the pull request is labelled slower"
+    printf '\nThis is allowed: the pull request is labelled slower.\n' | note
     return 0
   fi
   advice

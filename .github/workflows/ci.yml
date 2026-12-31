@@ -1,7 +1,9 @@
 name: ci
 
+# A removed label runs the checks of a pull request again: the speed job takes `slower` from the event.
 on:
   pull_request:
+    types: [opened, synchronize, reopened, unlabeled]
     paths-ignore: ['**.md', 'docs/**', 'specs/**', '.specify/**']
   push:
     branches:

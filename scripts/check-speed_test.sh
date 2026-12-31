@@ -187,6 +187,25 @@ check "awk reads the numbers in the C locale, whatever the contributor's is" \
   test "$(sort -u "$tmp/locale.log" 2>/dev/null)" = C
 check "so the answer is the same" exits 1
 
+same_set
+replace head "$BINARY_EXPORT" "$(six 120000000)" "$(six 1000)" "$(six 2000000)"
+run judge "$dir"
+check "a slowdown of the last benchmark alone fails too" exits 1
+check "and it is the one named" says "$BINARY_EXPORT: time 100 -> 120 ms (+20.0%)"
+
+same_set
+sed 's/-4 / /' "$dir/base.txt" >"$dir/x" && mv "$dir/x" "$dir/base.txt"
+sed 's/-4 / /' "$dir/head.txt" >"$dir/x" && mv "$dir/x" "$dir/head.txt"
+run judge "$dir"
+check "names without the processor suffix of one processor are read" exits 0
+
+same_set
+out="$(env -u GITHUB_STEP_SUMMARY "$script" judge "$dir" 2>&1)"
+status=$?
+check "without a job summary the answer is the same" exits 0
+
+head_of "$(six 115100000)" "$(six 1000)" "$(six 2000000)"
+
 # ---- judge: a deliberate slowdown -----------------------------------------------------
 echo "judge --allow-slower"
 
@@ -216,6 +235,12 @@ check "and the summary has the error" summary_says "undefined: reporttest.Binary
 run judge --allow-slower "$dir"
 check "and passes with it" exits 0
 check "still showing the error" says "undefined: reporttest.BinaryLog"
+check "and the summary says why it passed" summary_says "allowed: the pull request is labelled slower"
+
+unbuildable_base
+printf 'undefined: unterminated' >"$dir/base-failed.txt"
+run judge "$dir"
+check "an error without a last newline keeps the fence on its own line" grep -qx '```' "$tmp/summary.md"
 
 # ---- judge: a set that cannot be judged -------------------------------------------------
 echo "judge: not a complete set"
@@ -252,6 +277,15 @@ same_set
 grep -vF "$BINARY_PRINT" "$dir/head.txt" >"$dir/x"
 mv "$dir/x" "$dir/head.txt"
 refused "a benchmark missing from the head" "$BINARY_PRINT"
+
+same_set
+grep -vF "$BINARY_PRINT" "$dir/base.txt" >"$dir/x"
+mv "$dir/x" "$dir/base.txt"
+refused "a benchmark missing from the base" "base.txt"
+
+same_set
+series "$dir/base.txt" "$TEXT_PRINT" 100000000 1000 2000000
+refused "seven runs in the base" "base.txt"
 
 same_set
 series "$dir/base.txt" BenchmarkScan/size=64MiB "$(six 1000)" "$(six 100)" "$(six 100)"
@@ -358,6 +392,7 @@ cat >"$stub/program" <<'STUB'
 #!/usr/bin/env bash
 printf 'run %s %s %s\n' "$VERSION" "$(cat ../../version)|$(basename "$(pwd -P)")" "$*" >>"$JOURNAL"
 [[ " ${FAIL_RUN:-} " != *" $VERSION "* ]] || { echo "panic: no recording found"; exit 1; }
+[ "${FAIL_LATE:-}" != "$VERSION" ] || [ "$(grep -c "^run $VERSION " "$JOURNAL")" -lt 4 ] || { echo "panic: killed"; exit 1; }
 echo "goos: linux"
 for name in $BENCH_NAMES; do
   printf '%s-4 \t 2\t 100000000 ns/op\t 51.38 MB/s\t 2000000 B/op\t 1000 allocs/op\n' "$name"
@@ -367,12 +402,13 @@ cat >"$stub/go" <<'STUB'
 #!/usr/bin/env bash
 version="$(cat ../../version)"
 if [ "$1" = list ]; then
+  printf 'workspace %s\n' "${GOWORK:-}" >>"$JOURNAL"
   echo "main.go root.go"
   exit 0
 fi
 {
   printf 'build %s %s\n' "$version" "$(cat report_bench_test.go)"
-  printf 'support %s %s\n' "$version" "$(cat ../../internal/report/reporttest/version)"
+  printf 'support %s %s\n' "$version" "$(cd ../../internal/report/reporttest && cat ./*.go | tr '\n' ' ')"
   printf 'recording %s %s\n' "$version" "$(cat ../../internal/report/testdata/corpus/gatling/3.12.0/simulation.log)"
   printf 'workspace %s\n' "${GOWORK:-}"
   printf 'arguments %s\n' "$(sed 's/ -o [^ ]*//' <<<"$*")"
@@ -387,7 +423,16 @@ cat >"$stub/mktemp" <<STUB
 #!/usr/bin/env bash
 exec "$(command -v mktemp)" -d "$tmp/tmpdir/work.XXXXXX"
 STUB
-chmod +x "$stub/go" "$stub/mktemp"
+# FAIL_COPY names the tree, base or release, whose copy of the benchmark fails.
+cat >"$stub/cp" <<STUB
+#!/usr/bin/env bash
+if [ -n "\${FAIL_COPY:-}" ] && [[ "\${@: -1}" == */work.*/"\$FAIL_COPY"/*_bench_test.go ]]; then
+  echo "cp: no space left on device" >&2
+  exit 1
+fi
+exec "$(command -v cp)" "\$@"
+STUB
+chmod +x "$stub/go" "$stub/mktemp" "$stub/cp"
 
 export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
 repo="$tmp/repo"
@@ -403,7 +448,9 @@ commit_version() {
   echo "$1" >"$repo/version"
   echo "$1-bench" >"$repo/cmd/galaxio/report_bench_test.go"
   echo "package main" >"$repo/cmd/galaxio/main.go"
-  echo "$1-support" >"$repo/internal/report/reporttest/version"
+  echo "$1-binary" >"$repo/internal/report/reporttest/binary.go"
+  echo "$1-replay" >"$repo/internal/report/reporttest/replay.go"
+  echo "$1-etalon" >"$repo/internal/report/reporttest/etalon.go"
   echo "$1-recording" >"$recording/simulation.log"
   git -C "$repo" add -A
   git -C "$repo" commit -q -m "$1"
@@ -445,13 +492,16 @@ check "the release is the highest vX.Y.Z, not a candidate" test "$(cat "$tmp/out
 check "six rounds of three, the order turned in every other one" \
   test "$(order 2x)" = "old new released released new old old new released released new old old new released released new old "
 check "after one trial run of this checkout and of the base" test "$(order 1x)" = "new old "
+check "this checkout is built as it is" journaled "support new new-binary new-etalon new-replay "
+for version in old released; do
+  check "$version gets only the support files the benchmark needs" journaled "support $version new-binary new-replay "
+done
 for version in new old released; do
   check "$version is built with the benchmark of this checkout" journaled "build $version new-bench"
-  check "$version with its support package" journaled "support $version new-support"
   check "$version with its recording" journaled "recording $version new-recording"
 done
 check "each outside any workspace, which would give the base the code of this checkout" \
-  test "$(grep -cxF 'workspace off' "$journal")" = 3
+  test "$(grep -cxF 'workspace off' "$journal")" = 6
 check "from the files of the package and the benchmark" \
   test "$(grep -cxF 'arguments test -c main.go root.go report_bench_test.go' "$journal")" = 3
 bench='-test.run ^$ -test.bench ^BenchmarkReport$ -test.benchmem -test.benchtime 2x'
@@ -462,6 +512,43 @@ check "nothing is left behind, and no hook ran" nothing_left
 run judge "$tmp/out/a"
 check "judge reads what measure wrote" exits 0
 check "the release included" says "against v1.10.0, for information"
+
+mkdir -p "$repo/cmd/galaxio/deep"
+: >"$journal"
+cd "$repo/cmd/galaxio" || exit 1
+PATH="$stub:$PATH" PROGRAM="$stub/program" JOURNAL="$journal" BENCH_NAMES="$NAMES" run measure main ../../below
+cd "$here" || exit 1
+check "from a subdirectory the directory is taken from there" holds "$repo/below" "base.txt head.txt release-name.txt release.txt"
+rm -rf "$repo/below" "$repo/cmd/galaxio/deep"
+
+FAIL_LATE=old measured main "$tmp/out/a"
+check "a base that fails in the middle of the measurement exits 2" exits 2
+check "and is named" says "the benchmark of the base failed"
+check "nothing is left behind after it" nothing_left
+
+FAIL_LATE=new measured main "$tmp/out/a"
+check "so does this checkout" exits 2
+check "and is named" says "the benchmark of this checkout failed"
+
+FAIL_COPY=base measured main "$tmp/out/a"
+check "a base whose files cannot be copied exits 2" exits 2
+check "with the reason" says "no space left on device"
+check "nothing is left behind after it" nothing_left
+
+FAIL_COPY=release measured main "$tmp/out/a"
+check "a release whose files cannot be copied does not stop the measurement" exits 0
+check "it is not said to be measured" silent_on "and v1.10.0"
+check "the reason recorded is its own" grep -qF 'no space left on device' "$tmp/out/a/release-failed.txt"
+check "and no output of the base" test "$(grep -c '^Benchmark' "$tmp/out/a/release-failed.txt")" = 0
+check "without runs of the release" test ! -e "$tmp/out/a/release.txt"
+
+measured main ""
+check "a directory that cannot be made exits 2" exits 2
+mkdir -p "$tmp/no-repo"
+cd "$tmp/no-repo" || exit 1
+run measure main "$tmp/out/none"
+cd "$here" || exit 1
+check "outside a repository exits 2" exits 2
 
 measured main ../relative/out
 check "a relative directory is taken from where the script was called" \
@@ -507,6 +594,7 @@ check "a release whose benchmarks fail does not stop the measurement either" exi
 run judge "$tmp/out/a"
 check "and judge passes it too" exits 0
 check "showing it as not measured" says "$TEXT_PRINT: n/a"
+check "with the output of the release as the reason" summary_says "no recording found"
 
 git -C "$repo" tag -d v1.2.0 v1.10.0 >/dev/null
 measured main "$tmp/out/a"
@@ -564,6 +652,17 @@ check "with the whole history, for the base and the release tags" in_job "fetch-
 check "it measures against the base of the merge commit" in_job 'scripts/check-speed.sh measure HEAD^1'
 check "it judges what it measured" in_job 'scripts/check-speed.sh judge "$RUNNER_TEMP/speed"'
 check "and the label lets a slowdown through" in_job "contains(github.event.pull_request.labels.*.name, 'slower')"
+check "only when it is there" in_job 'if [ "$ALLOW" = true ]; then'
+check "removing a label runs the check again" grep -qxF '    types: [opened, synchronize, reopened, unlabeled]' "$ci"
+
+echo "the benchmark and what the script carries to older trees"
+bench="$here/../cmd/galaxio/report_bench_test.go"
+support="$here/../internal/report/reporttest"
+used="$(grep -oE 'reporttest\.[A-Za-z0-9_]+' "$bench" | sort -u | cut -d. -f2)"
+check "the benchmark uses the support package" test -n "$used"
+for name in $used; do
+  check "$name is declared in a file the script copies" grep -qE "^func $name\(" "$support/binary.go" "$support/replay.go"
+done
 
 printf '\n%d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]
