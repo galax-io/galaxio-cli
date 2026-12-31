@@ -206,7 +206,7 @@ var longFlag = regexp.MustCompile(`^--[\w-]+=`)
 
 // typedValues gives the values arg may be read as: without the name of its long
 // flag, or whole and also without the letter of its short one, and what follows
-// each "=" in it.
+// each "=" before an address, whose own "=" is a part of it.
 func typedValues(arg string) []string {
 	values := []string{arg}
 	if name := longFlag.FindString(arg); name != "" {
@@ -215,7 +215,7 @@ func typedValues(arg string) []string {
 		values = append(values, strings.TrimPrefix(arg[2:], "="))
 	}
 	last := values[len(values)-1]
-	for _, value, found := strings.Cut(last, "="); found; _, value, found = strings.Cut(value, "=") {
+	for key, value, found := strings.Cut(last, "="); found && !strings.Contains(key, "://"); key, value, found = strings.Cut(value, "=") {
 		values = append(values, value)
 	}
 
@@ -232,8 +232,11 @@ func isHidden(arg string) bool {
 // refuseMisplacedPassword refuses a parsed command line with a password
 // anywhere but where one is taken: the value of --registry, a --set Key=Value
 // and the source of "template validate". It names the place and never what was
-// typed there.
+// typed there. A line to complete has had such values replaced already.
 func refuseMisplacedPassword(cmd *cobra.Command, args []string) error {
+	if cmd.Name() == cobra.ShellCompRequestCmd {
+		return nil
+	}
 	takesSource := cmd.CommandPath() == "galaxio template validate"
 	for _, arg := range args {
 		switch {

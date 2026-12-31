@@ -525,3 +525,24 @@ func TestTemplateValidateSaysWhatItsSourceIs(t *testing.T) {
 		t.Errorf("exit %d, stderr %q; want the source refused by what it has to be", code, stderr)
 	}
 }
+
+func TestShellCompletionTakesAFlagValueWithAnAtSign(t *testing.T) {
+	code, stdout, stderr := runCLI("__complete", "template", "init", "--registry=github:owner/repo#pkg@1.0", "--")
+
+	if code != exitOK || !strings.Contains(stdout, "--set") {
+		t.Errorf("exit %d, stdout %q, stderr %q; want completions", code, stdout, stderr)
+	}
+}
+
+func TestAnErrorKeepsTheQueryOfAnAddressGivenWithAFlag(t *testing.T) {
+	message := `GET "http://host/raw?ref=pkg@1.0": connection refused`
+
+	for _, args := range [][]string{
+		{"--registry=http://host/raw?ref=pkg@1.0"},
+		{"--set=BaseUrl=http://host/raw?ref=pkg@1.0"},
+	} {
+		if got := redactArgs(message, args); got != message {
+			t.Errorf("redactArgs(%q) = %q, want the message as it is", args, got)
+		}
+	}
+}
