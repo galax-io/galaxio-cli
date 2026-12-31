@@ -55,7 +55,7 @@ func TestNoErrorOrVerboseLineNamesThePasswordOfASource(t *testing.T) {
 				switch {
 				case fetch.IsShown(source):
 				case command == "validate":
-					expected = "holds an address with a password"
+					expected = "the source is not an http(s) address"
 				default:
 					expected = "--registry is not an http(s) address"
 				}
@@ -499,5 +499,29 @@ func TestAValueWithAnAtSignThatIsNoAddressStaysUsable(t *testing.T) {
 				t.Errorf("stderr %q; want the value taken", stderr)
 			}
 		})
+	}
+}
+
+func TestAnErrorOfTheCommandLineSurvivesAFlagValueWithAnAtSign(t *testing.T) {
+	code, _, stderr := runCLI("template", "init", "--registry=github:owner/repo#pkg@1.0")
+
+	if code != exitUsage || !strings.Contains(stderr, "arg(s)") {
+		t.Errorf("exit %d, stderr %q; want the error of the missing argument", code, stderr)
+	}
+}
+
+func TestAValueGluedToAShortFlagIsNotRepeatedByAnError(t *testing.T) {
+	got := redactArgs("mkdir afile/ci:s3cret@host: not a directory", []string{"-dafile/ci:s3cret@host"})
+
+	if expected := "mkdir (not shown): not a directory"; got != expected {
+		t.Errorf("redactArgs() = %q, want %q", got, expected)
+	}
+}
+
+func TestTemplateValidateSaysWhatItsSourceIs(t *testing.T) {
+	code, _, stderr := runCLI("template", "validate", "./missing@pack")
+
+	if code != exitUsage || !strings.Contains(stderr, "the source is not an http(s) address") {
+		t.Errorf("exit %d, stderr %q; want the source refused by what it has to be", code, stderr)
 	}
 }

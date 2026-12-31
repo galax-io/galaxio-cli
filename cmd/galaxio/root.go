@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"regexp"
 	"slices"
 	"strings"
 
@@ -200,11 +201,21 @@ func redactArgs(message string, args []string) string {
 	return message
 }
 
-// typedValues gives arg and what follows each "=" in it: the value of a flag or
-// of a setting.
+// longFlag is the name of a flag written in one argument with its value.
+var longFlag = regexp.MustCompile(`^--[\w-]+=`)
+
+// typedValues gives the values arg may be read as: without the name of its long
+// flag, or whole and also without the letter of its short one, and what follows
+// each "=" in it.
 func typedValues(arg string) []string {
 	values := []string{arg}
-	for _, value, found := strings.Cut(arg, "="); found; _, value, found = strings.Cut(value, "=") {
+	if name := longFlag.FindString(arg); name != "" {
+		values = []string{arg[len(name):]}
+	} else if len(arg) > 2 && arg[0] == '-' && arg[1] != '-' {
+		values = append(values, strings.TrimPrefix(arg[2:], "="))
+	}
+	last := values[len(values)-1]
+	for _, value, found := strings.Cut(last, "="); found; _, value, found = strings.Cut(value, "=") {
 		values = append(values, value)
 	}
 
@@ -225,8 +236,11 @@ func isHidden(arg string) bool {
 func refuseMisplacedPassword(cmd *cobra.Command, args []string) error {
 	takesSource := cmd.CommandPath() == "galaxio template validate"
 	for _, arg := range args {
-		isTaken := takesSource && fetch.IsShown(arg)
-		if !isTaken && fetch.WithoutCredentials(arg) != arg {
+		switch {
+		case takesSource && !fetch.IsShown(arg):
+			return UsageError{Err: fmt.Errorf("the source is not an http(s) address, a github: source or a directory; %s",
+				fetch.HowToWriteAnAddress)}
+		case !takesSource && fetch.WithoutCredentials(arg) != arg:
 			return refusedPassword("an argument")
 		}
 	}

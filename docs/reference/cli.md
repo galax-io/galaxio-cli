@@ -49,6 +49,7 @@ Every command inherits these flags:
 
 - Passing `--verbose` and `--quiet` together exits `2` (`--verbose and --quiet cannot be used together`).
 - Passing positional arguments to `galaxio` alone exits `2`.
+- A name or password of an address, typed where no address is taken, exits `2` and is not repeated. Which values with an `@` are taken and printed: [the configuration file](templates-and-configuration.md#cli-configuration-file).
 
 ### Environment Variables
 

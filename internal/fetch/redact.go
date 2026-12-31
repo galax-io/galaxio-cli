@@ -54,9 +54,10 @@ func Redact(message, value string) string {
 }
 
 // MayHoldPassword reports a document that may quote a password: one with an
-// "@", also percent-encoded, or with a backslash, which may escape one.
+// "@", also percent-encoded, with a backslash, which may escape one, or with a
+// zero byte, as in UTF-16, where the bytes are not those of the text.
 func MayHoldPassword(document []byte) bool {
-	return bytes.ContainsAny(document, `@\`) || bytes.Contains(document, []byte("%40"))
+	return bytes.ContainsAny(document, "@\\\x00") || bytes.Contains(document, []byte("%40"))
 }
 
 // shown gives value with user in place of the user and password of its address.
@@ -64,23 +65,29 @@ func MayHoldPassword(document []byte) bool {
 // as it is. One with an "@" is repeated only when net/url reads it as an HTTP
 // address, when it is a github: source, or when it is the path of a file.
 func shown(value, user string) string {
-	if !strings.Contains(value, "@") && !strings.Contains(value, "%40") {
+	if !hasAt(value) {
 		return value
 	}
 	if parsed, err := url.Parse(value); err == nil && parsed.Host != "" &&
 		(parsed.Scheme == "http" || parsed.Scheme == "https") {
 		return shownAddress(value, user)
 	}
-	if repository.MatchString(value) || isFile(value) {
+	if isRepository(value) || isFile(value) {
 		return value
 	}
 
 	return hidden
 }
 
-// shownAddress is shown for a value net/url reads as an HTTP address. One with
-// an "@" after its host is not repeated when it has a user or an empty port, as
-// it may as well be a password with a "/", nor when a second address follows.
+// hasAt reports an "@", also percent-encoded.
+func hasAt(text string) bool {
+	return strings.Contains(text, "@") || strings.Contains(text, "%40")
+}
+
+// shownAddress is shown for a value net/url reads as an HTTP address. One with a
+// user and an "@" after its host is not repeated, as it may as well be a
+// password with a "/". Without a user, an "@" after the host, encoded too, is
+// not repeated behind an empty port or beside a second address.
 func shownAddress(value, user string) string {
 	scheme, rest, _ := strings.Cut(value, "://")
 	end := strings.IndexAny(rest, "/?#")
@@ -88,16 +95,26 @@ func shownAddress(value, user string) string {
 		end = len(rest)
 	}
 	authority, tail := rest[:end], rest[end:]
-	at := strings.LastIndex(authority, "@")
-	isTwoWays := at >= 0 || strings.HasSuffix(authority, ":") || strings.Contains(tail, "://")
-	if strings.Contains(tail, "@") && isTwoWays {
+	if at := strings.LastIndex(authority, "@"); at >= 0 {
+		if strings.Contains(tail, "@") {
+			return hidden
+		}
+
+		return fmt.Sprintf("%s://%s%s%s", scheme, user, authority[at+1:], tail)
+	}
+	if hasAt(tail) && (strings.HasSuffix(authority, ":") || strings.Contains(tail, "://")) {
 		return hidden
 	}
-	if at < 0 {
-		return value
-	}
 
-	return fmt.Sprintf("%s://%s%s%s", scheme, user, authority[at+1:], tail)
+	return value
+}
+
+// isRepository reports a github: source as GitHub reads it, percent-encoded or
+// not.
+func isRepository(value string) bool {
+	decoded, err := url.PathUnescape(value)
+
+	return err == nil && repository.MatchString(decoded)
 }
 
 // isFile reports the path of a file or directory that exists, written bare or

@@ -237,6 +237,10 @@ func TestIsShown(t *testing.T) {
 		{name: "password after a slash in github", value: "github:/owner/ci:s3cret@host", expected: false},
 		{name: "address behind github", value: "github:o/r/http://ci:s3cret@host", expected: false},
 		{name: "address behind local", value: "local:http://ci:s3cret@host", expected: false},
+		{name: "encoded at sign behind an empty port", value: "http://ci:/s3cret%40host/r", expected: false},
+		{name: "encoded at sign in a second address", value: "http://a/b,http://ci:s3cret%40host", expected: false},
+		{name: "encoded colon behind github", value: "github:o/r#http%3A%2F%2Fci%3As3cret@host", expected: false},
+		{name: "encoded dash in a github owner", value: "github:my%2Dorg/repo#pkg@1.0", expected: true},
 		{name: "port and a path", value: "http://ci:2024/s3cret@host", expected: true},
 		{name: "a comma in a path", value: "http://host/a,ci:s3cret@other", expected: true},
 	}
@@ -333,5 +337,13 @@ func TestAnAddressThatCannotBeMaskedIsNotShown(t *testing.T) {
 				t.Errorf("%q is shown as %q", address, shown)
 			}
 		}
+	}
+}
+
+func TestADocumentInUTF16MayHoldAPassword(t *testing.T) {
+	t.Parallel()
+
+	if !MayHoldPassword([]byte{0xff, 0xfe, 'a', 0, ':', 0}) {
+		t.Error("MayHoldPassword() = false, want a document whose bytes cannot be searched taken for one that may")
 	}
 }
