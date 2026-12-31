@@ -361,6 +361,101 @@ func TestSummaryMemoryDoesNotGrowWithTheLog(t *testing.T) {
 	}
 }
 
+// TestScanDoesNotAllocatePerRecord holds a walk to a constant number of
+// allocations in both log formats: a log ten times as long may not cost one more
+// per record. The report tree is allowed the position key it files each request
+// and group traversal under, and nothing for any other record. The binary log
+// holds every record kind and both outcomes of a request and of a group. The
+// shorter log is long enough for the digests to have reached their full size,
+// and the slack is what pools and the race detector add: one allocation per
+// record of any kind would be thousands.
+func TestScanDoesNotAllocatePerRecord(t *testing.T) {
+	header, body := splitCorpus(t)
+
+	logs := []struct {
+		name      string
+		few, many int
+		open      func(repeats int) func() io.Reader
+	}{
+		{
+			name: "text", few: 40, many: 400,
+			open: func(repeats int) func() io.Reader {
+				return func() io.Reader { return reporttest.Replay(header, body, repeats) }
+			},
+		},
+		{
+			name: "binary", few: 400, many: 4000,
+			open: func(rounds int) func() io.Reader {
+				log := reporttest.BinaryLog(rounds)
+
+				return func() io.Reader { return bytes.NewReader(log) }
+			},
+		},
+	}
+
+	walks := []struct {
+		name string
+		walk func(context.Context, simlog.RunReader) (Tally, error)
+		keys func(Tally) int
+	}{
+		{
+			name: "summary",
+			walk: func(ctx context.Context, rd simlog.RunReader) (Tally, error) {
+				summary, err := Scan(ctx, rd, DefaultOptions(), nil)
+
+				return summary.Tally, err
+			},
+			keys: func(Tally) int { return 0 },
+		},
+		{
+			name: "report tree",
+			walk: func(ctx context.Context, rd simlog.RunReader) (Tally, error) {
+				tree, err := (&Source{Reader: rd}).ScanTree(ctx, DefaultOptions())
+				if err != nil {
+					return Tally{}, err
+				}
+
+				return tree.Summary.Tally, nil
+			},
+			keys: func(tally Tally) int { return tally.Requests + tally.Groups },
+		},
+	}
+
+	for _, log := range logs {
+		for _, tt := range walks {
+			t.Run(log.name+"/"+tt.name, func(t *testing.T) {
+				measure := func(repeats int) (float64, Tally) {
+					var tally Tally
+
+					open := log.open(repeats)
+					allocs := testing.AllocsPerRun(1, func() {
+						rd, err := simlog.NewRunReader(open())
+						if err != nil {
+							t.Fatalf("NewRunReader: %v", err)
+						}
+
+						if tally, err = tt.walk(t.Context(), rd); err != nil {
+							t.Fatalf("walk: %v", err)
+						}
+					})
+
+					return allocs, tally
+				}
+
+				fewAllocs, few := measure(log.few)
+				manyAllocs, many := measure(log.many)
+
+				const slack = 1000
+
+				want := tt.keys(many) - tt.keys(few) + slack
+				if grown := manyAllocs - fewAllocs; grown > float64(want) {
+					t.Errorf("%d more requests cost %.0f more allocations, want at most %d", many.Requests-few.Requests, grown, want)
+				}
+			})
+		}
+	}
+}
+
 // namedRequests yields n successful requests one at a time, never holding them:
 // each named after its position when distinct is set and "r" otherwise, and
 // each taking its position modulo 1000 milliseconds, so the two runs feed the

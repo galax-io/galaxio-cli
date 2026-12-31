@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -943,4 +944,95 @@ func TestReportLineWidth(t *testing.T) {
 			t.Errorf("line %q does not start its value at column %d: a key is wider than reportKeyWidth = %d", line, reportKeyWidth+1, reportKeyWidth)
 		}
 	}
+}
+
+// TestReportDoesNotAllocatePerRecord holds the whole command to a constant number
+// of allocations in both log formats: a run ten times as long costs it no
+// allocation per record, and an export only the position key of each request and
+// group traversal. The shorter
+// run is long enough for the digests to have reached their full size, and the
+// slack is what pools and the race detector add: one allocation per record of any
+// kind would be thousands.
+func TestReportDoesNotAllocatePerRecord(t *testing.T) {
+	logs := []struct {
+		name      string
+		few, many string
+	}{
+		{name: "text", few: replayRun(t, 40, nil), many: replayRun(t, 400, nil)},
+		{name: "binary", few: writeRun(t, reporttest.BinaryLog(400)), many: writeRun(t, reporttest.BinaryLog(4000))},
+	}
+
+	outputs := []struct {
+		name  string
+		args  []string
+		keyed bool
+	}{
+		{name: "report"},
+		{name: "export", args: []string{"-o", "stats,global_stats", "--overwrite"}, keyed: true},
+	}
+
+	for _, log := range logs {
+		keys := reportedKeys(t, log.many) - reportedKeys(t, log.few)
+
+		for _, tt := range outputs {
+			t.Run(log.name+"/"+tt.name, func(t *testing.T) {
+				measure := func(dir string) float64 {
+					args := append([]string{"report", "gatling", dir}, tt.args...)
+
+					return testing.AllocsPerRun(1, func() {
+						if code, _, stderr := runCLI(args...); code != exitOK {
+							t.Fatalf("expected exit code %d, got %d; stderr: %s", exitOK, code, stderr)
+						}
+					})
+				}
+
+				grown := measure(log.many) - measure(log.few)
+
+				const slack = 1000
+
+				want := slack
+				if tt.keyed {
+					want += keys
+				}
+
+				if grown > float64(want) {
+					t.Errorf("the longer run cost %.0f more allocations, want at most %d", grown, want)
+				}
+			})
+		}
+	}
+}
+
+// reportedKeys is how many requests and group traversals the report of the run in
+// dir counts, one position key for each.
+func reportedKeys(t *testing.T, dir string) int {
+	t.Helper()
+
+	code, stdout, stderr := runCLI("report", "gatling", dir)
+	if code != exitOK {
+		t.Fatalf("expected exit code %d, got %d; stderr: %s", exitOK, code, stderr)
+	}
+
+	keys, counted := 0, 0
+
+	for line := range strings.SplitSeq(stdout, "\n") {
+		fields := strings.Fields(line)
+		if len(fields) < 2 || fields[0] != "requests" && fields[0] != "groups" {
+			continue
+		}
+
+		count, err := strconv.Atoi(fields[1])
+		if err != nil {
+			t.Fatalf("count in %q: %v", line, err)
+		}
+
+		keys += count
+		counted++
+	}
+
+	if counted != 2 {
+		t.Fatalf("expected a count of requests and of groups, got:\n%s", stdout)
+	}
+
+	return keys
 }
