@@ -80,6 +80,7 @@ See [About reporting, percentiles, and Gatling compatibility](docs/explanation/r
 ## Environment Variables and Exit Codes
 
 - **Environment variables**: `GALAXIO_CONFIG` (default `~/.galaxio/config.yaml`), `GALAXIO_CACHE_DIR` (default `galaxio/templates` under `~/Library/Caches` on macOS, `$XDG_CACHE_HOME` or `~/.cache` on Linux, or `%LocalAppData%` on Windows), `NO_COLOR`.
+- **Registry passwords**: a user and password in a registry address are not printed (results show `***@`), and `template configure` saves the config file for its owner only.
 - **Exit codes**: `0` success, `1` runtime failure while executing a valid command, `2` usage error (invalid flags, arguments, or commands).
 
 ## Build From Source

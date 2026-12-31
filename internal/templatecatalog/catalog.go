@@ -3,12 +3,14 @@
 package templatecatalog
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
 	"maps"
 	"net/http"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 
@@ -118,7 +120,7 @@ func (f SourceFetcher) LoadRegistry(ctx context.Context, raw string) (Registry, 
 	}
 
 	var registry Registry
-	if err := yaml.Unmarshal(payload, &registry); err != nil {
+	if err := Decode(payload, &registry); err != nil {
 		return Registry{}, SourceError{Source: raw, What: "decode template registry", Err: err}
 	}
 
@@ -148,7 +150,7 @@ func (f SourceFetcher) loadPack(ctx context.Context, raw string) (Pack, source, 
 	}
 
 	var pack Pack
-	if err := yaml.Unmarshal(payload, &pack); err != nil {
+	if err := Decode(payload, &pack); err != nil {
 		return Pack{}, nil, SourceError{Source: raw, What: "decode template pack", Err: err}
 	}
 
@@ -180,7 +182,7 @@ func loadTemplate(ctx context.Context, from source, dir string) (Template, error
 
 func decodeTemplate(name string, payload []byte) (Template, error) {
 	var template Template
-	if err := yaml.Unmarshal(payload, &template); err != nil {
+	if err := Decode(payload, &template); err != nil {
 		return Template{}, SourceError{Source: name, What: "decode template manifest", Err: err}
 	}
 
@@ -323,4 +325,20 @@ func (f SourceFetcher) ValidateSource(ctx context.Context, raw string) error {
 	}
 
 	return nil
+}
+
+// errorLine is where an error of the YAML parser says the mistake is. It comes
+// before anything the error quotes of the document.
+var errorLine = regexp.MustCompile(`line [0-9]+`)
+
+// Decode reads a YAML document. The error of one that may hold a password says
+// only the line, as the parser quotes values and keys.
+func Decode(payload []byte, into any) error {
+	err := yaml.Unmarshal(payload, into)
+	if err == nil || !fetch.MayHoldPassword(payload) {
+		return err
+	}
+
+	return fmt.Errorf("not valid YAML at %s; its text is not shown, as it may hold a password",
+		cmp.Or(errorLine.FindString(err.Error()), "an unknown line"))
 }

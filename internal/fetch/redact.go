@@ -1,91 +1,126 @@
 package fetch
 
 import (
+	"bytes"
 	"fmt"
+	"net/url"
+	"os"
+	"regexp"
+	"strconv"
 	"strings"
 )
 
-// WithoutCredentials gives address without the user and password written in it,
-// for messages.
-func WithoutCredentials(address string) string {
-	return Redact(address, address)
+// hidden stands for a value that is not repeated.
+const hidden = "(not shown)"
+
+// HowToWriteAnAddress says what a value with an "@" has to be to be repeated
+// and read, and how a name and password are written in an address.
+const HowToWriteAnAddress = `a value with "@" is an "http://" or "https://" address, a github: source or a path ` +
+	`that exists; in a name or password write "@", "/", "?" and "#" as %40, %2F, %3F and %23, ` +
+	`and after the host of an address with them write "@" as %40`
+
+// repository is a "github:owner/repo[/sub][#ref]" source. No owner or
+// repository name holds an "@", and no part of the source holds the ":" of a
+// name and password.
+var repository = regexp.MustCompile(`^github:/*[\w.-]+/[\w.-]+(/[^:#]*)?(#[^:]*)?$`)
+
+// WithoutCredentials gives value as a message names it: an address without its
+// user and password, and "(not shown)" for what is not repeated.
+func WithoutCredentials(value string) string {
+	return shown(value, "")
 }
 
-// Redact gives message without the user and password written in address,
-// however the message spells the rest of the address. Where what it takes out
-// may also have been a host and a path, "***@" is left in its place.
-func Redact(message, address string) string {
-	secret := credentials(address)
-	if secret == "" {
+// Mask gives value as a command shows it: the user and password of an address
+// read "***@", so that a reader sees that there are some.
+func Mask(value string) string {
+	return shown(value, "***@")
+}
+
+// IsShown reports a value that may be repeated and read.
+func IsShown(value string) bool {
+	return WithoutCredentials(value) != hidden
+}
+
+// Redact gives message with every repetition of value, as typed or quoted,
+// written as WithoutCredentials names it.
+func Redact(message, value string) string {
+	named := WithoutCredentials(value)
+	if named == value {
 		return message
 	}
-	mask := ""
-	if mayReachPastHost(secret) {
-		mask = "***@"
-	}
-	return strings.ReplaceAll(message, secret, mask)
+	quoted := strconv.Quote(value)
+
+	return strings.ReplaceAll(strings.ReplaceAll(message, value, named), quoted[1:len(quoted)-1], named)
 }
 
-// mayReachPastHost reports credentials that read both as a name and password
-// followed by a host and a path with an "@", and as a password holding "@" and
-// "/". Such an address is requested the first way, as the URL standard reads
-// it, and is written as if the second were true.
-func mayReachPastHost(secret string) bool {
-	end := strings.IndexAny(secret, "/?#")
-	return end >= 0 && secret[end] == '/' && strings.Contains(secret[:end], "@")
+// MayHoldPassword reports a document that may quote a password: one with an
+// "@", also percent-encoded, with a backslash, which may escape one, or with a
+// zero byte, as in UTF-16, where the bytes are not those of the text.
+func MayHoldPassword(document []byte) bool {
+	return bytes.ContainsAny(document, "@\\\x00") || bytes.Contains(document, []byte("%40"))
 }
 
-// splitsPassword reports credentials that end the host of their address too
-// early, so that it cannot be requested.
-func splitsPassword(secret string) bool {
-	return strings.ContainsAny(secret, "/?#") && !mayReachPastHost(secret)
+// shown gives value with user in place of the user and password of its address.
+// A name and password are written before an "@", so a value without one is given
+// as it is. One with an "@" is repeated only when net/url reads it as an HTTP
+// address, when it is a github: source, or when it is the path of a file.
+func shown(value, user string) string {
+	if !hasAt(value) {
+		return value
+	}
+	if parsed, err := url.Parse(value); err == nil && parsed.Host != "" &&
+		(parsed.Scheme == "http" || parsed.Scheme == "https") {
+		return shownAddress(value, user)
+	}
+	if isRepository(value) || isFile(value) {
+		return value
+	}
+
+	return hidden
 }
 
-// unbuilt is the error of an address no request could be made of. Its cause
-// quotes the address and pieces of it, so it is left out when a password is in it.
-func unbuilt(address string, cause error) error {
-	if credentials(address) == "" {
-		return cause
-	}
-	return invalidAddress(address)
+// hasAt reports an "@", also percent-encoded.
+func hasAt(text string) bool {
+	return strings.Contains(text, "@") || strings.Contains(text, "%40")
 }
 
-// invalidAddress refuses an address by its name without the password and says
-// how to write the characters that make a password ambiguous.
-func invalidAddress(address string) error {
-	return fmt.Errorf(`GET %s: not a valid address: in a name or password write "/", "?" and "#" `+
-		`as %%2F, %%3F and %%23`, WithoutCredentials(address))
+// shownAddress is shown for a value net/url reads as an HTTP address. One with a
+// user and an "@" after its host is not repeated, as it may as well be a
+// password with a "/". Without a user, an "@" after the host, encoded too, is
+// not repeated behind an empty port or beside a second address.
+func shownAddress(value, user string) string {
+	scheme, rest, _ := strings.Cut(value, "://")
+	end := strings.IndexAny(rest, "/?#")
+	if end < 0 {
+		end = len(rest)
+	}
+	authority, tail := rest[:end], rest[end:]
+	if at := strings.LastIndex(authority, "@"); at >= 0 {
+		if strings.Contains(tail, "@") {
+			return hidden
+		}
+
+		return fmt.Sprintf("%s://%s%s%s", scheme, user, authority[at+1:], tail)
+	}
+	if hasAt(tail) && (strings.HasSuffix(authority, ":") || strings.Contains(tail, "://")) {
+		return hidden
+	}
+
+	return value
 }
 
-// credentials is the "user:password@" of an http or https address as written,
-// also behind a space or a prefix such as "local:", empty when it has none. An address has them when what comes before its first
-// "/", "?" or "#" holds an "@", or a colon followed by something that is no port
-// number. A password may hold any of these unescaped, so everything up to the
-// last "@" of such an address is taken for them.
-func credentials(address string) string {
-	scheme, rest, found := strings.Cut(address, "://")
-	scheme = strings.ToLower(strings.TrimSpace(scheme))
-	isHTTP := strings.HasSuffix(scheme, "http") || strings.HasSuffix(scheme, "https")
-	if !found || !isHTTP {
-		return ""
-	}
-	authority := rest
-	if end := strings.IndexAny(rest, "/?#"); end >= 0 {
-		authority = rest[:end]
-	}
-	if !strings.Contains(authority, "@") && !hasNoPortAfterColon(authority) {
-		return ""
-	}
-	return rest[:strings.LastIndex(rest, "@")+1]
+// isRepository reports a github: source as GitHub reads it, percent-encoded or
+// not.
+func isRepository(value string) bool {
+	decoded, err := url.PathUnescape(value)
+
+	return err == nil && repository.MatchString(decoded)
 }
 
-// hasNoPortAfterColon reports a colon of a host without user that no port
-// number follows.
-func hasNoPortAfterColon(host string) bool {
-	if strings.HasPrefix(host, "[") {
-		host = host[strings.LastIndex(host, "]")+1:]
-	}
-	_, port, hasColon := strings.Cut(host, ":")
-	isPortNumber := port != "" && strings.Trim(port, "0123456789") == ""
-	return hasColon && !isPortNumber
+// isFile reports the path of a file or directory that exists, written bare or
+// behind "local:".
+func isFile(value string) bool {
+	_, err := os.Stat(strings.TrimPrefix(value, "local:"))
+
+	return err == nil
 }

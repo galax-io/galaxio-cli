@@ -49,6 +49,7 @@ Every command inherits these flags:
 
 - Passing `--verbose` and `--quiet` together exits `2` (`--verbose and --quiet cannot be used together`).
 - Passing positional arguments to `galaxio` alone exits `2`.
+- A name or password of an address, typed where no address is taken, exits `2` and is not repeated. Which values with an `@` are taken and printed: [the configuration file](templates-and-configuration.md#cli-configuration-file).
 
 ### Environment Variables
 
@@ -382,6 +383,8 @@ galaxio template configure [flags]
 | `--show` | `bool` | `false` | Print config file path and resolved registry. |
 
 Positional arguments are not accepted. There is no `-o` flag on this command.
+
+The saved file is readable by its owner only, and a user and password in the address are printed as `***@`: see [the configuration file](templates-and-configuration.md#cli-configuration-file).
 
 **Output**
 

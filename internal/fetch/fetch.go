@@ -52,20 +52,6 @@ func (e timeoutError) Error() string {
 
 func (e timeoutError) Unwrap() error { return e.err }
 
-// hiddenCauseError stands for the failure of a request whose address may hold
-// a password past its host, because the failure names that host.
-type hiddenCauseError struct {
-	address string
-	err     error
-}
-
-func (e hiddenCauseError) Error() string {
-	return fmt.Sprintf(`GET %s: request failed; the reason is not shown, because an "@" after the host `+
-		`may be part of a password (write it as %%40 to see the reason)`, e.address)
-}
-
-func (e hiddenCauseError) Unwrap() error { return e.err }
-
 // Get returns the body of the request, whole or not at all. A nil client is
 // http.DefaultClient. A user and password written in the address are sent and
 // never named in an error.
@@ -80,26 +66,24 @@ func get(ctx context.Context, client *http.Client, request Request, limit int64)
 	limited, cancel := context.WithTimeout(ctx, request.Timeout)
 	defer cancel()
 
-	secret := credentials(request.URL)
-	if splitsPassword(secret) {
-		return nil, invalidAddress(request.URL)
+	named := WithoutCredentials(request.URL)
+	if named == hidden {
+		return nil, fmt.Errorf("GET %s: not a valid address: %s", named, HowToWriteAnAddress)
 	}
 	req, err := http.NewRequestWithContext(limited, http.MethodGet, request.URL, nil)
 	if err != nil {
-		return nil, unbuilt(request.URL, err)
+		return nil, err
 	}
 	maps.Copy(req.Header, request.Header)
 	req.Header.Set("User-Agent", "galaxio-cli")
-	request.URL = WithoutCredentials(request.URL)
+	hasUser := named != request.URL
+	request.URL = named
 
 	resp, err := client.Do(req)
 	if err != nil {
 		var failed *url.Error
 		if errors.As(err, &failed) {
-			failed.URL = WithoutCredentials(failed.URL)
-		}
-		if mayReachPastHost(secret) {
-			err = hiddenCauseError{address: request.URL, err: err}
+			failed.URL = failedAddress(failed.URL, named, hasUser)
 		}
 		return nil, request.explain(ctx, limited, err)
 	}
@@ -121,6 +105,16 @@ func get(ctx context.Context, client *http.Client, request Request, limit int64)
 	}
 
 	return body, nil
+}
+
+// failedAddress is the address to name in an error of the client. The client
+// spells the name of a user unescaped, which cannot be read back, so where the
+// address asked for had one, it is named instead of the client's.
+func failedAddress(clients, asked string, hasUser bool) string {
+	if hasUser {
+		return asked
+	}
+	return WithoutCredentials(clients)
 }
 
 // explain names the time limit when it is what ended the request, and leaves
