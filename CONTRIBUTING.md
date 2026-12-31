@@ -18,3 +18,14 @@ for t in scripts/*_test.sh .githooks/*_test.sh; do bash "$t" || break; done   # 
 ```
 
 To work on it, turn the hooks on once per clone: `brew install lefthook shfmt`, then `scripts/install-hooks.sh`. The commit hook runs the jobs of `lefthook.yml`, and CI runs the same. The image, the install and the build of an automated run are in `.ai-sdlc/verification.yaml`, its tests in `.specify/memory/tdd-profile.md`.
+
+## Speed
+
+On every pull request the `speed` job measures `galaxio report` (printed and exported, text and binary log) on the base and on your change, on one runner. The job fails when the time, the allocations or the bytes of any of them grow by more than 15%. It shows the last release next to them, which never fails a pull request. To repeat it:
+
+```sh
+d="$(mktemp -d)"
+scripts/check-speed.sh measure origin/main "$d" && scripts/check-speed.sh judge "$d"
+```
+
+If the slowdown is deliberate, say why in the pull request, label it `slower` and push a commit.
