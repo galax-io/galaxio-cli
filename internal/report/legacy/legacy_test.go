@@ -4,6 +4,9 @@ import (
 	"bytes"
 	"encoding/json"
 	"maps"
+	"os"
+	"path/filepath"
+	"slices"
 	"testing"
 	"time"
 
@@ -42,6 +45,44 @@ func scanItems(t *testing.T, items ...model.Item) *report.Tree {
 		t.Fatal(err)
 	}
 	return tree
+}
+
+// TestOneRowAddsAProduct holds that the table is all a product needs: a row
+// added to it is selected, rendered, published and named.
+func TestOneRowAddsAProduct(t *testing.T) {
+	const extra Product = "extra"
+
+	original := products
+	t.Cleanup(func() { products = original })
+	products = append(slices.Clone(original), definition{
+		name:    extra,
+		file:    "extra.json",
+		content: func(root *treeNode) any { return root.Name },
+	})
+
+	selected, err := Select("extra,global_stats")
+	if err != nil {
+		t.Fatalf("Select: %v", err)
+	}
+	documents, err := Render(testTree(t), selected)
+	if err != nil {
+		t.Fatalf("Render: %v", err)
+	}
+	if got := string(documents[extra]); got != "\"All Requests\"\n" {
+		t.Fatalf("extra document = %q", got)
+	}
+
+	dir := t.TempDir()
+	if err := Publish(dir, documents, false); err != nil {
+		t.Fatalf("Publish: %v", err)
+	}
+	written, err := os.ReadFile(filepath.Join(dir, "js", "extra.json"))
+	if err != nil || !bytes.Equal(written, documents[extra]) {
+		t.Fatalf("js/extra.json = %q, %v", written, err)
+	}
+	if extra.Filename() != "extra.json" || !slices.Contains(Names(), "extra") {
+		t.Fatalf("the added product is not named: file %q, names %v", extra.Filename(), Names())
+	}
 }
 
 func TestRender(t *testing.T) {

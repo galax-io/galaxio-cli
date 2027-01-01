@@ -10,6 +10,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/galax-io/galaxio-cli/internal/report/legacy"
 )
 
 type legacyRequestCounts struct {
@@ -201,6 +203,28 @@ func TestReportExportValidation(t *testing.T) {
 				t.Fatalf("validation = %d, %q, %q; want %q", code, stdout, stderr, tt.want)
 			}
 		})
+	}
+}
+
+// TestReportNamesEveryExportProduct holds that the help and the refusal of an
+// unknown format name every product the export package has.
+func TestReportNamesEveryExportProduct(t *testing.T) {
+	command := newReportCommand()
+	names := legacy.Names()
+
+	usage := "report product(s), comma-separated: " + strings.Join(names, ", ") + " (yml reserved)"
+	if got := command.Flags().Lookup("output").Usage; got != usage {
+		t.Errorf("-o usage = %q, want %q", got, usage)
+	}
+	for _, name := range names {
+		if file := "js/" + legacy.Product(name).Filename(); !strings.Contains(command.Long, file) {
+			t.Errorf("the help of report does not name %s", file)
+		}
+	}
+
+	known := "known formats: " + strings.Join(append(names, "yml"), ", ")
+	if err := validateReportFormats("json"); err == nil || !strings.HasSuffix(err.Error(), known) {
+		t.Errorf("refusal = %v, want it to end with %q", err, known)
 	}
 }
 

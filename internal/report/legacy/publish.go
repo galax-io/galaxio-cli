@@ -20,17 +20,17 @@ func Publish(runDir string, documents map[Product][]byte, overwrite bool) error 
 		return err
 	}
 
-	products := make([]Product, 0, len(documents))
-	for _, product := range []Product{Stats, GlobalStats} {
-		if _, selected := documents[product]; selected {
-			products = append(products, product)
+	selected := make([]Product, 0, len(documents))
+	for _, d := range products {
+		if _, ok := documents[d.name]; ok {
+			selected = append(selected, d.name)
 		}
 	}
-	if len(products) != len(documents) {
+	if len(selected) != len(documents) {
 		return errors.New("invalid legacy report product")
 	}
 
-	for _, product := range products {
+	for _, product := range selected {
 		path := filepath.Join(jsDir, product.Filename())
 		info, err := os.Lstat(path)
 		switch {
@@ -44,7 +44,7 @@ func Publish(runDir string, documents map[Product][]byte, overwrite bool) error 
 		}
 	}
 
-	for _, product := range products {
+	for _, product := range selected {
 		path := filepath.Join(jsDir, product.Filename())
 		err := createFile(path, documents[product])
 		if overwrite && errors.Is(err, fs.ErrExist) {

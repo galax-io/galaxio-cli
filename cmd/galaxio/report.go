@@ -144,8 +144,9 @@ func (f *boundsFlag) Set(value string) error {
 	return nil
 }
 
-// reportFormats is what -o may name, in the order a usage error lists them.
-var reportFormats = []string{"stats", "global_stats", "yml"}
+// reportFormats is what -o may name, in the order a usage error lists them: the
+// export products and the reserved yml.
+var reportFormats = append(legacy.Names(), "yml")
 
 // pendingReportFormats explains the known formats that are not available yet.
 var pendingReportFormats = map[string]string{
@@ -274,7 +275,7 @@ The yml product remains reserved.`, strings.Join(reportTools, ", ")),
 		},
 	}
 
-	cmd.Flags().VarP(&output, "output", "o", "report product(s), comma-separated: stats, global_stats (yml reserved)")
+	cmd.Flags().VarP(&output, "output", "o", "report product(s), comma-separated: "+strings.Join(legacy.Names(), ", ")+" (yml reserved)")
 	cmd.Flags().BoolVar(&overwrite, "overwrite", false, "replace selected export files; requires -o")
 	cmd.Flags().Var(percentiles, "percentiles", "percentile ranks to report, comma-separated, each above 0 and at most 100")
 	cmd.Flags().Var(bounds, "bounds", "the two boundaries of the response-time bands, in whole milliseconds")
