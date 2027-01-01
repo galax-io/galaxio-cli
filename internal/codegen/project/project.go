@@ -246,7 +246,7 @@ func staleConfiguration(template []file, output renderer.Output, opts Options) (
 	name := path.Base(configurationFile)
 	remedy := "add " + strings.Join(missing, "; ")
 	if opts.IfExists == codegen.IfExistsSuffix {
-		remedy = "take them from " + name + ".generated"
+		remedy = "take them from " + path.Base(codegen.GeneratedSiblingPath(configurationFile))
 	}
 
 	return []string{fmt.Sprintf("%s is kept and lacks settings of the authorization: %s", name, remedy)}, nil
@@ -277,7 +277,7 @@ func staleAuthActions(output renderer.Output, opts Options) ([]string, error) {
 	name := path.Base(renderer.AuthActionsPath)
 	remedy := "generate it with --if-exists " + codegen.IfExistsSuffix
 	if opts.IfExists == codegen.IfExistsSuffix {
-		remedy = "take it from " + name + ".generated"
+		remedy = "take it from " + path.Base(codegen.GeneratedSiblingPath(renderer.AuthActionsPath))
 	}
 
 	return []string{fmt.Sprintf("%s is kept and has no authorize: %s", name, remedy)}, nil

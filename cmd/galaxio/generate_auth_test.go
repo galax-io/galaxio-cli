@@ -329,7 +329,7 @@ func TestGeneratePostmanSignsAJWTBearerToken(t *testing.T) {
 			request: `.header("Authorization", "Bearer #{jwt}")`,
 			code: []string{
 				`private val jwtToken = jwt("HS256", getStringParam("jwtSecret")).defaultHeader`,
-				`.payload("{\"sub\": \"#{userId}\"}")`,
+				`.payload("{\"sub\":\"#{userId}\"}")`,
 				`.exec(_.setJwt(jwtToken, "jwt"))`,
 				`private val userId = getStringParam("userId")`,
 			},
@@ -357,6 +357,15 @@ func TestGeneratePostmanSignsAJWTBearerToken(t *testing.T) {
 			settings: []string{"jwtPrivateKeyFile = ${?JWT_PRIVATE_KEY_FILE}"},
 		},
 		{
+			name:    "a claim that is not registered",
+			auth:    postmanAuthOf("jwt", "secret", "{{signingKey}}", "payload", `{"sub": "load", "pin": 4921, "team": "qa"}`),
+			request: `.header("Authorization", "Bearer #{jwt}")`,
+			code:    []string{`.payload("{\"sub\":\"load\",\"pin\":#{jwtClaimPin},\"team\":\"#{jwtClaimTeam}\"}")`},
+			settings: []string{
+				"jwtClaimPin = ${?JWT_CLAIM_PIN}", "jwtClaimTeam = ${?JWT_CLAIM_TEAM}", "signingKey = ${?SIGNING_KEY}",
+			},
+		},
+		{
 			name:     "elliptic curves",
 			auth:     postmanAuthOf("jwt", "algorithm", "ES384", "privateKey", "literal-ec-key"),
 			request:  `.header("Authorization", "Bearer #{jwt}")`,
@@ -382,7 +391,7 @@ func TestGeneratePostmanSignsEachTokenOnce(t *testing.T) {
 
 	files, _ := generatePostman(t, postmanCollectionOf(postmanAuthOf("jwt", "secret", "{{key}}"),
 		postmanGet("a"), postmanGet("b"),
-		postmanGet("c", `"auth": `+postmanAuthOf("jwt", "secret", "{{key}}", "payload", `{"role": "admin"}`)),
+		postmanGet("c", `"auth": `+postmanAuthOf("jwt", "secret", "{{key}}", "payload", `{"sub": "admin"}`)),
 	))
 
 	assertContains(t, "actions", files["cases/DefaultActions.scala"], `"Bearer #{jwt}"`, `"Bearer #{jwt2}"`)

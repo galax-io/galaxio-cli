@@ -229,7 +229,7 @@ func TestWriteFileWithStrategyLeavesIdenticalContentUntouched(t *testing.T) {
 			}
 			assertFileEquals(t, target, "same")
 			assertNotRewritten(t, target, written)
-			if _, err := os.Stat(generatedSiblingPath(target)); !os.IsNotExist(err) {
+			if _, err := os.Stat(GeneratedSiblingPath(target)); !os.IsNotExist(err) {
 				t.Errorf("stat of the generated sibling gave %v, want it not to exist", err)
 			}
 		})
@@ -240,7 +240,7 @@ func TestWriteFileWithStrategySuffixLeavesAnIdenticalSiblingUntouched(t *testing
 	t.Parallel()
 
 	target := writeExistingFile(t, "existing")
-	sibling := generatedSiblingPath(target)
+	sibling := GeneratedSiblingPath(target)
 	if err := os.WriteFile(sibling, []byte("generated"), 0o644); err != nil {
 		t.Fatalf("WriteFile(sibling) error = %v", err)
 	}
@@ -263,7 +263,7 @@ func TestWriteFileWithStrategySuffixUpdatesAnOutdatedSibling(t *testing.T) {
 	t.Parallel()
 
 	target := writeExistingFile(t, "existing")
-	sibling := generatedSiblingPath(target)
+	sibling := GeneratedSiblingPath(target)
 	if err := os.WriteFile(sibling, []byte("outdated"), 0o644); err != nil {
 		t.Fatalf("WriteFile(sibling) error = %v", err)
 	}
@@ -329,7 +329,7 @@ func TestWriteFileWithStrategyCreatesFilesWithTheGivenPermissions(t *testing.T) 
 			}
 
 			assertPermissions(t, created, want)
-			assertPermissions(t, generatedSiblingPath(edited), want)
+			assertPermissions(t, GeneratedSiblingPath(edited), want)
 		})
 	}
 }
@@ -387,8 +387,8 @@ func TestGeneratedSiblingPathKeepsScalaCopiesOutOfTheBuild(t *testing.T) {
 		"build.sbt":                    "build.generated.sbt",
 		"LICENSE":                      "LICENSE.generated",
 	} {
-		if got := generatedSiblingPath(path); got != want {
-			t.Errorf("generatedSiblingPath(%q) = %q, want %q", path, got, want)
+		if got := GeneratedSiblingPath(path); got != want {
+			t.Errorf("GeneratedSiblingPath(%q) = %q, want %q", path, got, want)
 		}
 	}
 }

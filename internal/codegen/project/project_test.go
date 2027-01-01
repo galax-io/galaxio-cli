@@ -197,7 +197,7 @@ func TestWriteWarnsAboutAConfigurationThatStays(t *testing.T) {
 	}{
 		{
 			name: "kept beside the new one", existing: earlier, ifExists: codegen.IfExistsSuffix,
-			warning: "simulation.conf is kept and lacks settings of the authorization: take them from simulation.conf.generated",
+			warning: "simulation.conf is kept and lacks settings of the authorization: take them from simulation.generated.conf",
 		},
 		{
 			name: "kept alone", existing: earlier, ifExists: codegen.IfExistsSkip,

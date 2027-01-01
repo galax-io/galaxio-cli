@@ -18,6 +18,7 @@ func TestSettingName(t *testing.T) {
 		{name: "a variable of the system", variable: "user", fallback: "basicUsername", want: "authUser", env: "AUTH_USER"},
 		{name: "a variable whose environment is of the system", variable: "user_name", fallback: "basicUsername", want: "userName", env: "USER_NAME"},
 		{name: "a root of the properties of the JVM", variable: "path", fallback: "token", want: "authPath", env: "AUTH_PATH"},
+		{name: "a keyword of the configuration", variable: "include", fallback: "token", want: "authInclude", env: "AUTH_INCLUDE"},
 		{name: "a setting of the template", variable: "baseUrl", fallback: "token", want: "authBaseUrl", env: "AUTH_BASE_URL"},
 		{name: "letters beyond ASCII", variable: "токен", fallback: "token", want: "token", env: "TOKEN"},
 		{name: "a digit first", variable: "1st", fallback: "token", want: "token", env: "TOKEN"},

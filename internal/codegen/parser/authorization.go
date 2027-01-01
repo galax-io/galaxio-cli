@@ -1,10 +1,13 @@
 package parser
 
 import (
+	"bytes"
 	"cmp"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"regexp"
 	"slices"
 	"strings"
 
@@ -28,11 +31,20 @@ const (
 	bearerPrefix        = "Bearer "
 )
 
-// referenceStandIn takes the place of a {{name}} to read a text as JSON: a
-// number outside a string, and inside one a text no source is likely to have.
-const referenceStandIn = "90000000000000001"
+// standInStart begins what takes the place of a {{name}} to read a text as
+// JSON: a number outside a string, and inside one a text no source is likely to
+// have.
+const standInStart = "90000000000000"
 
-const secretInClaims = "with a secret in its claims"
+var standInPattern = regexp.MustCompile(standInStart + `[0-9]{6}`)
+
+// A generated project writes the values of the registered claims of a JWT
+// (RFC 7519, section 4.1) and of these parameters of its header (RFC 7515,
+// section 4.1) as the source does. Any other value is given by a run.
+var (
+	registeredClaims     = []string{"iss", "sub", "aud", "exp", "nbf", "iat", "jti"}
+	registeredParameters = []string{"alg", "typ", "cty", "kid"}
+)
 
 // credentialAttributes are the attributes of the auth blocks of Postman that
 // hold a credential, beside the value of an API key.
@@ -41,9 +53,9 @@ var credentialAttributes = []string{
 	"refreshToken", "secret", "secretKey", "sessionToken", "token", "tokenSecret",
 }
 
-// plainClaims are claims of OpenID Connect and of common servers whose names
-// look like those of secrets and whose values are none.
-var plainClaims = []string{"auth_time", "session_state", "sid", "token_type", "token_use"}
+// tokenRequestAttributes are the attributes of an oauth2 block that list what a
+// request for a token sends.
+var tokenRequestAttributes = []string{"authRequestParams", "tokenRequestParams", "refreshRequestParams"}
 
 // signingAlgorithms are the algorithms of a JWT that a generated project signs.
 var signingAlgorithms = []string{"HS256", "HS384", "HS512", "RS256", "RS384", "RS512", "ES256", "ES384", "ES512"}
@@ -105,6 +117,9 @@ func (c credentials) apply(spec *codegen.Spec, request *codegen.Request, found f
 func markCredentials(spec *codegen.Spec, taken takenValue) {
 	_, whole := wholeReference(taken.value)
 	for _, match := range postmanReference.FindAllStringSubmatch(taken.value, -1) {
+		if spansTexts(match[1]) {
+			continue
+		}
 		if spec.CredentialVariables == nil {
 			spec.CredentialVariables = make(map[string]string)
 		}
@@ -118,8 +133,16 @@ func markCredentials(spec *codegen.Spec, taken takenValue) {
 	}
 }
 
+// spansTexts tells that what stands between {{ and }} holds a quote: it runs
+// from one text of a JSON into another and names no variable.
+func spansTexts(name string) bool {
+	return strings.Contains(name, `"`)
+}
+
 // markPostmanAuth names the variables of every credential of an auth block,
-// whether a request is sent with it or not.
+// whether a request is sent with it or not: those of its credential attributes,
+// of the header and the payload of a token, and of the secret parameters of a
+// request for a token.
 func markPostmanAuth(spec *codegen.Spec, auth *postmanAuth) {
 	if auth == nil {
 		return
@@ -129,13 +152,36 @@ func markPostmanAuth(spec *codegen.Spec, auth *postmanAuth) {
 		auth.Hawk, auth.NTLM, auth.OAuth1, auth.EdgeGrid, auth.ASAP,
 	} {
 		for _, attribute := range attributes {
-			key := strings.TrimSpace(attribute.Key)
-			if slices.ContainsFunc(credentialAttributes, func(name string) bool { return strings.EqualFold(name, key) }) {
+			if isCredentialAttribute(strings.TrimSpace(attribute.Key)) {
 				markCredentials(spec, takenValue{value: postmanAuthRawValue(attribute.Value)})
 			}
 		}
 	}
 	markCredentials(spec, takenValue{value: findPostmanAuthValue(auth.APIKey, "value")})
+	for _, part := range []string{"header", "payload"} {
+		markCredentials(spec, takenValue{value: findPostmanAuthValue(auth.JWT, part)})
+	}
+	for _, name := range tokenRequestAttributes {
+		markTokenRequest(spec, findPostmanAuthValue(auth.OAuth2, name))
+	}
+}
+
+// markTokenRequest names the variables of the secret parameters of a request for
+// a token, a list of keys and values.
+func markTokenRequest(spec *codegen.Spec, list string) {
+	var params []postmanAuthAttr
+	if json.Unmarshal([]byte(list), &params) != nil {
+		return
+	}
+	for _, param := range params {
+		if codegen.IsSecretName(param.Key) || isCredentialAttribute(param.Key) {
+			markCredentials(spec, takenValue{value: postmanAuthRawValue(param.Value)})
+		}
+	}
+}
+
+func isCredentialAttribute(name string) bool {
+	return slices.ContainsFunc(credentialAttributes, func(attribute string) bool { return strings.EqualFold(attribute, name) })
 }
 
 // wholeReference returns the variable of a value that is one {{name}} alone.
@@ -390,6 +436,9 @@ func readSignature(attributes []postmanAuthAttr) (*codegen.Signature, []takenVal
 		setting = settingOf(value, jwtSecretSetting)
 	}
 	for _, match := range postmanReference.FindAllStringSubmatch(header+payload, -1) {
+		if spansTexts(match[1]) {
+			return nil, nil, "of a text with {{ that names no variable"
+		}
 		if strings.HasPrefix(match[1], "$") {
 			return nil, nil, "with the dynamic variable " + match[1]
 		}
@@ -403,39 +452,30 @@ func readSignature(attributes []postmanAuthAttr) (*codegen.Signature, []takenVal
 	if payload == "" {
 		payload = "{}"
 	}
-	if _, reason := readTemplate("payload", payload); reason != "" {
+	claims, reason := readTemplate("payload", payload)
+	if reason != "" {
 		return nil, nil, reason
 	}
-	var fields map[string]any
+	var parameters tokenTemplate
 	if header != "" {
-		read, reason := readTemplate("header", header)
-		if reason != "" {
+		if parameters, reason = readTemplate("header", header); reason != "" {
 			return nil, nil, reason
 		}
-		if !json.Valid([]byte(postmanReference.ReplaceAllString(header, "x"))) {
-			return nil, nil, "of a header with a variable outside a text"
-		}
-		fields = read
 	}
 	if strings.Contains(header+payload, "#{") {
 		return nil, nil, "of a text with #{"
 	}
 
 	signature := &codegen.Signature{Algorithm: algorithm, Key: setting}
-	bound := bindSettings(signature, header)
-	signature.Payload = bindSettings(signature, payload)
-	if len(fields) > 0 {
-		merged, err := withAlgorithm(bound, algorithm)
-		if err != nil {
-			return nil, nil, "of a header that is no JSON object"
-		}
-		signature.Header = merged
-	}
-	signature.Settings = slices.DeleteFunc(signature.Settings, func(name string) bool {
-		return !strings.Contains(signature.Header+signature.Payload, "#{"+name+"}")
-	})
-
 	taken := []takenValue{{setting: setting, value: value}}
+	if len(parameters.members) > 0 {
+		members, replaced := parameters.signed(registeredParameters)
+		signature.Header = bindSettings(signature, parameters.text(withAlgorithm(members, algorithm)))
+		taken = append(taken, replaced...)
+	}
+	members, replaced := claims.signed(registeredClaims)
+	signature.Payload = bindSettings(signature, claims.text(members))
+	taken = append(taken, replaced...)
 	for _, match := range postmanReference.FindAllStringSubmatch(header+payload, -1) {
 		if name := settingOf(match[0], jwtClaimSetting); slices.Contains(signature.Settings, name) {
 			taken = append(taken, takenValue{setting: name, value: match[0]})
@@ -457,110 +497,226 @@ func bindSettings(signature *codegen.Signature, text string) string {
 	})
 }
 
-// readTemplate reads the header or the payload of a token, a JSON object with
-// {{name}} in it, and returns why the project cannot sign it, empty for nothing.
-func readTemplate(part string, text string) (map[string]any, string) {
-	standing := postmanReference.ReplaceAllString(text, referenceStandIn)
-	unreadable := "of a " + part + " that is no JSON object"
-	var object map[string]any
-	if json.Unmarshal([]byte(standing), &object) != nil || object == nil {
-		return nil, unreadable
-	}
-	decoder := json.NewDecoder(strings.NewReader(standing))
-	decoder.UseNumber()
-	reason, err := claimProblem(decoder, false)
-	if err != nil {
-		return nil, unreadable
-	}
-
-	return object, reason
+// tokenTemplate is the header or the payload of a token, a JSON object read with a
+// stand-in in the place of every {{name}}.
+type tokenTemplate struct {
+	members []member
+	// pairs are the stand-ins, each before what it stands for.
+	pairs []string
 }
 
-// claimProblem reads a JSON value token by token, so that a claim written twice
-// is read twice, and returns why the project cannot sign it: a claim named as a
-// secret with a value of its own, or a text that Gatling would not send as it
-// is. secret tells that the value is under such a name.
-func claimProblem(decoder *json.Decoder, secret bool) (string, error) {
+// member is a member of a token template, with its value as the source writes it.
+type member struct {
+	name  string
+	value json.RawMessage
+}
+
+// readTemplate reads the header or the payload of a token and returns why the
+// project cannot sign it, empty for nothing.
+func readTemplate(part string, text string) (tokenTemplate, string) {
+	var result tokenTemplate
+	standing := postmanReference.ReplaceAllStringFunc(text, result.standIn)
+	unreadable := "of a " + part + " that is no JSON object"
+	if !json.Valid([]byte(standing)) {
+		return tokenTemplate{}, unreadable
+	}
+	members, err := readMembers(standing)
+	if err != nil {
+		return tokenTemplate{}, unreadable
+	}
+	result.members = members
+
+	return result, textsProblem(standing)
+}
+
+// standIn returns what takes the place of reference until the template is
+// written.
+func (t *tokenTemplate) standIn(reference string) string {
+	placeholder := fmt.Sprintf("%s%06d", standInStart, len(t.pairs)/2)
+	t.pairs = append(t.pairs, placeholder, reference)
+
+	return placeholder
+}
+
+// signed returns the members as the project signs them: one with a registered
+// name and a plain value, and one without a value of its own, as the source
+// writes it; any other one as a setting of its name, whose value a run gives.
+// The values of the source those settings take the place of come with them.
+func (t *tokenTemplate) signed(registered []string) ([]member, []takenValue) {
+	var taken []takenValue
+	members := slices.Clone(t.members)
+	for i, current := range members {
+		if slices.Contains(registered, current.name) && isPlain(current.value) || !holdsOwnValue(current.value) {
+			continue
+		}
+		setting := codegen.SettingName(jwtClaimSetting+" "+current.name, jwtClaimSetting)
+		taken = append(taken, takenValue{setting: setting, value: strings.NewReplacer(t.pairs...).Replace(string(current.value))})
+		written := t.standIn("{{" + setting + "}}")
+		if bytes.HasPrefix(current.value, []byte(`"`)) {
+			written = `"` + written + `"`
+		}
+		members[i].value = json.RawMessage(written)
+	}
+
+	return members, taken
+}
+
+// text writes members as a compact JSON object with its {{name}}.
+func (t *tokenTemplate) text(members []member) string {
+	var object strings.Builder
+	object.WriteByte('{')
+	for i, current := range members {
+		if i > 0 {
+			object.WriteByte(',')
+		}
+		object.WriteString(quoteJSON(current.name) + ":" + string(current.value))
+	}
+	object.WriteByte('}')
+	written := object.String()
+	var compact bytes.Buffer
+	if err := json.Compact(&compact, []byte(written)); err == nil {
+		written = compact.String()
+	}
+
+	return strings.NewReplacer(t.pairs...).Replace(written)
+}
+
+// quoteJSON returns a text as a string of JSON, with <, > and & as they are.
+func quoteJSON(text string) string {
+	var quoted bytes.Buffer
+	encoder := json.NewEncoder(&quoted)
+	encoder.SetEscapeHTML(false)
+	if err := encoder.Encode(text); err != nil {
+		return `""`
+	}
+
+	return strings.TrimSuffix(quoted.String(), "\n")
+}
+
+// readMembers reads the members of a JSON object in their order, one written
+// twice as often as it is written.
+func readMembers(object string) ([]member, error) {
+	decoder := json.NewDecoder(strings.NewReader(object))
+	start, err := decoder.Token()
+	if err != nil || start != json.Delim('{') {
+		return nil, errors.New("no json object")
+	}
+	var members []member
+	for decoder.More() {
+		key, err := decoder.Token()
+		if err != nil {
+			return nil, fmt.Errorf("read jwt claim name: %w", err)
+		}
+		name, _ := key.(string)
+		var value json.RawMessage
+		if err := decoder.Decode(&value); err != nil {
+			return nil, fmt.Errorf("read jwt claim: %w", err)
+		}
+		members = append(members, member{name: name, value: value})
+	}
+
+	return members, nil
+}
+
+// isPlain tells whether a value is a text, a number or a list of them, which is
+// what the registered claims hold.
+func isPlain(value json.RawMessage) bool {
+	decoder := json.NewDecoder(bytes.NewReader(value))
+	decoder.UseNumber()
+	var read any
+	if err := decoder.Decode(&read); err != nil {
+		return false
+	}
+	list, isList := read.([]any)
+	if !isList {
+		list = []any{read}
+	}
+
+	return !slices.ContainsFunc(list, func(item any) bool {
+		switch item.(type) {
+		case string, json.Number, nil:
+			return false
+		default:
+			return true
+		}
+	})
+}
+
+// holdsOwnValue tells whether a value holds a number, a boolean or a text
+// beside the stand-ins in it. Every member of an object counts, also one written
+// twice.
+func holdsOwnValue(value json.RawMessage) bool {
+	decoder := json.NewDecoder(bytes.NewReader(value))
+	decoder.UseNumber()
+
+	return readsOwnValue(decoder)
+}
+
+// readsOwnValue tells it of the value decoder reads next. A value that cannot
+// be read counts as one.
+func readsOwnValue(decoder *json.Decoder) bool {
 	token, err := decoder.Token()
 	if err != nil {
-		return "", fmt.Errorf("read jwt claim: %w", err)
+		return true
 	}
-
-	switch value := token.(type) {
+	switch read := token.(type) {
+	case nil:
+		return false
+	case string, json.Number:
+		return standInPattern.ReplaceAllString(fmt.Sprint(read), "") != ""
 	case json.Delim:
-		return membersProblem(decoder, value == '{', secret)
-	case string:
-		if secret && strings.ReplaceAll(value, referenceStandIn, "") != "" {
-			return secretInClaims, nil
-		}
-		return textProblem(value), nil
-	case json.Number:
-		if secret && value.String() != referenceStandIn {
-			return secretInClaims, nil
-		}
-	}
-
-	return "", nil
-}
-
-// membersProblem reads the members of an object or of a list up to its end.
-func membersProblem(decoder *json.Decoder, named bool, secret bool) (string, error) {
-	reason := ""
-	for decoder.More() {
-		under := secret
-		if named {
-			key, err := decoder.Token()
-			if err != nil {
-				return "", fmt.Errorf("read jwt claim name: %w", err)
+		found := false
+		for decoder.More() {
+			if read == '{' {
+				if _, err := decoder.Token(); err != nil {
+					return true
+				}
 			}
-			name, _ := key.(string)
-			reason = cmp.Or(reason, textProblem(name))
-			under = secret || isSecretClaim(name)
+			found = readsOwnValue(decoder) || found
 		}
-		found, err := claimProblem(decoder, under)
-		if err != nil {
-			return "", err
-		}
-		reason = cmp.Or(reason, found)
-	}
-	if _, err := decoder.Token(); err != nil {
-		return "", fmt.Errorf("read jwt claims: %w", err)
-	}
+		_, err := decoder.Token()
 
-	return reason, nil
-}
-
-// textProblem returns why a decoded text of a token cannot be sent as it is:
-// Gatling reads #{ as the start of an expression, and no expression after a
-// backslash.
-func textProblem(text string) string {
-	switch {
-	case strings.Contains(text, "#{"):
-		return "of a text with #{"
-	case strings.Contains(text, `\`+referenceStandIn):
-		return "of a text with a backslash before a variable"
+		return found || err != nil
 	default:
-		return ""
+		return true
 	}
 }
 
-func isSecretClaim(name string) bool {
-	return codegen.IsSecretName(name) && !slices.Contains(plainClaims, name)
-}
-
-// withAlgorithm returns the header of a JWT with its alg field.
-func withAlgorithm(header string, algorithm string) (string, error) {
-	var fields map[string]any
-	decoder := json.NewDecoder(strings.NewReader(header))
+// textsProblem returns why a text of a token, a name or a value, cannot be sent
+// as it is: Gatling reads #{ as the start of an expression, and no expression
+// after a backslash.
+func textsProblem(object string) string {
+	decoder := json.NewDecoder(strings.NewReader(object))
 	decoder.UseNumber()
-	if err := decoder.Decode(&fields); err != nil {
-		return "", fmt.Errorf("decode jwt header: %w", err)
+	reason := ""
+	for {
+		token, err := decoder.Token()
+		if err != nil {
+			return reason
+		}
+		text, ok := token.(string)
+		switch {
+		case !ok:
+		case strings.Contains(text, "#{"):
+			reason = cmp.Or(reason, "of a text with #{")
+		case strings.Contains(text, `\`+standInStart):
+			reason = cmp.Or(reason, "of a text with a backslash before a variable")
+		}
 	}
-	fields["alg"] = algorithm
-	merged, err := json.Marshal(fields)
-	if err != nil {
-		return "", fmt.Errorf("encode jwt header: %w", err)
+}
+
+// withAlgorithm returns the parameters of the header of a JWT with its alg.
+func withAlgorithm(members []member, algorithm string) []member {
+	value := json.RawMessage(quoteJSON(algorithm))
+	found := false
+	for i := range members {
+		if members[i].name == "alg" {
+			members[i].value, found = value, true
+		}
+	}
+	if !found {
+		members = slices.Insert(members, 0, member{name: "alg", value: value})
 	}
 
-	return string(merged), nil
+	return members
 }

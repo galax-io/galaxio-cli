@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"net/url"
 	"regexp"
 	"slices"
@@ -303,20 +304,43 @@ func (l *postmanLines) UnmarshalJSON(data []byte) error {
 }
 
 type postmanAuth struct {
-	Type   string            `json:"type"`
-	Bearer []postmanAuthAttr `json:"bearer"`
-	APIKey []postmanAuthAttr `json:"apikey"`
-	OAuth2 []postmanAuthAttr `json:"oauth2"`
-	Basic  []postmanAuthAttr `json:"basic"`
-	JWT    []postmanAuthAttr `json:"jwt"`
+	Type   string              `json:"type"`
+	Bearer []postmanAuthAttr   `json:"bearer"`
+	APIKey []postmanAuthAttr   `json:"apikey"`
+	OAuth2 []postmanAuthAttr   `json:"oauth2"`
+	Basic  []postmanAuthAttr   `json:"basic"`
+	JWT    looseAuthAttributes `json:"jwt"`
 	// The blocks of the kinds no request carries hold credentials too.
-	Digest   []postmanAuthAttr `json:"digest"`
-	AWSv4    []postmanAuthAttr `json:"awsv4"`
-	Hawk     []postmanAuthAttr `json:"hawk"`
-	NTLM     []postmanAuthAttr `json:"ntlm"`
-	OAuth1   []postmanAuthAttr `json:"oauth1"`
-	EdgeGrid []postmanAuthAttr `json:"edgegrid"`
-	ASAP     []postmanAuthAttr `json:"asap"`
+	Digest   looseAuthAttributes `json:"digest"`
+	AWSv4    looseAuthAttributes `json:"awsv4"`
+	Hawk     looseAuthAttributes `json:"hawk"`
+	NTLM     looseAuthAttributes `json:"ntlm"`
+	OAuth1   looseAuthAttributes `json:"oauth1"`
+	EdgeGrid looseAuthAttributes `json:"edgegrid"`
+	ASAP     looseAuthAttributes `json:"asap"`
+}
+
+// looseAuthAttributes are the attributes of a block whose shape fails no
+// collection: a list of keys and values, as version 2.1 writes it, or an object,
+// as version 2.0 does. Anything else holds none.
+type looseAuthAttributes []postmanAuthAttr
+
+// UnmarshalJSON reads either shape and returns no error.
+func (a *looseAuthAttributes) UnmarshalJSON(data []byte) error {
+	var list []postmanAuthAttr
+	if json.Unmarshal(data, &list) == nil {
+		*a = list
+		return nil
+	}
+	var object map[string]json.RawMessage
+	if json.Unmarshal(data, &object) != nil {
+		return nil
+	}
+	for _, key := range slices.Sorted(maps.Keys(object)) {
+		*a = append(*a, postmanAuthAttr{Key: key, Value: object[key]})
+	}
+
+	return nil
 }
 
 // applies tells whether a block says how a request is sent. Postman inherits

@@ -16,10 +16,10 @@ object AuthActions {
   private val typeValue     = getStringParam("type")
   private val execValue     = getStringParam("exec")
   private val jwt2Token     = jwt("HS256", getStringParam("exec")).defaultHeader
-    .payload("{\"sub\": \"#{userId}\"}")
+    .payload("{\"sub\":\"#{userId}\"}")
   private val jwt3Token     = jwt("RS256", JwtKeys.rsaPrivateKeyFromFile(getStringParam("jwtPrivateKeyFile")))
     .header("{\"alg\":\"RS256\",\"kid\":\"one\"}")
-    .payload("{\"sub\": \"1\"}")
+    .payload("{\"sub\":\"1\"}")
   private val jwt4Token     = jwt("ES256", JwtKeys.ecPrivateKeyFromFile(getStringParam("jwtPrivateKeyFile"))).defaultHeader
     .payload("{}")
 

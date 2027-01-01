@@ -18,7 +18,10 @@ var (
 		"awt", "file", "ftp", "gatling", "http", "https", "java", "javax", "jdk", "line", "native", "os", "path",
 		"picatinny", "stderr", "stdout", "sun", "user",
 	}
-	templateSettings = []string{
+	// configurationKeywords are the words a line of simulation.conf cannot start
+	// with as the name of a setting.
+	configurationKeywords = []string{"include"}
+	templateSettings      = []string{
 		"baseAuthUrl", "baseUrl", "intensity", "pacing", "rampDuration", "scenarioName", "stageDuration",
 		"stagesNumber", "testDuration", "wsBaseUrl",
 	}
@@ -32,7 +35,7 @@ func SettingName(variable string, fallback string) string {
 	if name == "" || unicode.IsDigit([]rune(name)[0]) || strings.ContainsFunc(name, isBeyondASCII) {
 		name = fallback
 	}
-	if slices.Contains(systemVariables, EnvName(name)) || slices.Contains(propertyRoots, name) || slices.Contains(templateSettings, name) {
+	if slices.Contains(systemVariables, EnvName(name)) || slices.Contains(propertyRoots, name) || slices.Contains(templateSettings, name) || slices.Contains(configurationKeywords, name) {
 		return "auth" + UpperFirst(name)
 	}
 

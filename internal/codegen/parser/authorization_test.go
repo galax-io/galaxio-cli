@@ -127,66 +127,6 @@ func TestPostmanParserParseReadsTheSignatureOfAToken(t *testing.T) {
 			reason:     "jwt signature of a header that is no JSON object",
 		},
 		{
-			name:       "a secret among the claims",
-			attributes: []string{attribute("secret", "s"), attribute("payload", `{"user": {"client_secret": "x"}}`)},
-			reason:     "jwt signature with a secret in its claims",
-		},
-		{
-			name:       "an API key among the claims",
-			attributes: []string{attribute("secret", "s"), attribute("payload", `{"api_key": "x"}`)},
-			reason:     "jwt signature with a secret in its claims",
-		},
-		{
-			name:       "an access token among the claims",
-			attributes: []string{attribute("secret", "s"), attribute("payload", `{"access_token": "x"}`)},
-			reason:     "jwt signature with a secret in its claims",
-		},
-		{
-			name:       "a private key among the claims",
-			attributes: []string{attribute("secret", "s"), attribute("payload", `{"private_key": "x"}`)},
-			reason:     "jwt signature with a secret in its claims",
-		},
-		{
-			name:       "a credential among the claims",
-			attributes: []string{attribute("secret", "s"), attribute("payload", `{"credential": "x"}`)},
-			reason:     "jwt signature with a secret in its claims",
-		},
-		{
-			name:       "a password that is a number",
-			attributes: []string{attribute("secret", "s"), attribute("payload", `{"password": 1234}`)},
-			reason:     "jwt signature with a secret in its claims",
-		},
-		{
-			name:       "a password that is a zero",
-			attributes: []string{attribute("secret", "s"), attribute("payload", `{"password": "0"}`)},
-			reason:     "jwt signature with a secret in its claims",
-		},
-		{
-			name:       "a text under a secret object",
-			attributes: []string{attribute("secret", "s"), attribute("payload", `{"secret": {"value": "x"}}`)},
-			reason:     "jwt signature with a secret in its claims",
-		},
-		{
-			name:       "a text in a secret list",
-			attributes: []string{attribute("secret", "s"), attribute("payload", `{"secret": ["x"]}`)},
-			reason:     "jwt signature with a secret in its claims",
-		},
-		{
-			name:       "a password written twice",
-			attributes: []string{attribute("secret", "s"), attribute("payload", `{"password": "x", "password": "{{p}}"}`)},
-			reason:     "jwt signature with a secret in its claims",
-		},
-		{
-			name:       "a password beside a variable",
-			attributes: []string{attribute("secret", "s"), attribute("payload", `{"password": "x{{p}}"}`)},
-			reason:     "jwt signature with a secret in its claims",
-		},
-		{
-			name:       "a token in the header",
-			attributes: []string{attribute("secret", "s"), attribute("header", `{"token": "x"}`)},
-			reason:     "jwt signature with a secret in its claims",
-		},
-		{
 			name:       "an escaped start of an expression",
 			attributes: []string{attribute("secret", "s"), attribute("header", `{"k": "\u0023{basicPassword}"}`)},
 			reason:     "jwt signature of a text with #{",
@@ -207,14 +147,19 @@ func TestPostmanParserParseReadsTheSignatureOfAToken(t *testing.T) {
 			reason:     "jwt signature of a text with a backslash before a variable",
 		},
 		{
-			name:       "a header with a variable outside a text",
-			attributes: []string{attribute("secret", "s"), attribute("header", `{"v": {{ver}}}`)},
-			reason:     "jwt signature of a header with a variable outside a text",
-		},
-		{
 			name:       "a dynamic variable in a secret",
 			attributes: []string{attribute("secret", "my{{$part}}Pass")},
 			reason:     "jwt signature with a dynamic variable in its key",
+		},
+		{
+			name:       "a variable that spans claims",
+			attributes: []string{attribute("secret", "s"), attribute("payload", `{"a": "{{", "password": "x", "b": "}}"}`)},
+			reason:     "jwt signature of a text with {{ that names no variable",
+		},
+		{
+			name:       "a dynamic variable that spans claims",
+			attributes: []string{attribute("secret", "s"), attribute("header", `{"a": "{{$x", "password": "y", "b": "}}"}`)},
+			reason:     "jwt signature of a text with {{ that names no variable",
 		},
 		{
 			name:       "the start of an expression of Gatling",
@@ -315,24 +260,106 @@ func TestPostmanParserParseReadsTheAuthorizationBlock(t *testing.T) {
 			want: header("Authorization", "Bearer ", "token"),
 		},
 		{
-			name: "claims named as secrets with no value of their own",
-			auth: block("jwt", "payload", `{"password": "{{p}}", "token": "", "has_secret": true, "x_token": null,
-"auth_time": 1700000000, "sid": "abc", "session_state": "b", "token_use": "access", "token_type": "c"}`),
+			name: "the registered claims are written as they are",
+			auth: block("jwt", "payload", `{"iss": "load", "sub": "anna", "aud": ["a", "b"], "exp": 1900000000, "nbf": 0, "iat": 1700000000, "jti": "1"}`),
 			want: signed("Bearer ", codegen.Signature{
 				Algorithm: "HS256",
-				Payload: `{"password": "#{p}", "token": "", "has_secret": true, "x_token": null,
-"auth_time": 1700000000, "sid": "abc", "session_state": "b", "token_use": "access", "token_type": "c"}`,
-				Key:      "jwtSecret",
-				Settings: []string{"p"},
+				Payload:   `{"iss":"load","sub":"anna","aud":["a","b"],"exp":1900000000,"nbf":0,"iat":1700000000,"jti":"1"}`,
+				Key:       "jwtSecret",
 			}),
-			credentials: map[string]string{"p": "p"},
+		},
+		{
+			name: "any other claim with a value of its own is a setting",
+			auth: block("jwt", "payload", `{"department": "qa", "pin": 4921, "admin": true, "profile": {"name": "anna"}, "tags": ["x"], "secret": "open"}`),
+			want: signed("Bearer ", codegen.Signature{
+				Algorithm: "HS256",
+				Payload:   `{"department":"#{jwtClaimDepartment}","pin":#{jwtClaimPin},"admin":#{jwtClaimAdmin},"profile":#{jwtClaimProfile},"tags":#{jwtClaimTags},"secret":"#{jwtClaimSecret}"}`,
+				Key:       "jwtSecret",
+				Settings:  []string{"jwtClaimDepartment", "jwtClaimPin", "jwtClaimAdmin", "jwtClaimProfile", "jwtClaimTags", "jwtClaimSecret"},
+			}),
+		},
+		{
+			name: "claims without a value of their own stay",
+			auth: block("jwt", "payload", `{"a": null, "b": "", "c": {}, "d": [], "e": "{{p}}", "f": {"id": "{{userId}}", "n": [{{num}}]}}`),
+			want: signed("Bearer ", codegen.Signature{
+				Algorithm: "HS256",
+				Payload:   `{"a":null,"b":"","c":{},"d":[],"e":"#{p}","f":{"id":"#{userId}","n":[#{num}]}}`,
+				Key:       "jwtSecret",
+				Settings:  []string{"p", "userId", "num"},
+			}),
+			credentials: map[string]string{"p": "p", "userId": "userId", "num": "num"},
+		},
+		{
+			name: "a text beside a variable is a value of its own",
+			auth: block("jwt", "payload", `{"greeting": "hi {{who}}"}`),
+			want: signed("Bearer ", codegen.Signature{
+				Algorithm: "HS256",
+				Payload:   `{"greeting":"#{jwtClaimGreeting}"}`,
+				Key:       "jwtSecret",
+				Settings:  []string{"jwtClaimGreeting"},
+			}),
+			credentials: map[string]string{"who": ""},
+		},
+		{
+			name: "a registered claim that is an object is a setting",
+			auth: block("jwt", "payload", `{"sub": {"password": "x"}, "aud": [{"id": "y"}]}`),
+			want: signed("Bearer ", codegen.Signature{
+				Algorithm: "HS256",
+				Payload:   `{"sub":#{jwtClaimSub},"aud":#{jwtClaimAud}}`,
+				Key:       "jwtSecret",
+				Settings:  []string{"jwtClaimSub", "jwtClaimAud"},
+			}),
+		},
+		{
+			name: "a member written twice in an object counts both times",
+			auth: block("jwt", "payload", `{"ctx": {"a": "x", "a": "{{v}}"}}`),
+			want: signed("Bearer ", codegen.Signature{
+				Algorithm: "HS256",
+				Payload:   `{"ctx":#{jwtClaimCtx}}`,
+				Key:       "jwtSecret",
+				Settings:  []string{"jwtClaimCtx"},
+			}),
+			credentials: map[string]string{"v": ""},
+		},
+		{
+			name: "claims in a list",
+			auth: block("jwt", "payload", `{"users": [{"password": "x"}]}`),
+			want: signed("Bearer ", codegen.Signature{
+				Algorithm: "HS256",
+				Payload:   `{"users":#{jwtClaimUsers}}`,
+				Key:       "jwtSecret",
+				Settings:  []string{"jwtClaimUsers"},
+			}),
+		},
+		{
+			name: "a claim named by an address",
+			auth: block("jwt", "payload", `{"https://x.io/roles": "r"}`),
+			want: signed("Bearer ", codegen.Signature{
+				Algorithm: "HS256",
+				Payload:   `{"https://x.io/roles":"#{jwtClaimHttpsXIoRoles}"}`,
+				Key:       "jwtSecret",
+				Settings:  []string{"jwtClaimHttpsXIoRoles"},
+			}),
+		},
+		{
+			name: "the header has the same rule",
+			auth: block("jwt", "header", `{"typ": "at+jwt", "kid": "k1", "tenant": "acme", "ver": {{ver}}}`),
+			want: signed("Bearer ", codegen.Signature{
+				Algorithm: "HS256",
+				Header:    `{"alg":"HS256","typ":"at+jwt","kid":"k1","tenant":"#{jwtClaimTenant}","ver":#{ver}}`,
+				Payload:   `{}`,
+				Key:       "jwtSecret",
+				Settings:  []string{"jwtClaimTenant", "ver"},
+			}),
+			credentials: map[string]string{"ver": "ver"},
 		},
 		{
 			name: "an algorithm written as a variable",
 			auth: block("jwt", "header", `{"alg": "{{signing}}"}`),
 			want: signed("Bearer ", codegen.Signature{
-				Algorithm: "HS256", Header: `{"alg":"HS256"}`, Payload: "{}", Key: "jwtSecret", Settings: []string{},
+				Algorithm: "HS256", Header: `{"alg":"HS256"}`, Payload: "{}", Key: "jwtSecret",
 			}),
+			credentials: map[string]string{"signing": ""},
 		},
 		{name: "a key in the query", auth: block("apikey", "key", "api_key", "value", "abc", "in", "query"), want: query("api_key", "apiKey")},
 		{name: "a key without a name", auth: block("apikey", "value", "abc"), warning: "apikey authorization without a name"},
@@ -354,18 +381,12 @@ func TestPostmanParserParseReadsTheAuthorizationBlock(t *testing.T) {
 				"header", `{"kid": "{{keyId}}", "n": 12345678901234567}`, "payload", `{"sub": "{{userId}}", "roles": [{"id": "{{keyId}}"}]}`),
 			want: signed("JWT ", codegen.Signature{
 				Algorithm: "RS512",
-				Header:    `{"alg":"RS512","kid":"#{keyId}","n":12345678901234567}`,
-				Payload:   `{"sub": "#{userId}", "roles": [{"id": "#{keyId}"}]}`,
+				Header:    `{"alg":"RS512","kid":"#{keyId}","n":#{jwtClaimN}}`,
+				Payload:   `{"sub":"#{userId}","roles":[{"id":"#{keyId}"}]}`,
 				Key:       "jwtPrivateKeyFile",
-				Settings:  []string{"keyId", "userId"},
+				Settings:  []string{"keyId", "jwtClaimN", "userId"},
 			}),
 			credentials: map[string]string{"key": "", "keyId": "keyId", "userId": "userId"},
-		},
-		{
-			name:    "a password among the claims of a list",
-			auth:    block("jwt", "payload", `{"users": [{"password": "x"}]}`),
-			want:    header("Authorization", "Bearer ", "token"),
-			warning: "jwt signature with a secret in its claims",
 		},
 		{name: "another kind", auth: block("ntlm"), warning: "ntlm authorization"},
 	} {
@@ -412,6 +433,27 @@ func TestPostmanParserParseWarnsOnceAboutAnotherCredential(t *testing.T) {
 		t.Fatalf("Parse() error = %v", err)
 	}
 	want := []string{"GET http://localhost/b: another credential than before takes the setting token"}
+	if !slices.Equal(spec.Warnings, want) {
+		t.Errorf("warnings = %q, want %q", spec.Warnings, want)
+	}
+}
+
+func TestPostmanParserParseWarnsAboutClaimsThatShareASetting(t *testing.T) {
+	t.Parallel()
+
+	request := func(path string, role string) string {
+		return `{"name":"` + path + `","request":{"method":"GET","url":"http://localhost/` + path +
+			`","auth":{"type":"jwt","jwt":[{"key":"secret","value":"{{key}}"},{"key":"payload","value":` +
+			strconv.Quote(`{"role":"`+role+`"}`) + `}]}}}`
+	}
+	collection := `{"info":{"name":"Shop","schema":"v2.1.0"},"item":[` + request("a", "admin") + "," + request("b", "guest") + `]}`
+
+	spec, err := NewPostmanParser().Parse(context.Background(), []byte(collection))
+
+	if err != nil {
+		t.Fatalf("Parse() error = %v", err)
+	}
+	want := []string{"GET http://localhost/b: another credential than before takes the setting jwtClaimRole"}
 	if !slices.Equal(spec.Warnings, want) {
 		t.Errorf("warnings = %q, want %q", spec.Warnings, want)
 	}
@@ -485,6 +527,32 @@ func TestPostmanParserParseMarksTheVariablesOfEveryCredential(t *testing.T) {
 			auth: attributes("jwt", "algorithm", "PS256", "header", `{"kid": "{{kid}}"}`, "payload", `{"sub": "{{who}}"}`),
 			want: map[string]string{"kid": "", "who": ""},
 		},
+		{
+			name: "the claims of a token no request is sent with",
+			top:  `,"auth":` + attributes("jwt", "algorithm", "HS256", "secret", "s", "header", `{"kid": "{{kid}}"}`, "payload", `{"password": "{{mine}}"}`),
+			auth: `{"type":"noauth"}`,
+			want: map[string]string{"kid": "", "mine": ""},
+		},
+		{
+			name: "the claims of a token with a variable in its prefix",
+			auth: attributes("jwt", "algorithm", "HS256", "secret", "s", "headerPrefix", "{{prefix}}", "payload", `{"password": "{{mine}}"}`),
+			want: map[string]string{"mine": ""},
+		},
+		{
+			name: "a claim of a header written twice",
+			auth: attributes("jwt", "algorithm", "HS256", "secret", "s", "header", `{"password": "{{mine}}", "password": ""}`),
+			want: map[string]string{"mine": "mine"},
+		},
+		{
+			name: "text between braces that is no variable",
+			auth: attributes("jwt", "algorithm", "HS256", "secret", "s", "payload", `{"a": "{{", "password": "x", "b": "}}"}`),
+		},
+		{
+			name: "a client secret among the parameters of a token request",
+			auth: `{"type":"oauth2","oauth2":[{"key":"tokenRequestParams","value":[{"key":"client_secret","value":"{{cs}}"},{"key":"audience","value":"{{aud}}"}]}]}`,
+			want: map[string]string{"cs": ""},
+		},
+		{name: "a block written as version 2.0 writes it", auth: `{"type":"digest","digest":{"username":"{{u}}","password":"{{p}}"}}`, want: map[string]string{"p": ""}},
 		{name: "a variable that is a part of a token", headers: header("Authorization", "Bearer v1-{{token}}"), want: map[string]string{"token": ""}},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
