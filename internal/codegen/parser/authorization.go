@@ -7,7 +7,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"regexp"
 	"slices"
 	"strings"
 
@@ -31,12 +30,8 @@ const (
 	bearerPrefix        = "Bearer "
 )
 
-// standInStart begins what takes the place of a {{name}} to read a text as
-// JSON: a number outside a string, and inside one a text no source is likely to
-// have.
-const standInStart = "90000000000000"
-
-var standInPattern = regexp.MustCompile(standInStart + `[0-9]{6}`)
+// unnamedText is why a token with {{ that is no variable is not signed.
+const unnamedText = "of a text with {{ that names no variable"
 
 // A generated project writes the values of the registered claims of a JWT
 // (RFC 7519, section 4.1) and of these parameters of its header (RFC 7515,
@@ -74,6 +69,9 @@ type takenValue struct {
 	value   string
 	// countsEmpty tells that an empty value is one the setting is given.
 	countsEmpty bool
+	// isTemplate tells that the value is the JSON of a token, where a {{ and a }}
+	// can stand in two texts and name no variable between them.
+	isTemplate bool
 }
 
 type credential struct {
@@ -117,7 +115,7 @@ func (c credentials) apply(spec *codegen.Spec, request *codegen.Request, found f
 func markCredentials(spec *codegen.Spec, taken takenValue) {
 	_, whole := wholeReference(taken.value)
 	for _, match := range postmanReference.FindAllStringSubmatch(taken.value, -1) {
-		if spansTexts(match[1]) {
+		if taken.isTemplate && spansTexts(match[1]) {
 			continue
 		}
 		if spec.CredentialVariables == nil {
@@ -157,9 +155,15 @@ func markPostmanAuth(spec *codegen.Spec, auth *postmanAuth) {
 			}
 		}
 	}
-	markCredentials(spec, takenValue{value: findPostmanAuthValue(auth.APIKey, "value")})
-	for _, part := range []string{"header", "payload"} {
-		markCredentials(spec, takenValue{value: findPostmanAuthValue(auth.JWT, part)})
+	for _, attribute := range auth.APIKey {
+		if hasKey(attribute, "value") {
+			markCredentials(spec, takenValue{value: postmanAuthRawValue(attribute.Value)})
+		}
+	}
+	for _, attribute := range auth.JWT {
+		if hasKey(attribute, "header") || hasKey(attribute, "payload") {
+			markCredentials(spec, takenValue{value: postmanAuthRawValue(attribute.Value), isTemplate: true})
+		}
 	}
 	for _, name := range tokenRequestAttributes {
 		markTokenRequest(spec, findPostmanAuthValue(auth.OAuth2, name))
@@ -178,6 +182,11 @@ func markTokenRequest(spec *codegen.Spec, list string) {
 			markCredentials(spec, takenValue{value: postmanAuthRawValue(param.Value)})
 		}
 	}
+}
+
+// hasKey tells whether an attribute of an auth block is the one of a name.
+func hasKey(attribute postmanAuthAttr, name string) bool {
+	return strings.EqualFold(strings.TrimSpace(attribute.Key), name)
 }
 
 func isCredentialAttribute(name string) bool {
@@ -403,7 +412,7 @@ func postmanJWT(attributes []postmanAuthAttr) foundAuthorization {
 		authorization.Settings = []string{tokenSetting}
 		var left []takenValue
 		for _, name := range []string{"header", "payload"} {
-			left = append(left, takenValue{value: findPostmanAuthValue(attributes, name)})
+			left = append(left, takenValue{value: findPostmanAuthValue(attributes, name), isTemplate: true})
 		}
 		return foundAuthorization{authorization: authorization, unsupported: "jwt signature " + reason, taken: left}
 	}
@@ -437,10 +446,10 @@ func readSignature(attributes []postmanAuthAttr) (*codegen.Signature, []takenVal
 	}
 	for _, match := range postmanReference.FindAllStringSubmatch(header+payload, -1) {
 		if spansTexts(match[1]) {
-			return nil, nil, "of a text with {{ that names no variable"
+			return nil, nil, unnamedText
 		}
 		if strings.HasPrefix(match[1], "$") {
-			return nil, nil, "with the dynamic variable " + match[1]
+			return nil, nil, "with a dynamic variable in its claims"
 		}
 	}
 	for _, match := range postmanReference.FindAllStringSubmatch(value, -1) {
@@ -469,8 +478,9 @@ func readSignature(attributes []postmanAuthAttr) (*codegen.Signature, []takenVal
 	signature := &codegen.Signature{Algorithm: algorithm, Key: setting}
 	taken := []takenValue{{setting: setting, value: value}}
 	if len(parameters.members) > 0 {
+		parameters.members = withAlgorithm(parameters.members, algorithm)
 		members, replaced := parameters.signed(registeredParameters)
-		signature.Header = bindSettings(signature, parameters.text(withAlgorithm(members, algorithm)))
+		signature.Header = bindSettings(signature, parameters.text(members))
 		taken = append(taken, replaced...)
 	}
 	members, replaced := claims.signed(registeredClaims)
@@ -501,6 +511,8 @@ func bindSettings(signature *codegen.Signature, text string) string {
 // stand-in in the place of every {{name}}.
 type tokenTemplate struct {
 	members []member
+	// start begins every stand-in: digits the source does not hold.
+	start string
 	// pairs are the stand-ins, each before what it stands for.
 	pairs []string
 }
@@ -514,7 +526,7 @@ type member struct {
 // readTemplate reads the header or the payload of a token and returns why the
 // project cannot sign it, empty for nothing.
 func readTemplate(part string, text string) (tokenTemplate, string) {
-	var result tokenTemplate
+	result := tokenTemplate{start: standInStart(text)}
 	standing := postmanReference.ReplaceAllStringFunc(text, result.standIn)
 	unreadable := "of a " + part + " that is no JSON object"
 	if !json.Valid([]byte(standing)) {
@@ -524,15 +536,28 @@ func readTemplate(part string, text string) (tokenTemplate, string) {
 	if err != nil {
 		return tokenTemplate{}, unreadable
 	}
+	if slices.ContainsFunc(members, func(read member) bool { return postmanReference.MatchString(read.name) }) {
+		return tokenTemplate{}, unnamedText
+	}
 	result.members = members
 
-	return result, textsProblem(standing)
+	return result, textsProblem(standing, result.start)
+}
+
+// standInStart returns what begins the stand-ins of a text, a number that JSON
+// reads outside a string and inside one: the first that the text does not hold.
+func standInStart(text string) string {
+	for attempt := 0; ; attempt++ {
+		if start := fmt.Sprintf("9%013d", attempt); !strings.Contains(text, start) {
+			return start
+		}
+	}
 }
 
 // standIn returns what takes the place of reference until the template is
 // written.
 func (t *tokenTemplate) standIn(reference string) string {
-	placeholder := fmt.Sprintf("%s%06d", standInStart, len(t.pairs)/2)
+	placeholder := fmt.Sprintf("%s%06d", t.start, len(t.pairs)/2)
 	t.pairs = append(t.pairs, placeholder, reference)
 
 	return placeholder
@@ -546,10 +571,11 @@ func (t *tokenTemplate) signed(registered []string) ([]member, []takenValue) {
 	var taken []takenValue
 	members := slices.Clone(t.members)
 	for i, current := range members {
-		if slices.Contains(registered, current.name) && isPlain(current.value) || !holdsOwnValue(current.value) {
+		if slices.Contains(registered, current.name) && isPlain(current.value) || !t.holdsOwnValue(current.value) {
 			continue
 		}
-		setting := codegen.SettingName(jwtClaimSetting+" "+current.name, jwtClaimSetting)
+		name := strings.NewReplacer(t.pairs...).Replace(current.name)
+		setting := codegen.SettingName(jwtClaimSetting+" "+name, jwtClaimSetting)
 		taken = append(taken, takenValue{setting: setting, value: strings.NewReplacer(t.pairs...).Replace(string(current.value))})
 		written := t.standIn("{{" + setting + "}}")
 		if bytes.HasPrefix(current.value, []byte(`"`)) {
@@ -645,16 +671,20 @@ func isPlain(value json.RawMessage) bool {
 // holdsOwnValue tells whether a value holds a number, a boolean or a text
 // beside the stand-ins in it. Every member of an object counts, also one written
 // twice.
-func holdsOwnValue(value json.RawMessage) bool {
+func (t *tokenTemplate) holdsOwnValue(value json.RawMessage) bool {
+	blanks := make([]string, 0, len(t.pairs))
+	for i := 0; i < len(t.pairs); i += 2 {
+		blanks = append(blanks, t.pairs[i], "")
+	}
 	decoder := json.NewDecoder(bytes.NewReader(value))
 	decoder.UseNumber()
 
-	return readsOwnValue(decoder)
+	return readsOwnValue(decoder, strings.NewReplacer(blanks...))
 }
 
-// readsOwnValue tells it of the value decoder reads next. A value that cannot
-// be read counts as one.
-func readsOwnValue(decoder *json.Decoder) bool {
+// readsOwnValue tells it of the value decoder reads next, whose stand-ins
+// blank removes. A value that cannot be read counts as one.
+func readsOwnValue(decoder *json.Decoder, blank *strings.Replacer) bool {
 	token, err := decoder.Token()
 	if err != nil {
 		return true
@@ -663,7 +693,7 @@ func readsOwnValue(decoder *json.Decoder) bool {
 	case nil:
 		return false
 	case string, json.Number:
-		return standInPattern.ReplaceAllString(fmt.Sprint(read), "") != ""
+		return blank.Replace(fmt.Sprint(read)) != ""
 	case json.Delim:
 		found := false
 		for decoder.More() {
@@ -672,7 +702,7 @@ func readsOwnValue(decoder *json.Decoder) bool {
 					return true
 				}
 			}
-			found = readsOwnValue(decoder) || found
+			found = readsOwnValue(decoder, blank) || found
 		}
 		_, err := decoder.Token()
 
@@ -685,7 +715,7 @@ func readsOwnValue(decoder *json.Decoder) bool {
 // textsProblem returns why a text of a token, a name or a value, cannot be sent
 // as it is: Gatling reads #{ as the start of an expression, and no expression
 // after a backslash.
-func textsProblem(object string) string {
+func textsProblem(object string, start string) string {
 	decoder := json.NewDecoder(strings.NewReader(object))
 	decoder.UseNumber()
 	reason := ""
@@ -699,7 +729,7 @@ func textsProblem(object string) string {
 		case !ok:
 		case strings.Contains(text, "#{"):
 			reason = cmp.Or(reason, "of a text with #{")
-		case strings.Contains(text, `\`+standInStart):
+		case strings.Contains(text, `\`+start):
 			reason = cmp.Or(reason, "of a text with a backslash before a variable")
 		}
 	}

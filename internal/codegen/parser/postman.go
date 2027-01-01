@@ -771,7 +771,7 @@ func findPostmanAuthValue(attrs []postmanAuthAttr, key string) string {
 // block has one: null is none.
 func lookupPostmanAuthValue(attrs []postmanAuthAttr, key string) (string, bool) {
 	for _, attr := range attrs {
-		if strings.EqualFold(strings.TrimSpace(attr.Key), key) && len(attr.Value) > 0 && string(attr.Value) != "null" {
+		if hasKey(attr, key) && len(attr.Value) > 0 && string(attr.Value) != "null" {
 			return strings.TrimSpace(postmanAuthRawValue(attr.Value)), true
 		}
 	}

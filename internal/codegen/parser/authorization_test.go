@@ -109,7 +109,7 @@ func TestPostmanParserParseReadsTheSignatureOfAToken(t *testing.T) {
 		{
 			name:       "a dynamic variable",
 			attributes: []string{attribute("secret", "s"), attribute("payload", `{"iat": {{$timestamp}}}`)},
-			reason:     "jwt signature with the dynamic variable $timestamp",
+			reason:     "jwt signature with a dynamic variable in its claims",
 		},
 		{
 			name:       "a payload that is no JSON",
@@ -159,6 +159,11 @@ func TestPostmanParserParseReadsTheSignatureOfAToken(t *testing.T) {
 		{
 			name:       "a dynamic variable that spans claims",
 			attributes: []string{attribute("secret", "s"), attribute("header", `{"a": "{{$x", "password": "y", "b": "}}"}`)},
+			reason:     "jwt signature of a text with {{ that names no variable",
+		},
+		{
+			name:       "a claim name that writes a variable with escapes",
+			attributes: []string{attribute("secret", "s"), attribute("payload", `{"\u007b\u007bmyVal\u007d\u007d": ""}`)},
 			reason:     "jwt signature of a text with {{ that names no variable",
 		},
 		{
@@ -388,6 +393,28 @@ func TestPostmanParserParseReadsTheAuthorizationBlock(t *testing.T) {
 			}),
 			credentials: map[string]string{"key": "", "keyId": "keyId", "userId": "userId"},
 		},
+		{
+			name: "a claim named with a variable",
+			auth: block("jwt", "payload", `{"{{ns}}/roles": "admin"}`),
+			want: signed("Bearer ", codegen.Signature{
+				Algorithm: "HS256",
+				Payload:   `{"#{ns}/roles":"#{jwtClaimNsRoles}"}`,
+				Key:       "jwtSecret",
+				Settings:  []string{"ns", "jwtClaimNsRoles"},
+			}),
+			credentials: map[string]string{"ns": "ns"},
+		},
+		{
+			name: "numbers that look like what stands for a variable",
+			auth: block("jwt", "payload", `{"jti": 90000000000000000000, "team": 90000000000000123456, "sub": "{{who}}"}`),
+			want: signed("Bearer ", codegen.Signature{
+				Algorithm: "HS256",
+				Payload:   `{"jti":90000000000000000000,"team":#{jwtClaimTeam},"sub":"#{who}"}`,
+				Key:       "jwtSecret",
+				Settings:  []string{"jwtClaimTeam", "who"},
+			}),
+			credentials: map[string]string{"who": "who"},
+		},
 		{name: "another kind", auth: block("ntlm"), warning: "ntlm authorization"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
@@ -441,21 +468,40 @@ func TestPostmanParserParseWarnsOnceAboutAnotherCredential(t *testing.T) {
 func TestPostmanParserParseWarnsAboutClaimsThatShareASetting(t *testing.T) {
 	t.Parallel()
 
-	request := func(path string, role string) string {
+	request := func(path string, part string, text string) string {
 		return `{"name":"` + path + `","request":{"method":"GET","url":"http://localhost/` + path +
-			`","auth":{"type":"jwt","jwt":[{"key":"secret","value":"{{key}}"},{"key":"payload","value":` +
-			strconv.Quote(`{"role":"`+role+`"}`) + `}]}}}`
+			`","auth":{"type":"jwt","jwt":[{"key":"secret","value":"{{key}}"},{"key":"` + part + `","value":` +
+			strconv.Quote(text) + `}]}}}`
 	}
-	collection := `{"info":{"name":"Shop","schema":"v2.1.0"},"item":[` + request("a", "admin") + "," + request("b", "guest") + `]}`
 
-	spec, err := NewPostmanParser().Parse(context.Background(), []byte(collection))
+	for _, tt := range []struct {
+		name   string
+		part   string
+		first  string
+		second string
+		want   []string
+	}{
+		{
+			name: "a claim that differs", part: "payload", first: `{"role": "admin"}`, second: `{"role": "guest"}`,
+			want: []string{"GET http://localhost/b: another credential than before takes the setting jwtClaimRole"},
+		},
+		{name: "an alg that the algorithm replaces", part: "header", first: `{"alg": true}`, second: `{"alg": false}`},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
 
-	if err != nil {
-		t.Fatalf("Parse() error = %v", err)
-	}
-	want := []string{"GET http://localhost/b: another credential than before takes the setting jwtClaimRole"}
-	if !slices.Equal(spec.Warnings, want) {
-		t.Errorf("warnings = %q, want %q", spec.Warnings, want)
+			collection := `{"info":{"name":"Shop","schema":"v2.1.0"},"item":[` +
+				request("a", tt.part, tt.first) + "," + request("b", tt.part, tt.second) + `]}`
+
+			spec, err := NewPostmanParser().Parse(context.Background(), []byte(collection))
+
+			if err != nil {
+				t.Fatalf("Parse() error = %v", err)
+			}
+			if !slices.Equal(spec.Warnings, tt.want) {
+				t.Errorf("warnings = %q, want %q", spec.Warnings, tt.want)
+			}
+		})
 	}
 }
 
@@ -553,6 +599,17 @@ func TestPostmanParserParseMarksTheVariablesOfEveryCredential(t *testing.T) {
 			want: map[string]string{"cs": ""},
 		},
 		{name: "a block written as version 2.0 writes it", auth: `{"type":"digest","digest":{"username":"{{u}}","password":"{{p}}"}}`, want: map[string]string{"p": ""}},
+		{name: "a variable with a quote in its name", auth: attributes("bearer", "token", `{{my"var}}`), want: map[string]string{`my"var`: "myVar"}},
+		{
+			name: "a payload written twice",
+			auth: attributes("jwt", "algorithm", "HS256", "secret", "s", "payload", `{"sub": "a"}`, "payload", `{"sub": "{{mine}}"}`),
+			want: map[string]string{"mine": ""},
+		},
+		{name: "a value of a key written twice", auth: attributes("apikey", "key", "X", "value", "abc", "value", "{{mine}}"), want: map[string]string{"mine": ""}},
+		{
+			name: "text between braces of a token no project signs",
+			auth: attributes("jwt", "algorithm", "PS256", "payload", `{"a": "{{", "password": "x", "b": "}}"}`),
+		},
 		{name: "a variable that is a part of a token", headers: header("Authorization", "Bearer v1-{{token}}"), want: map[string]string{"token": ""}},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
