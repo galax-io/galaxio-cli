@@ -1,12 +1,17 @@
 package main
 
 import (
+	"bytes"
+	"context"
 	"encoding/json"
 	"os"
 	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
+	"time"
+
+	"github.com/galax-io/galaxio-cli/internal/report/legacy"
 )
 
 type legacyRequestCounts struct {
@@ -201,21 +206,69 @@ func TestReportExportValidation(t *testing.T) {
 	}
 }
 
+// TestReportNamesEveryExportProduct holds that the help of report names every
+// product the export package has, with its file, and that the refusal of an
+// unknown format lists them.
+func TestReportNamesEveryExportProduct(t *testing.T) {
+	names := legacy.Names()
+
+	code, help, stderr := runCLI("report", "--help")
+	if code != exitOK || stderr != "" {
+		t.Fatalf("report --help = %d, stderr %q", code, stderr)
+	}
+
+	wanted := []string{"report product(s), comma-separated: " + strings.Join(names, ", ") + " (yml reserved)"}
+	for _, name := range names {
+		wanted = append(wanted, "-o "+name, "js/"+legacy.Product(name).Filename())
+	}
+	for _, want := range wanted {
+		if !strings.Contains(help, want) {
+			t.Errorf("the help of report does not say %q", want)
+		}
+	}
+
+	known := "known formats: " + strings.Join(append(names, "yml"), ", ")
+	code, stdout, stderr := runCLI("report", "gatling", "-o", "json")
+	if code != exitUsage || stdout != "" || !strings.Contains(stderr, known) {
+		t.Errorf("refusal = %d, %q, %q; want it to say %q", code, stdout, stderr, known)
+	}
+}
+
 func TestReportExportFailurePublishesNothing(t *testing.T) {
 	tests := []struct {
 		name string
 		log  []byte
+		want string
 	}{
-		{name: "damaged", log: damagedTextLog(t)},
-		{name: "truncated", log: corpusLog(t, "3.15.1")[:2000]},
+		{
+			name: "damaged",
+			log:  damagedTextLog(t),
+			want: "gatling: line 25: expected a record kind, found \"BOGUS\"; the run was not read completely\n",
+		},
+		{
+			name: "truncated",
+			log:  corpusLog(t, "3.15.1")[:2000],
+			want: "gatling: byte 1991: the log is cut short: 9 trailing bytes could not be decoded, and a request name was still to come; the run was not read to the end\n",
+		},
+		{
+			name: "a request with no recorded end",
+			log:  untimedRun,
+			want: "collect run item: position GET /lost: request duration is missing or negative\n",
+		},
+		{
+			name: "no span",
+			log:  []byte("RUN\tsim\tsim\t1000\t \t3.12.0\nREQUEST\t\trequest\t1000\t1000\tOK\t \n"),
+			want: "request rate requires a usable whole-run span\n",
+		},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			dir := writeRun(t, tt.log)
 			code, stdout, stderr := runCLI("report", "gatling", dir, "-o", "stats,global_stats")
-			if code != exitRuntime || stdout != "" || stderr == "" {
-				t.Fatalf("failed export = %d, %q, %q", code, stdout, stderr)
+			want := "Error: " + filepath.Join(dir, "simulation.log") + ": " + tt.want
+			if code != exitRuntime || stdout != "" || stderr != want {
+				t.Fatalf("failed export = %d, %q, %q; want stderr %q", code, stdout, stderr, want)
 			}
 			for _, name := range []string{"stats.json", "global_stats.json"} {
 				if _, err := os.Stat(filepath.Join(dir, "js", name)); !os.IsNotExist(err) {
@@ -339,11 +392,52 @@ func TestReportExportEmptyOutcomeColumns(t *testing.T) {
 }
 
 func TestReportExportWarnsAboutAnUnverifiedVersion(t *testing.T) {
-	dir := writeRun(t, []byte("RUN\tsim\tsim\t1000\t \t3.99.0\nREQUEST\t\trequest\t1000\t1010\tOK\t \n"))
+	tests := []struct {
+		name string
+		args []string
+	}{
+		{name: "by default"},
+		{name: "quiet", args: []string{"--quiet"}},
+	}
 
-	code, stdout, stderr := runCLI("report", "gatling", dir, "-o", "global_stats")
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			dir := writeRun(t, []byte("RUN\tsim\tsim\t1000\t \t3.99.0\nREQUEST\t\trequest\t1000\t1010\tOK\t \n"))
 
-	if code != exitOK || stdout != "" || !strings.Contains(stderr, "report: warning: 3.99.0: ") {
-		t.Errorf("export = %d, stdout %q, stderr %q; want the version warning", code, stdout, stderr)
+			code, stdout, stderr := runCLI(append([]string{"report", "gatling", dir, "-o", "global_stats"}, tt.args...)...)
+
+			if code != exitOK || stdout != "" || !strings.Contains(stderr, "report: warning: 3.99.0: ") {
+				t.Errorf("export = %d, stdout %q, stderr %q; want the version warning", code, stdout, stderr)
+			}
+			if _, err := os.Stat(filepath.Join(dir, "js", "global_stats.json")); err != nil {
+				t.Errorf("the export wrote no file: %v", err)
+			}
+		})
+	}
+}
+
+// TestReportExportDrawsNoProgressBlock holds that the block belongs to the text
+// report: an export on a terminal, slow enough for the block to appear, writes
+// nothing to either stream.
+func TestReportExportDrawsNoProgressBlock(t *testing.T) {
+	var stdout, stderr bytes.Buffer
+
+	dir := replayRun(t, 400, nil)
+
+	_, err := runReport(context.Background(), reportOptions{
+		Tool:        "gatling",
+		Path:        dir,
+		Output:      "stats",
+		outputModes: outputModes{Block: true},
+		Clock:       steppingClock(150*time.Millisecond, nil),
+		Stdout:      &stdout,
+		Stderr:      &stderr,
+	})
+
+	if err != nil || stdout.Len() != 0 || stderr.Len() != 0 {
+		t.Errorf("export = %v, stdout %q, stderr %q; want silence", err, stdout.String(), stderr.String())
+	}
+	if _, err := os.Stat(filepath.Join(dir, "js", "stats.json")); err != nil {
+		t.Errorf("the export wrote no file: %v", err)
 	}
 }

@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 	"unicode/utf16"
@@ -22,32 +23,60 @@ const (
 	GlobalStats Product = "global_stats"
 )
 
-func (p Product) Filename() string {
-	switch p {
-	case Stats:
-		return "stats.json"
-	case GlobalStats:
-		return "global_stats.json"
-	default:
-		return ""
+// definition is what one product is: the name -o takes, its file under js and
+// the part of the report tree that file holds.
+type definition struct {
+	name    Product
+	file    string
+	content func(root *treeNode) any
+}
+
+// products lists every export product, in the order the files are written.
+// Selecting, rendering, publishing and naming a product all read it.
+var products = []definition{
+	{name: Stats, file: "stats.json", content: func(root *treeNode) any { return root }},
+	{name: GlobalStats, file: "global_stats.json", content: func(root *treeNode) any { return root.Stats }},
+}
+
+func find(product Product) (definition, bool) {
+	i := slices.IndexFunc(products, func(d definition) bool { return d.name == product })
+	if i < 0 {
+		return definition{}, false
 	}
+	return products[i], true
+}
+
+// Names returns the name of every product, in the order the files are written.
+func Names() []string {
+	names := make([]string, len(products))
+	for i, d := range products {
+		names[i] = string(d.name)
+	}
+	return names
+}
+
+// Filename returns the name of the product's file, or nothing for a name that is
+// no product.
+func (p Product) Filename() string {
+	d, _ := find(p)
+	return d.file
 }
 
 // Select parses a comma-separated product list and removes duplicates.
 func Select(value string) ([]Product, error) {
-	products := make([]Product, 0, 2)
-	seen := make(map[Product]bool, 2)
+	selected := make([]Product, 0, len(products))
+	seen := make(map[Product]bool, len(products))
 	for _, token := range strings.Split(value, ",") {
 		product := Product(strings.TrimSpace(token))
-		if product != Stats && product != GlobalStats {
+		if _, ok := find(product); !ok {
 			return nil, fmt.Errorf("unknown report product %q", product)
 		}
 		if !seen[product] {
 			seen[product] = true
-			products = append(products, product)
+			selected = append(selected, product)
 		}
 	}
-	return products, nil
+	return selected, nil
 }
 
 type integerValues struct {
@@ -97,7 +126,7 @@ type treeNode struct {
 }
 
 // Render creates the selected JSON documents from one completed scan.
-func Render(source *report.Tree, products []Product) (map[Product][]byte, error) {
+func Render(source *report.Tree, selected []Product) (map[Product][]byte, error) {
 	if source == nil {
 		return nil, errors.New("legacy export requires a completed scan")
 	}
@@ -107,19 +136,14 @@ func Render(source *report.Tree, products []Product) (map[Product][]byte, error)
 		return nil, err
 	}
 
-	documents := make(map[Product][]byte, len(products))
-	for _, product := range products {
-		var value any
-		switch product {
-		case Stats:
-			value = root
-		case GlobalStats:
-			value = root.Stats
-		default:
+	documents := make(map[Product][]byte, len(selected))
+	for _, product := range selected {
+		d, ok := find(product)
+		if !ok {
 			return nil, fmt.Errorf("invalid legacy product %q", product)
 		}
 
-		data, err := marshal(value)
+		data, err := marshal(d.content(root))
 		if err != nil {
 			return nil, fmt.Errorf("render %s: %w", product, err)
 		}

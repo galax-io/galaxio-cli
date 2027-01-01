@@ -144,8 +144,9 @@ func (f *boundsFlag) Set(value string) error {
 	return nil
 }
 
-// reportFormats is what -o may name, in the order a usage error lists them.
-var reportFormats = []string{"stats", "global_stats", "yml"}
+// reportFormats is what -o may name, in the order a usage error lists them: the
+// export products and the reserved yml.
+var reportFormats = append(legacy.Names(), "yml")
 
 // pendingReportFormats explains the known formats that are not available yet.
 var pendingReportFormats = map[string]string{
@@ -241,8 +242,6 @@ Use -o stats or -o global_stats to write js/stats.json or js/global_stats.json
 under the selected run; -o stats,global_stats writes both. Use --overwrite to
 replace selected files. Export requires four distinct percentile ranks.
 The yml product remains reserved.`, strings.Join(reportTools, ", ")),
-		// wrapUsageArgs gives this the type the exit code is read from, as it
-		// does for every other validator in the tree.
 		Args: cobra.MaximumNArgs(2),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if len(args) == 0 {
@@ -274,7 +273,7 @@ The yml product remains reserved.`, strings.Join(reportTools, ", ")),
 		},
 	}
 
-	cmd.Flags().VarP(&output, "output", "o", "report product(s), comma-separated: stats, global_stats (yml reserved)")
+	cmd.Flags().VarP(&output, "output", "o", "report product(s), comma-separated: "+strings.Join(legacy.Names(), ", ")+" (yml reserved)")
 	cmd.Flags().BoolVar(&overwrite, "overwrite", false, "replace selected export files; requires -o")
 	cmd.Flags().Var(percentiles, "percentiles", "percentile ranks to report, comma-separated, each above 0 and at most 100")
 	cmd.Flags().Var(bounds, "bounds", "the two boundaries of the response-time bands, in whole milliseconds")
@@ -315,6 +314,9 @@ func validateReportFormats(list string) error {
 // option, an empty path among them, is a UsageError; every other error is a
 // failure to read a valid invocation, names the path, directory or version at
 // fault, and is given its type at the boundary, as any command's is.
+//
+// The run is read once, and then printed as text or written as the selected
+// export files.
 //
 // The options are settled before a run is looked for, so that a rank or a
 // boundary no summary can be computed at is not reported against a good log.
@@ -368,32 +370,86 @@ func runReport(ctx context.Context, opts reportOptions) (reportOutput, error) {
 		_, _ = fmt.Fprintf(opts.Stderr, "report: warning: %s\n", printable(w.String()))
 	}
 
-	if len(products) != 0 {
-		return runReportExport(ctx, opts, out, src, options, products)
-	}
-	defer func() { _ = src.Close() }()
-
-	summary, scanErr := scanWithProgress(ctx, opts, loc.Log, src, options)
+	summary, tree, err := readRun(ctx, opts, loc.Log, src, options, len(products) > 0)
 	out.Summary = summary
 
-	if scanErr != nil && !isCutShort(scanErr) {
-		return out, scanErr
+	switch {
+	case len(products) == 0:
+		return out, printReport(opts, out, err)
+	case err != nil:
+		return out, err
+	default:
+		return out, exportFiles(out.Location, tree, products, opts.Overwrite)
+	}
+}
+
+// readRun walks the run in log once and closes it. The tree behind the export
+// files is collected only when withTree asks for it, because collecting it
+// refuses a request with no recorded end, which the text report counts and warns
+// about. Only the walk without a tree draws progress. An error names the log.
+func readRun(
+	ctx context.Context,
+	opts reportOptions,
+	log string,
+	src *report.Source,
+	options report.Options,
+	withTree bool,
+) (report.Summary, *report.Tree, error) {
+	if !withTree {
+		defer func() { _ = src.Close() }()
+
+		summary, err := scanWithProgress(ctx, opts, log, src, options)
+
+		return summary, nil, err
 	}
 
-	if n := summary.Untimed(); n > 0 {
+	var summary report.Summary
+
+	tree, err := src.ScanTree(ctx, options)
+	if tree != nil {
+		summary = tree.Summary
+	}
+
+	if err := errors.Join(err, src.Close()); err != nil {
+		return summary, nil, fmt.Errorf("%s: %w", log, err)
+	}
+
+	return summary, tree, nil
+}
+
+// printReport writes the text report of a run that was read. A log cut short
+// still has a report worth printing, so it is printed and readErr returned
+// beside it; any other failure of the read prints nothing.
+func printReport(opts reportOptions, out reportOutput, readErr error) error {
+	if readErr != nil && !isCutShort(readErr) {
+		return readErr
+	}
+
+	if n := out.Summary.Untimed(); n > 0 {
 		_, _ = fmt.Fprintf(opts.Stderr, "report: warning: %s\n", untimedWarning(n))
 	}
 
-	failed := errors.Join(scanErr, summaryFailures(summary, loc.Log))
+	failed := errors.Join(readErr, summaryFailures(out.Summary, out.Location.Log))
 
 	if !opts.Quiet {
 		text := formatReport(out, opts.Verbose) + "\n" + formatSummary(out.Summary, opts.Color)
 		if _, err := io.WriteString(opts.Stdout, text); err != nil {
-			return out, errors.Join(fmt.Errorf("writing report: %w", err), failed)
+			return errors.Join(fmt.Errorf("writing report: %w", err), failed)
 		}
 	}
 
-	return out, failed
+	return failed
+}
+
+// exportFiles renders the selected export files from the tree and writes them
+// under the run. It prints nothing.
+func exportFiles(location run.Location, tree *report.Tree, selected []legacy.Product, overwrite bool) error {
+	documents, err := legacy.Render(tree, selected)
+	if err != nil {
+		return fmt.Errorf("%s: %w", location.Log, err)
+	}
+
+	return legacy.Publish(location.Dir, documents, overwrite)
 }
 
 // summaryOptions returns the options of the summary opts asks for. The flags
@@ -446,26 +502,6 @@ func isCutShort(err error) bool {
 	var cutShort *gatling.TruncationError
 
 	return errors.As(err, &cutShort)
-}
-
-// runReportExport reads the run once, renders the selected legacy files, and
-// writes them without producing human output.
-func runReportExport(ctx context.Context, opts reportOptions, out reportOutput, src *report.Source, options report.Options, products []legacy.Product) (reportOutput, error) {
-	collected, scanErr := src.ScanTree(ctx, options)
-	if collected != nil {
-		out.Summary = collected.Summary
-	}
-	if err := errors.Join(scanErr, src.Close()); err != nil {
-		return out, fmt.Errorf("%s: %w", out.Location.Log, err)
-	}
-	documents, err := legacy.Render(collected, products)
-	if err != nil {
-		return out, fmt.Errorf("%s: %w", out.Location.Log, err)
-	}
-	if err := legacy.Publish(out.Location.Dir, documents, opts.Overwrite); err != nil {
-		return out, err
-	}
-	return out, nil
 }
 
 // summaryFailures returns what keeps the summary of the run in log from being
