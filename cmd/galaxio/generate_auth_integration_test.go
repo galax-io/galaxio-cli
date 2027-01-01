@@ -14,6 +14,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -55,12 +56,15 @@ func TestGeneratedProjectSendsTheAuthorizationOfTheRun(t *testing.T) {
 	}
 
 	settings := map[string]string{
-		"TOKEN":          "live-token",
-		"ADMIN_NAME":     "anna",
-		"ADMIN_PASS":     "live-pass",
-		"X_API_KEY":      "live-key",
-		"SIGNING_SECRET": "live-signing-secret",
-		"USER_ID":        "anna",
+		"TOKEN":             "live-token",
+		"ADMIN_NAME":        "anna",
+		"ADMIN_PASS":        "live-pass",
+		"X_API_KEY":         "live-key",
+		"SIGNING_SECRET":    "live-signing-secret",
+		"USER_ID":           "anna",
+		"JWT_CLAIM_TEAM":    "live-team",
+		"JWT_CLAIM_PIN":     "1234",
+		"JWT_CLAIM_PROFILE": `{"name":"anna"}`,
 	}
 	var mu sync.Mutex
 	var accepted []string
@@ -92,7 +96,8 @@ func TestGeneratedProjectSendsTheAuthorizationOfTheRun(t *testing.T) {
 		`"info":`, `"variable": [{"key": "baseUrl", "value": "http://localhost"}], "info":`)
 	collection := writeInput(t, "live.json", onBaseURL.Replace(postmanCollectionOf(postmanAuthOf("bearer", "token", "placeholder"),
 		postmanGet("bearer"),
-		postmanGet("jwt", `"auth": `+postmanAuthOf("jwt", "algorithm", "HS256", "secret", "{{signingSecret}}", "payload", `{"sub": "{{userId}}"}`)),
+		postmanGet("jwt", `"auth": `+postmanAuthOf("jwt", "algorithm", "HS256", "secret", "{{signingSecret}}", "payload",
+			`{"sub": "{{userId}}", "team": "team-of-collection", "pin": 4921, "profile": {"name": "name-of-collection"}}`)),
 		folder,
 	)))
 
@@ -104,6 +109,15 @@ func TestGeneratedProjectSendsTheAuthorizationOfTheRun(t *testing.T) {
 	generate.Env = append(os.Environ(), "GALAXIO_CONFIG="+filepath.Join(work, "config.yaml"), "GALAXIO_CACHE_DIR="+filepath.Join(work, "cache"))
 	if out, err := generate.CombinedOutput(); err != nil {
 		t.Fatalf("galaxio generate: %v\n%s", err, out)
+	}
+	written, err := os.ReadFile(filepath.Join(project, "src/test/scala/com/example/perf/live/cases/AuthActions.scala"))
+	if err != nil {
+		t.Fatalf("read AuthActions: %v", err)
+	}
+	for _, literal := range []string{"team-of-collection", "4921", "name-of-collection"} {
+		if strings.Contains(string(written), literal) {
+			t.Errorf("AuthActions holds the claim value %q of the collection", literal)
+		}
 	}
 	writeGenerateFile(t, project, "src/test/scala/com/example/perf/live/Acceptance.scala", acceptanceSimulation)
 
@@ -156,20 +170,20 @@ func authorized(r *http.Request, settings map[string]string) bool {
 		return r.Header.Get("X-API-Key") == settings["X_API_KEY"]
 	case "/jwt":
 		token, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
-		return ok && signedFor(token, settings["SIGNING_SECRET"], settings["USER_ID"])
+		return ok && signedFor(token, settings)
 	default:
 		return false
 	}
 }
 
-// signedFor reports whether the token is an HS256 JWT of the subject, signed
-// with the secret.
-func signedFor(token string, secret string, subject string) bool {
+// signedFor reports whether the token is an HS256 JWT signed with the secret of
+// the run that carries the claims of the run.
+func signedFor(token string, settings map[string]string) bool {
 	parts := strings.Split(token, ".")
 	if len(parts) != 3 {
 		return false
 	}
-	mac := hmac.New(sha256.New, []byte(secret))
+	mac := hmac.New(sha256.New, []byte(settings["SIGNING_SECRET"]))
 	mac.Write([]byte(parts[0] + "." + parts[1]))
 	if parts[2] != base64.RawURLEncoding.EncodeToString(mac.Sum(nil)) {
 		return false
@@ -180,7 +194,16 @@ func signedFor(token string, secret string, subject string) bool {
 	}
 	var claims struct {
 		Subject string `json:"sub"`
+		Team    string `json:"team"`
+		Pin     int    `json:"pin"`
+		Profile struct {
+			Name string `json:"name"`
+		} `json:"profile"`
+	}
+	if err := json.Unmarshal(payload, &claims); err != nil {
+		return false
 	}
 
-	return json.Unmarshal(payload, &claims) == nil && claims.Subject == subject
+	return claims.Subject == settings["USER_ID"] && claims.Team == settings["JWT_CLAIM_TEAM"] &&
+		strconv.Itoa(claims.Pin) == settings["JWT_CLAIM_PIN"] && claims.Profile.Name == "anna"
 }
