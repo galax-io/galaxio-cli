@@ -1,0 +1,3 @@
+{
+  "granted": #{accessToken.jsonStringify()}
+}

@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/galax-io/galaxio-cli/internal/codegen"
+	"github.com/galax-io/galaxio-cli/internal/codegen/renderer"
 )
 
 func TestWriteLaysTheProjectOut(t *testing.T) {
@@ -83,6 +84,116 @@ func TestWriteLaysTheProjectOut(t *testing.T) {
 	}
 }
 
+func TestWriteGivesTheSettingsOfAnAuthorization(t *testing.T) {
+	t.Setenv("GALAXIO_CACHE_DIR", t.TempDir())
+
+	const (
+		added   = "intensity = 1\n\ntoken = ${?TOKEN}\n"
+		missing = "the authorization needs gatling-picatinny and these lines in simulation.conf: token = ${?TOKEN}"
+	)
+
+	for _, tt := range []struct {
+		name     string
+		template []string
+		bare     bool
+		warnings []string
+		settings string
+	}{
+		{name: "into the configuration of the template", template: []string{configurationFile}, settings: added},
+		{name: "a template without a configuration", warnings: []string{missing}},
+		{name: "no template", bare: true, warnings: []string{missing}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			destination := t.TempDir()
+			opts := Options{Destination: destination, Package: "org.example", IfExists: codegen.IfExistsSuffix}
+			if !tt.bare {
+				opts.Scaffold = &Scaffold{
+					Registry: writeRegistry(t, tt.template...),
+					Template: "gatling/scala-sbt",
+					Values:   map[string]string{"NameWord": "orders", "PackagePath": "org/example"},
+				}
+			}
+
+			summary, err := Write(context.Background(), tokenSpec(), opts)
+
+			if err != nil {
+				t.Fatalf("Write() error = %v", err)
+			}
+			if !slices.Equal(summary.Warnings, tt.warnings) {
+				t.Errorf("warnings = %q, want %q", summary.Warnings, tt.warnings)
+			}
+			if tt.settings == "" {
+				return
+			}
+			got, err := os.ReadFile(filepath.Join(destination, configurationFile))
+			if err != nil {
+				t.Fatalf("ReadFile() error = %v", err)
+			}
+			if string(got) != tt.settings {
+				t.Errorf("%s = %q, want %q", configurationFile, got, tt.settings)
+			}
+		})
+	}
+}
+
+func TestWriteWarnsAboutAnAuthActionsThatStays(t *testing.T) {
+	const (
+		earlier = "object AuthActions {}\n"
+		current = "object AuthActions {\n  val authorize = exec()\n}\n"
+		needs   = "the authorization needs gatling-picatinny and these lines in simulation.conf: token = ${?TOKEN}"
+	)
+
+	for _, tt := range []struct {
+		name     string
+		existing string
+		ifExists string
+		warning  string
+	}{
+		{
+			name: "kept beside the new one", existing: earlier, ifExists: codegen.IfExistsSuffix,
+			warning: "AuthActions.scala is kept and has no authorize: take it from AuthActions.scala.generated",
+		},
+		{
+			name: "kept alone", existing: earlier, ifExists: codegen.IfExistsSkip,
+			warning: "AuthActions.scala is kept and has no authorize: generate it with --if-exists suffix",
+		},
+		{name: "replaced", existing: earlier, ifExists: codegen.IfExistsOverwrite},
+		{name: "one with authorize", existing: current, ifExists: codegen.IfExistsSuffix},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			destination := t.TempDir()
+			writeTestFile(t, destination, renderer.AuthActionsPath, tt.existing)
+
+			summary, err := Write(context.Background(), tokenSpec(), Options{Destination: destination, Package: "org.example", IfExists: tt.ifExists})
+
+			if err != nil {
+				t.Fatalf("Write() error = %v", err)
+			}
+			got := slices.DeleteFunc(summary.Warnings, func(warning string) bool { return strings.HasPrefix(warning, "warning: skipped ") })
+			want := []string{needs}
+			if tt.warning != "" {
+				want = append(want, tt.warning)
+			}
+			if !slices.Equal(got, want) {
+				t.Errorf("warnings = %q, want %q", got, want)
+			}
+		})
+	}
+}
+
+// tokenSpec describes one request that is sent with a token.
+func tokenSpec() *codegen.Spec {
+	return &codegen.Spec{Groups: []codegen.Group{{
+		Name: "pets",
+		Requests: []codegen.Request{{
+			Method:        "GET",
+			Path:          "/pets",
+			Name:          "listPets",
+			Authorization: &codegen.Authorization{Kind: codegen.AuthorizationHeader, Name: "Authorization", Prefix: "Bearer ", Settings: []string{"token"}},
+		}},
+	}}}
+}
+
 func TestWriteFilesCountsStatuses(t *testing.T) {
 	dest := t.TempDir()
 
@@ -138,8 +249,9 @@ func petsSpec() *codegen.Spec {
 }
 
 // writeRegistry writes a registry with the template gatling/scala-sbt, which
-// has one file, build.sbt, and returns the source of the registry.
-func writeRegistry(t *testing.T) string {
+// has the file build.sbt and the files named, and returns the source of the
+// registry.
+func writeRegistry(t *testing.T, names ...string) string {
 	t.Helper()
 
 	root := t.TempDir()
@@ -150,6 +262,9 @@ func writeRegistry(t *testing.T) string {
 	writeTestFile(t, root, "pack/scala-sbt/galaxio-template.yaml",
 		"apiVersion: galaxio.io/v1\nkind: Template\nname: scala-sbt\nengine: go-template\ninputs:\n  Name:\n    default: orders\n  ScenarioObject:\n    default: HttpScenario\n  DebugRequests:\n    default: \"1\"\n  HttpExampleEnabled:\n    default: \"true\"\nfiles:\n  - from: files\n    to: .\n")
 	writeTestFile(t, root, "pack/scala-sbt/files/build.sbt", "name := \"orders\"\n")
+	for _, name := range names {
+		writeTestFile(t, root, "pack/scala-sbt/files/"+name, "intensity = 1\n")
+	}
 
 	return "local:" + filepath.Join(root, "registry")
 }
