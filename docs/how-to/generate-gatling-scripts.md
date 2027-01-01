@@ -109,7 +109,13 @@ Without a value the run stops before its first request and names the setting: `M
 
 Without `--init`, add gatling-picatinny to your project and the lines of the warning to your `simulation.conf`.
 
-A JWT of a Postman collection is signed for every virtual user with the algorithm, header and claims of the collection. Give its secret, or the path of the file of its private key.
+A JWT of a Postman collection is signed for every virtual user with the algorithm of the collection. Give its secret, or the path of the file of its private key.
+
+Of the claims of the collection only `iss`, `sub`, `aud`, `exp`, `nbf`, `iat` and `jti` are written into the code. Give every other claim a value before the run, or the run stops and names the setting:
+
+```sh
+JWT_SECRET=... JWT_CLAIM_DEPARTMENT=qa JWT_CLAIM_PIN=4921 sbt "Gatling/testOnly *Debug"
+```
 
 To get a token yourself, for example with a login request, write the request into `AuthActions` and run it in `authorize`, so that it saves the attribute the requests send:
 

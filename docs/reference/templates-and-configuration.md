@@ -262,7 +262,9 @@ examples/templates/
 - The credentials of the source are never copied: tokens, passwords, keys and secrets of every `auth` block and `Authorization` header, sent or not. A variable that holds one is not written to a file of values.
 - An authorization with a variable in its name or prefix, such as `{{headerName}}`, is not generated, and a warning names the request.
 - When another credential than before takes a setting, a warning names the request: all requests send the same value.
-- A JWT keeps the claims of the collection; `{{variable}}` in its header or claims becomes a setting. It is not signed, and the request sends `Bearer #{token}` with a warning, when a claim named as a secret (such as `password`, `api_key` or `access_token`) has a value of its own, when the header or the claims are no JSON object or hold `#{`, a backslash before a variable or a `{{$dynamic}}` variable, and with a base64 secret or another algorithm than those above.
+- A JWT is written with only some values of the collection: the registered claims `iss`, `sub`, `aud`, `exp`, `nbf`, `iat` and `jti` when they are a text, a number or a list of them, and the header parameters `typ`, `cty` and `kid`; `alg` is the algorithm of the block. A `{{variable}}` in the header or the claims becomes a setting.
+- Any other claim or header parameter with a value of its own becomes a setting named after it: `department` → `jwtClaimDepartment`, read from `JWT_CLAIM_DEPARTMENT`. Its value goes into the token as the setting holds it: inside quotes for a text, as JSON for a number, a boolean, an object or a list. A member with no value of its own, such as `{"id": "{{userId}}"}`, is kept as it is. Names of claims are written as they are.
+- A JWT is not signed, and the request sends `Bearer #{token}` with a warning, when the header or the claims are no JSON object or hold `#{`, a backslash before a variable, a `{{$dynamic}}` variable or `{{` that names no variable, and with a base64 secret or another algorithm than those above.
 - With `--if-exists suffix` or `skip`, a warning says when the `AuthActions.scala` that stays declares no `authorize`, or the `simulation.conf` that stays lacks a line of the settings.
 
 ### Files of values
@@ -326,7 +328,7 @@ Each of these is named in a warning with its request:
 - OpenAPI and Swagger: a body with more than 50,000 fields, elements and values once its references are followed, and the value of a parameter with as many. A document may have 2,000,000 of them in all; past that, no later body or parameter value is generated.
 - HAR: a form without fields. A request to another host than the first is generated and goes to `baseUrl`; the warning names the host.
 - Postman: `graphql` and `file` bodies and a `raw` form body whose fields cannot be read.
-- HAR and Postman authorization: Digest, Hawk, AWS, NTLM, Negotiate, OAuth 1.0 and other schemes; an OAuth 2.0 token of type `mac`. A JWT that cannot be signed, with `PS…`, a base64 secret, a dynamic variable, a header or claims that are no JSON, a secret written in a claim or `#{`, sends `Bearer #{token}` instead.
+- HAR and Postman authorization: Digest, Hawk, AWS, NTLM, Negotiate, OAuth 1.0 and other schemes; an OAuth 2.0 token of type `mac`. A JWT that cannot be signed, with `PS…`, a base64 secret, a dynamic variable, a header or claims that are no JSON, or `#{`, sends `Bearer #{token}` instead.
 
 These get no warning: the security schemes of an OpenAPI description, for which `AuthActions.scala` has a placeholder; the parts of `allOf` and `oneOf`, which are one `TODO`; and values that pass from the response of one request to the next.
 
