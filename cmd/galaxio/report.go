@@ -387,7 +387,14 @@ func runReport(ctx context.Context, opts reportOptions) (reportOutput, error) {
 // files is collected only when withTree asks for it, because collecting it
 // refuses a request with no recorded end, which the text report counts and warns
 // about. Only the walk without a tree draws progress. An error names the log.
-func readRun(ctx context.Context, opts reportOptions, log string, src *report.Source, options report.Options, withTree bool) (report.Summary, *report.Tree, error) {
+func readRun(
+	ctx context.Context,
+	opts reportOptions,
+	log string,
+	src *report.Source,
+	options report.Options,
+	withTree bool,
+) (report.Summary, *report.Tree, error) {
 	if !withTree {
 		defer func() { _ = src.Close() }()
 

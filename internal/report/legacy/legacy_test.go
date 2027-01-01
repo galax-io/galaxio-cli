@@ -48,7 +48,8 @@ func scanItems(t *testing.T, items ...model.Item) *report.Tree {
 }
 
 // TestOneRowAddsAProduct holds that the table is all a product needs: a row
-// added to it is selected, rendered, published and named.
+// added to it is selected, rendered, published and named. It swaps the table of
+// the package, so it must not run in parallel.
 func TestOneRowAddsAProduct(t *testing.T) {
 	const extra Product = "extra"
 

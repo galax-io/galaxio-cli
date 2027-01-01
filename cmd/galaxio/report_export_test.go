@@ -206,25 +206,31 @@ func TestReportExportValidation(t *testing.T) {
 	}
 }
 
-// TestReportNamesEveryExportProduct holds that the help and the refusal of an
-// unknown format name every product the export package has.
+// TestReportNamesEveryExportProduct holds that the help of report names every
+// product the export package has, with its file, and that the refusal of an
+// unknown format lists them.
 func TestReportNamesEveryExportProduct(t *testing.T) {
-	command := newReportCommand()
 	names := legacy.Names()
 
-	usage := "report product(s), comma-separated: " + strings.Join(names, ", ") + " (yml reserved)"
-	if got := command.Flags().Lookup("output").Usage; got != usage {
-		t.Errorf("-o usage = %q, want %q", got, usage)
+	code, help, stderr := runCLI("report", "--help")
+	if code != exitOK || stderr != "" {
+		t.Fatalf("report --help = %d, stderr %q", code, stderr)
 	}
+
+	wanted := []string{"report product(s), comma-separated: " + strings.Join(names, ", ") + " (yml reserved)"}
 	for _, name := range names {
-		if file := "js/" + legacy.Product(name).Filename(); !strings.Contains(command.Long, file) {
-			t.Errorf("the help of report does not name %s", file)
+		wanted = append(wanted, "-o "+name, "js/"+legacy.Product(name).Filename())
+	}
+	for _, want := range wanted {
+		if !strings.Contains(help, want) {
+			t.Errorf("the help of report does not say %q", want)
 		}
 	}
 
 	known := "known formats: " + strings.Join(append(names, "yml"), ", ")
-	if err := validateReportFormats("json"); err == nil || !strings.HasSuffix(err.Error(), known) {
-		t.Errorf("refusal = %v, want it to end with %q", err, known)
+	code, stdout, stderr := runCLI("report", "gatling", "-o", "json")
+	if code != exitUsage || stdout != "" || !strings.Contains(stderr, known) {
+		t.Errorf("refusal = %d, %q, %q; want it to say %q", code, stdout, stderr, known)
 	}
 }
 
@@ -234,7 +240,11 @@ func TestReportExportFailurePublishesNothing(t *testing.T) {
 		log  []byte
 		want string
 	}{
-		{name: "damaged", log: damagedTextLog(t), want: "gatling: line"},
+		{
+			name: "damaged",
+			log:  damagedTextLog(t),
+			want: "gatling: line 25: expected a record kind, found \"BOGUS\"; the run was not read completely\n",
+		},
 		{
 			name: "truncated",
 			log:  corpusLog(t, "3.15.1")[:2000],
@@ -257,7 +267,7 @@ func TestReportExportFailurePublishesNothing(t *testing.T) {
 			dir := writeRun(t, tt.log)
 			code, stdout, stderr := runCLI("report", "gatling", dir, "-o", "stats,global_stats")
 			want := "Error: " + filepath.Join(dir, "simulation.log") + ": " + tt.want
-			if code != exitRuntime || stdout != "" || !strings.HasPrefix(stderr, want) {
+			if code != exitRuntime || stdout != "" || stderr != want {
 				t.Fatalf("failed export = %d, %q, %q; want stderr %q", code, stdout, stderr, want)
 			}
 			for _, name := range []string{"stats.json", "global_stats.json"} {
@@ -399,6 +409,9 @@ func TestReportExportWarnsAboutAnUnverifiedVersion(t *testing.T) {
 			if code != exitOK || stdout != "" || !strings.Contains(stderr, "report: warning: 3.99.0: ") {
 				t.Errorf("export = %d, stdout %q, stderr %q; want the version warning", code, stdout, stderr)
 			}
+			if _, err := os.Stat(filepath.Join(dir, "js", "global_stats.json")); err != nil {
+				t.Errorf("the export wrote no file: %v", err)
+			}
 		})
 	}
 }
@@ -409,9 +422,11 @@ func TestReportExportWarnsAboutAnUnverifiedVersion(t *testing.T) {
 func TestReportExportDrawsNoProgressBlock(t *testing.T) {
 	var stdout, stderr bytes.Buffer
 
+	dir := replayRun(t, 400, nil)
+
 	_, err := runReport(context.Background(), reportOptions{
 		Tool:        "gatling",
-		Path:        replayRun(t, 400, nil),
+		Path:        dir,
 		Output:      "stats",
 		outputModes: outputModes{Block: true},
 		Clock:       steppingClock(150*time.Millisecond, nil),
@@ -421,5 +436,8 @@ func TestReportExportDrawsNoProgressBlock(t *testing.T) {
 
 	if err != nil || stdout.Len() != 0 || stderr.Len() != 0 {
 		t.Errorf("export = %v, stdout %q, stderr %q; want silence", err, stdout.String(), stderr.String())
+	}
+	if _, err := os.Stat(filepath.Join(dir, "js", "stats.json")); err != nil {
+		t.Errorf("the export wrote no file: %v", err)
 	}
 }

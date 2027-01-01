@@ -165,6 +165,23 @@ func TestPublishPreflightsAllSelectedFiles(t *testing.T) {
 	}
 }
 
+// TestPublishFollowsTheTable holds that the files are taken in the order of the
+// product table: with both already there, the refusal names the first. It is
+// repeated so that an order taken from the map of documents would show.
+func TestPublishFollowsTheTable(t *testing.T) {
+	dir := t.TempDir()
+	if err := Publish(dir, testDocuments(), false); err != nil {
+		t.Fatalf("Publish: %v", err)
+	}
+	want := "refuse to overwrite " + filepath.Join(dir, "js", "stats.json")
+
+	for range 64 {
+		if err := Publish(dir, testDocuments(), false); err == nil || err.Error() != want {
+			t.Fatalf("Publish error = %v, want %q", err, want)
+		}
+	}
+}
+
 func TestPublishRejectsUnsafeDestinations(t *testing.T) {
 	t.Run("js regular file", func(t *testing.T) {
 		dir := t.TempDir()
