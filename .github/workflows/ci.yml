@@ -1,7 +1,9 @@
 name: ci
 
+# A removed label runs the checks of a pull request again: the speed job passes a slowdown by its `slower` label.
 on:
   pull_request:
+    types: [opened, synchronize, reopened, unlabeled]
     paths-ignore: ['**.md', 'docs/**', 'specs/**', '.specify/**']
   push:
     branches:
@@ -127,6 +129,53 @@ jobs:
 
       - name: Integration tests
         run: go test -tags=integration -race -count=1 ./...
+
+  # The report command on the base of a pull request and on the pull request, on one runner, with the
+  # last release next to them (BCKLG-1589). A push to main skips the job, which a release accepts.
+  speed:
+    name: speed
+    runs-on: ubuntu-latest
+    if: github.event_name == 'pull_request'
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      pull-requests: read
+    steps:
+      - name: Read the label as it is now
+        id: label
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          allow="$(gh api "repos/$GITHUB_REPOSITORY/issues/$PR/labels" --jq 'any(.name == "slower")')"
+          echo "allow=$allow" >>"$GITHUB_OUTPUT"
+
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Set up Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Measure
+        run: |
+          git rev-parse --verify --quiet HEAD^2 >/dev/null || { echo "expected the merge commit of the pull request"; exit 1; }
+          scripts/check-speed.sh measure HEAD^1 "$RUNNER_TEMP/speed"
+
+      - name: Judge
+        env:
+          ALLOW: ${{ steps.label.outputs.allow }}
+        run: |
+          if [ "$ALLOW" = true ]; then
+            scripts/check-speed.sh judge --allow-slower "$RUNNER_TEMP/speed"
+          else
+            scripts/check-speed.sh judge "$RUNNER_TEMP/speed"
+          fi
 
   # A galaxio built from this commit creates a project from every template and runs it, in demo-repository, with
   # everything else as released (BCKLG-1657). It needs no other job, and a push to main is never filtered by changed
