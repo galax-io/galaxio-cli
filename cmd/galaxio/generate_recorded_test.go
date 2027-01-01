@@ -24,7 +24,7 @@ func TestGenerateHARSendsTheRecordedValues(t *testing.T) {
     .queryParam("tag", "#{tag}")
     .queryParam("tag", "#{getAnythingOrdersTag}")
     .header("Accept", "#{accept}")
-    .header("Authorization", "#{authorization}")
+    .header("Authorization", "Bearer #{token}")
     .header("Cookie", "sessionid=#{sessionid}; theme=#{theme}")
     .check(status is 200)
 `,
@@ -46,7 +46,8 @@ func TestGenerateHARSendsTheRecordedValues(t *testing.T) {
 		"      // POST /status/302/login, form \"note\": recorded in the HAR\n      \"note\" -> \"a b&c=d\",\n",
 		"      // TODO GET /anything/orders, cookie \"sessionid\": a secret, put your own\n      // \"sessionid\" -> \"\",\n",
 		"      // POST /status/302/login, header \"X-Request\": recorded in the HAR\n      \"xRequest\" -> \"login #{1}\",\n")
-	if want := "warning: GET /anything/ping: recorded on auth.example.com, will be sent to baseUrl\n"; stderr != want {
+	want := "warning: GET /anything/ping: recorded on auth.example.com, will be sent to baseUrl\n" + settingsWarning("token = ${?TOKEN}")
+	if stderr != want {
 		t.Errorf("stderr = %q, want %q", stderr, want)
 	}
 }
@@ -87,15 +88,14 @@ func TestGeneratePostmanSendsTheValuesOfTheCollection(t *testing.T) {
 		"  val aBc = http(\"POST /anything/login\")\n    .post(\"/anything/login\")\n    .header(\"Authorization\", \"Bearer #{jwt}\")\n    .formParam(\"user\", \"#{customer}\")\n    .formParam(\"password\", \"#{password}\")\n    .asFormUrlEncoded\n",
 		"    .formParam(\"title\", \"#{title}\")\n    .formUpload(\"photo\", \"#{photo}\")\n    .formUpload(\"scan\", \"#{scan}\")\n    .asMultipartForm\n",
 		"    .get(\"http://localhost:8080/anything/full/#{id}\")\n    .queryParam(\"api_key\", \"#{apiKey}\")\n",
-		"    .queryParam(\"X-Custom\", \"#{xCustom}\")\n")
+		"    .queryParam(\"X-Custom\", \"#{xCustom}\")\n",
+		"    .basicAuth(\"#{basicUsername}\", \"#{basicPassword}\")\n")
 	assertContains(t, "values", files["feeders/ShopFeeder.scala"],
 		"      // GET /anything/orders, query \"status\": value from the collection\n      \"status\" -> \"new\",\n",
 		"      // GET /anything/orders, query \"page\": value from the collection\n      \"page\" -> \"2\",\n",
 		"      // TODO GET /anything/orders, query \"cursor\": the specification has no value\n      // \"cursor\" -> \"\",\n",
 		"      // GET /anything/orders, header \"X-Trace\": value from the collection\n      \"traceId\" -> \"t-1\",\n",
 		"      // GET /anything/orders/{orderId}/items/{itemId}, path \"orderId\": value from the collection\n      \"orderId\" -> \"42\",\n",
-		"      // TODO GET /anything/basic, header \"Authorization\": a secret, put your own, as Basic …\n",
-		"      // TODO GET /anything/orders, header \"Authorization\": a secret, put your own\n",
 		"      // POST /anything/orders, body \"note\": value from the collection\n      \"expressionStart\" -> \"#{\",\n")
 	if got, want := files["resources/bodies/createOrder.json"], `{
   "sku": #{sku.jsonStringify()},
@@ -107,10 +107,12 @@ func TestGeneratePostmanSendsTheValuesOfTheCollection(t *testing.T) {
 `; got != want {
 		t.Errorf("body = %q, want %q", got, want)
 	}
-	const warnings = `warning: POST /anything/graphql: the graphql body is not generated
+	assertContains(t, "AuthActions", files[authActions],
+		`getStringParam("jwt")`, `getStringParam("basicUsername")`, `getStringParam("basicPassword")`, `getStringParam("xCustom")`)
+	warnings := `warning: POST /anything/graphql: the graphql body is not generated
 warning: POST /anything/import: the file body is not generated
 warning: GET /anything/digest: the digest authorization is not generated
-`
+` + settingsWarning("jwt = ${?JWT}", "basicUsername = ${?BASIC_USERNAME}", "basicPassword = ${?BASIC_PASSWORD}", "xCustom = ${?X_CUSTOM}")
 	if stderr != warnings {
 		t.Errorf("stderr = %q, want %q", stderr, warnings)
 	}
@@ -195,6 +197,11 @@ func TestGenerateRepeatsNoSecretBehindAVariable(t *testing.T) {
     "header": [{"key": "Authorization", "value": "{{authHeader}}"}],
     "url": {"raw": "http://localhost/search?q={{inner}}", "protocol": "http", "host": ["localhost"], "path": ["search"],
       "query": [{"key": "q", "value": "{{inner}}"}]}}}]
+}`},
+		{name: "the secret of a token that cannot be signed", secret: "hidden-user-value", collection: `{
+  "info": {"name": "shop", "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"},
+  "variable": [{"key": "userValue", "value": "hidden-user-value"}],
+  "item": [{"name": "login", "request": {"method": "GET", "header": [], "url": {"raw": "http://localhost/login?q={{userValue}}", "protocol": "http", "host": ["localhost"], "path": ["login"], "query": [{"key": "q", "value": "{{userValue}}"}]}, "auth": {"type": "jwt", "jwt": [{"key": "algorithm", "value": "PS256"}, {"key": "secret", "value": "{{userValue}}"}]}}}]
 }`},
 		{name: "a header with a secret name", secret: "hidden-user-value", collection: `{
   "info": {"name": "shop", "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"},

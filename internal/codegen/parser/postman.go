@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"net/url"
 	"regexp"
 	"slices"
@@ -46,6 +47,7 @@ func (p *PostmanParser) Parse(_ context.Context, data []byte) (*codegen.Spec, er
 	authSchemes := make([]codegen.AuthScheme, 0)
 	authSeen := make(map[string]struct{})
 	collectPostmanAuth(authSeen, &authSchemes, "collectionAuth", collection.Auth)
+	markPostmanAuth(spec, collection.Auth)
 
 	groupOrder := make([]string, 0)
 	groups := make(map[string]*codegen.Group)
@@ -60,6 +62,7 @@ func (p *PostmanParser) Parse(_ context.Context, data []byte) (*codegen.Spec, er
 	}
 
 	defaultScripts := extractPreRequestScripts(collection.Events)
+	taken := credentials{}
 	for _, item := range collection.Items {
 		if err := walkPostmanItem(item, postmanWalkContext{
 			groupName:       "default",
@@ -70,6 +73,7 @@ func (p *PostmanParser) Parse(_ context.Context, data []byte) (*codegen.Spec, er
 			ensureGroup:     ensureGroup,
 			authSeen:        authSeen,
 			authSchemes:     &authSchemes,
+			taken:           taken,
 		}); err != nil {
 			return nil, err
 		}
@@ -300,11 +304,49 @@ func (l *postmanLines) UnmarshalJSON(data []byte) error {
 }
 
 type postmanAuth struct {
-	Type   string            `json:"type"`
-	Bearer []postmanAuthAttr `json:"bearer"`
-	APIKey []postmanAuthAttr `json:"apikey"`
-	OAuth2 []postmanAuthAttr `json:"oauth2"`
-	Basic  []postmanAuthAttr `json:"basic"`
+	Type   string              `json:"type"`
+	Bearer []postmanAuthAttr   `json:"bearer"`
+	APIKey []postmanAuthAttr   `json:"apikey"`
+	OAuth2 []postmanAuthAttr   `json:"oauth2"`
+	Basic  []postmanAuthAttr   `json:"basic"`
+	JWT    looseAuthAttributes `json:"jwt"`
+	// The blocks of the kinds no request carries hold credentials too.
+	Digest   looseAuthAttributes `json:"digest"`
+	AWSv4    looseAuthAttributes `json:"awsv4"`
+	Hawk     looseAuthAttributes `json:"hawk"`
+	NTLM     looseAuthAttributes `json:"ntlm"`
+	OAuth1   looseAuthAttributes `json:"oauth1"`
+	EdgeGrid looseAuthAttributes `json:"edgegrid"`
+	ASAP     looseAuthAttributes `json:"asap"`
+}
+
+// looseAuthAttributes are the attributes of a block whose shape fails no
+// collection: a list of keys and values, as version 2.1 writes it, or an object,
+// as version 2.0 does. Anything else holds none.
+type looseAuthAttributes []postmanAuthAttr
+
+// UnmarshalJSON reads either shape and returns no error.
+func (a *looseAuthAttributes) UnmarshalJSON(data []byte) error {
+	var list []postmanAuthAttr
+	if json.Unmarshal(data, &list) == nil {
+		*a = list
+		return nil
+	}
+	var object map[string]json.RawMessage
+	if json.Unmarshal(data, &object) != nil {
+		return nil
+	}
+	for _, key := range slices.Sorted(maps.Keys(object)) {
+		*a = append(*a, postmanAuthAttr{Key: key, Value: object[key]})
+	}
+
+	return nil
+}
+
+// applies tells whether a block says how a request is sent. Postman inherits
+// over one without a type.
+func (a *postmanAuth) applies() bool {
+	return a != nil && strings.TrimSpace(a.Type) != ""
 }
 
 type postmanAuthAttr struct {
@@ -321,12 +363,14 @@ type postmanWalkContext struct {
 	ensureGroup     func(string) *codegen.Group
 	authSeen        map[string]struct{}
 	authSchemes     *[]codegen.AuthScheme
+	taken           credentials
 }
 
 func walkPostmanItem(item postmanItem, ctx postmanWalkContext) error {
 	currentAuth := ctx.inheritedAuth
 	currentScope := ctx.authScopeName
-	if item.Auth != nil {
+	markPostmanAuth(ctx.spec, item.Auth)
+	if item.Auth.applies() {
 		currentAuth = item.Auth
 		currentScope = codegen.LowerCamel(item.Name)
 		if currentScope == "" {
@@ -353,6 +397,7 @@ func walkPostmanItem(item postmanItem, ctx postmanWalkContext) error {
 				ensureGroup:     ctx.ensureGroup,
 				authSeen:        ctx.authSeen,
 				authSchemes:     ctx.authSchemes,
+				taken:           ctx.taken,
 			}); err != nil {
 				return err
 			}
@@ -364,7 +409,9 @@ func walkPostmanItem(item postmanItem, ctx postmanWalkContext) error {
 		return nil
 	}
 
-	request := buildPostmanRequest(item, currentAuth, currentEvents, ctx.spec)
+	markPostmanAuth(ctx.spec, item.Request.Auth)
+	request, found := buildPostmanRequest(item, currentAuth, currentEvents, ctx.spec)
+	ctx.taken.apply(ctx.spec, &request, found)
 	ctx.ensureGroup(ctx.groupName).Requests = append(ctx.ensureGroup(ctx.groupName).Requests, request)
 	if item.Request.Auth != nil {
 		scope := codegen.LowerCamel(item.Name)
@@ -376,7 +423,7 @@ func walkPostmanItem(item postmanItem, ctx postmanWalkContext) error {
 	return nil
 }
 
-func buildPostmanRequest(item postmanItem, inheritedAuth *postmanAuth, inheritedEvents []string, spec *codegen.Spec) codegen.Request {
+func buildPostmanRequest(item postmanItem, inheritedAuth *postmanAuth, inheritedEvents []string, spec *codegen.Spec) (codegen.Request, foundAuthorization) {
 	requestName := codegen.LowerCamel(item.Name)
 	if requestName == "" {
 		requestName = "request"
@@ -400,6 +447,9 @@ func buildPostmanRequest(item postmanItem, inheritedAuth *postmanAuth, inherited
 
 	for _, header := range item.Request.Header {
 		key := strings.TrimSpace(header.Key)
+		if header.Disabled && strings.EqualFold(key, authorizationHeader) {
+			markCredentials(spec, takenValue{value: header.Value})
+		}
 		if key == "" || header.Disabled {
 			continue
 		}
@@ -416,14 +466,14 @@ func buildPostmanRequest(item postmanItem, inheritedAuth *postmanAuth, inherited
 
 	left := addPostmanBody(&req, item.Request.Body)
 	auth := item.Request.Auth
-	if auth == nil {
+	if !auth.applies() {
 		auth = inheritedAuth
 	}
-	for _, part := range append(left, addPostmanAuth(&req, auth)...) {
+	for _, part := range left {
 		spec.Warnings = append(spec.Warnings, fmt.Sprintf("%s %s: the %s is not generated", req.Method, req.Path, part))
 	}
 
-	return req
+	return req, addPostmanAuth(&req, auth)
 }
 
 // addPostmanBody adds the body of a request and returns what it leaves out: the
@@ -678,59 +728,54 @@ func normalizePostmanAuth(key string, auth *postmanAuth) codegen.AuthScheme {
 	}
 }
 
-// addPostmanAuth adds the authorization of a request and returns what it leaves
-// out. Whatever stands there is a secret: only a variable is named, and any other
-// value is left out.
-func addPostmanAuth(request *codegen.Request, auth *postmanAuth) []string {
-	if auth == nil {
-		return nil
-	}
-
-	const authorization = "Authorization"
-	switch kind := strings.ToLower(strings.TrimSpace(auth.Type)); kind {
-	case "", "noauth":
-	case "bearer":
-		request.Headers = append(request.Headers, codegen.Header{
-			Name: authorization, Type: "string", Secret: true, Hint: "Bearer …",
-			Value: onlyVariable("Bearer ", findPostmanAuthValue(auth.Bearer, "token")),
-		})
-	case "basic":
-		request.Headers = append(request.Headers, codegen.Header{Name: authorization, Type: "string", Secret: true, Hint: "Basic …"})
-	case "apikey":
-		name := findPostmanAuthValue(auth.APIKey, "key")
-		if name == "" {
-			return []string{"apikey authorization without a name"}
+// addPostmanAuth applies the auth block of a request over its headers and query
+// parameters as Postman sends them, and returns the authorization. Without a
+// block the Authorization header of the request is the authorization.
+func addPostmanAuth(request *codegen.Request, auth *postmanAuth) foundAuthorization {
+	found := postmanAuthorization(auth)
+	if found.authorization == nil {
+		if found.unsupported != "" {
+			return found
 		}
-		value := onlyVariable("", findPostmanAuthValue(auth.APIKey, "value"))
-		if strings.EqualFold(findPostmanAuthValue(auth.APIKey, "in"), "query") {
-			request.Params = append(request.Params, codegen.Param{Name: name, In: "query", Type: "string", Value: value, Secret: true})
-			break
-		}
-		request.Headers = append(request.Headers, codegen.Header{Name: name, Type: "string", Value: value, Secret: true})
-	default:
-		return []string{kind + " authorization"}
+		return takeAuthorizationHeader(request)
 	}
+	found.taken = append(found.taken, clearPlaceOf(request, auth.Type, *found.authorization)...)
 
-	return nil
+	return found
 }
 
-// onlyVariable returns a secret with the word before it when it is one variable,
-// and no value otherwise.
-func onlyVariable(prefix string, secret string) codegen.Value {
-	if match := postmanReference.FindString(secret); match == "" || match != secret {
-		return codegen.Value{}
+// clearPlaceOf removes what Postman replaces with the authorization of a block:
+// for OAuth 2.0 the Authorization header and the access_token parameter, for any
+// other the header or the parameter it is sent in.
+func clearPlaceOf(request *codegen.Request, kind string, authorization codegen.Authorization) []takenValue {
+	if strings.EqualFold(strings.TrimSpace(kind), "oauth2") {
+		return append(dropHeaders(request, authorizationHeader), dropQuery(request, "access_token")...)
 	}
 
-	return codegen.Value{Text: prefix + secret, Origin: codegen.OriginVariable}
+	switch authorization.Kind {
+	case codegen.AuthorizationQuery:
+		return dropQuery(request, authorization.Name)
+	case codegen.AuthorizationBasic:
+		return dropHeaders(request, authorizationHeader)
+	default:
+		return dropHeaders(request, authorization.Name)
+	}
 }
 
 func findPostmanAuthValue(attrs []postmanAuthAttr, key string) string {
+	value, _ := lookupPostmanAuthValue(attrs, key)
+	return value
+}
+
+// lookupPostmanAuthValue returns the value of an attribute, and whether the
+// block has one: null is none.
+func lookupPostmanAuthValue(attrs []postmanAuthAttr, key string) (string, bool) {
 	for _, attr := range attrs {
-		if strings.EqualFold(strings.TrimSpace(attr.Key), key) {
-			return strings.TrimSpace(postmanAuthRawValue(attr.Value))
+		if hasKey(attr, key) && len(attr.Value) > 0 && string(attr.Value) != "null" {
+			return strings.TrimSpace(postmanAuthRawValue(attr.Value)), true
 		}
 	}
-	return ""
+	return "", false
 }
 
 func postmanAuthRawValue(raw json.RawMessage) string {

@@ -40,14 +40,20 @@ type scenarioTemplateData struct {
 }
 
 type allScenarioTemplateData struct {
-	Package    string
-	ObjectName string
-	Scenario   string
+	Package     string
+	CasesImport string
+	ObjectName  string
+	Scenario    string
 }
 
 type authActionsTemplateData struct {
 	Package string
 	Schemes []codegen.AuthScheme
+	// Values are the values the object reads, and Authorize the value that gives
+	// them to a virtual user, empty for the placeholder.
+	Values    []string
+	Authorize string
+	Signs     bool
 }
 
 // maxColumns is the longest line the scalafmt of the project template leaves in
@@ -131,22 +137,34 @@ type requestCode struct {
 	calls      []pendingCall
 	body       fragments
 	bodyFile   string
+	// attributes are the values of the session the authorization sends.
+	attributes []string
 }
 
 // pendingCall is a call whose arguments have variables without a settled name.
 type pendingCall func() expression
 
+// projectCode is what the requests of a project are built with.
+type projectCode struct {
+	basePath   string
+	collection collection
+	plan       authorizationPlan
+}
+
 // buildRequest reads the parts of a request into variables and calls.
-func buildRequest(spec *codegen.Spec, request codegen.Request, name string, variables *groupVariables, collection collection) *requestCode {
+func (p projectCode) buildRequest(request codegen.Request, name string, variables *groupVariables) *requestCode {
 	request.Path = strings.ReplaceAll(request.Path, "#", "%23")
 	result := &requestCode{
 		name:       name,
 		label:      requestLabel(request),
 		variables:  variables,
-		collection: collection,
+		collection: p.collection,
+	}
+	if request.Authorization != nil {
+		result.attributes = p.plan.attributes(*request.Authorization)
 	}
 
-	address := result.address(joinURLPath(spec.BasePath, request.Path), request.Params)
+	address := result.address(joinURLPath(p.basePath, request.Path), request.Params)
 	result.addMethod(request.Method, address)
 	result.addParams(request)
 	result.addBody(request)
@@ -204,6 +222,11 @@ func (r *requestCode) addParams(request codegen.Request) {
 		}
 	}
 
+	inQuery := request.Authorization != nil && request.Authorization.Kind == codegen.AuthorizationQuery
+	if inQuery {
+		r.addAuthorization(*request.Authorization)
+	}
+
 	hasContentType := false
 	for _, header := range request.Headers {
 		hasContentType = hasContentType || strings.EqualFold(header.Name, "Content-Type")
@@ -211,6 +234,9 @@ func (r *requestCode) addParams(request codegen.Request) {
 	}
 	if !hasContentType && request.MediaType != "" && request.Body != nil {
 		r.add("header", textOf("Content-Type"), r.literalText("header", "Content-Type", request.MediaType))
+	}
+	if request.Authorization != nil && !inQuery {
+		r.addAuthorization(*request.Authorization)
 	}
 	if len(cookies) > 0 {
 		r.add("header", textOf("Cookie"), cookies)
@@ -340,7 +366,7 @@ func (r *requestCode) textIn(p part, value codegen.Value) fragments {
 	}
 
 	around := strings.ToLower(strings.TrimSpace(referencePattern.ReplaceAllString(value.Text, "")))
-	if _, known := authorizationSchemes[around]; !known && (p.secret || isSecretName(p.key)) {
+	if _, known := authorizationSchemes[around]; !known && (p.secret || codegen.IsSecretName(p.key)) {
 		p.secret, p.value = true, codegen.Value{}
 		return fragments{{variable: r.variables.use(r.name, p)}}
 	}
@@ -417,6 +443,9 @@ func (r *requestCode) constant(p part, name string, text string) *variable {
 
 // reference returns the variable of a collection called name, used in p.
 func (r *requestCode) reference(p part, name string) *variable {
+	if setting, found := r.collection.settings[name]; found {
+		return &variable{name: setting}
+	}
 	p.name, p.key, p.typ, p.format = codegen.LowerCamel(name), name, typeString, ""
 	p.value, p.secret = r.collection.resolve(name)
 	p.hint = ""

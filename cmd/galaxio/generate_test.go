@@ -36,11 +36,34 @@ func mustGenerate(t *testing.T, args ...string) string {
 	t.Helper()
 
 	code, stdout, stderr := runCLI(append([]string{"generate"}, args...)...)
-	if code != exitOK || stderr != "" {
-		t.Fatalf("generate %q exited %d and reported %q, want %d and nothing", args, code, stderr, exitOK)
+	if code != exitOK || stderr != "" && stderr != sampleSettingsWarning {
+		t.Fatalf("generate %q exited %d and reported %q, want %d and at most the settings of the sample collection", args, code, stderr, exitOK)
 	}
 
 	return stdout
+}
+
+// mustGenerateReporting is mustGenerate for a run that reports want on stderr.
+func mustGenerateReporting(t *testing.T, want string, args ...string) string {
+	t.Helper()
+
+	code, stdout, stderr := runCLI(append([]string{"generate"}, args...)...)
+	if code != exitOK || stderr != want {
+		t.Fatalf("generate %q exited %d and reported %q, want %d and %q", args, code, stderr, exitOK, want)
+	}
+
+	return stdout
+}
+
+// editedReport is what generate says when it runs again with suffix over the
+// input of name after an edit of the first file of the project, which for the
+// collection is AuthActions.
+func editedReport(name string) string {
+	if name != "postman" {
+		return ""
+	}
+
+	return sampleSettingsWarning + "warning: AuthActions.scala is kept and has no authorize: take it from AuthActions.scala.generated\n"
 }
 
 // assertSameProject compares two results of renderedProject and names every
@@ -132,9 +155,9 @@ func TestGenerateInitReportsTheOptionsItWasGiven(t *testing.T) {
 		"--if-exists", "merge", "--init", "--registry", "local:"+registryRoot, "-o", "json")
 
 	want := fmt.Sprintf(`{"template":"scala-sbt","source":%q,"destination":%q,"package":"org.example",`+
-		`"ifExists":"merge","init":true,"actions":3,"scenarios":2,"bodyFiles":1,`+
+		`"ifExists":"merge",%s"init":true,"actions":3,"scenarios":2,"bodyFiles":1,`+
 		`"filesWritten":%d,"filesSkipped":0,"filesConflicted":0,"filesOverwritten":0}`+"\n",
-		postmanInput, destination, len(renderedProject(t, destination)))
+		postmanInput, destination, sampleWarnings, len(renderedProject(t, destination)))
 	if stdout != want {
 		t.Errorf("stdout = %q, want %q", stdout, want)
 	}
@@ -309,7 +332,7 @@ func TestGenerateAgainWithSuffixCopiesOnlyTheEditedFile(t *testing.T) {
 			files := len(want)
 			want[edited+".generated"] = generated
 
-			stdout := mustGenerate(t, args...)
+			stdout := mustGenerateReporting(t, editedReport(tt.name), args...)
 
 			assertCounts(t, stdout, 1, files-1, 0)
 			assertSameProject(t, renderedProject(t, destination), want)
@@ -327,10 +350,10 @@ func TestGenerateAgainWithSuffixLeavesAMatchingCopyUntouched(t *testing.T) {
 			mustGenerate(t, args...)
 			files := len(renderedProject(t, destination))
 			editOneFile(t, destination, "edited\n")
-			mustGenerate(t, args...)
+			mustGenerateReporting(t, editedReport(tt.name), args...)
 			second := renderedProject(t, destination)
 
-			stdout := mustGenerate(t, args...)
+			stdout := mustGenerateReporting(t, editedReport(tt.name), args...)
 
 			assertCounts(t, stdout, 0, files, 0)
 			assertSameProject(t, renderedProject(t, destination), second)

@@ -10,10 +10,6 @@ object OrdersFeeder {
       // POST /api/v1/orders, header "X-Trace-Id": value from the collection
       "traceId" -> "trace-123",
 
-      // TODO POST /api/v1/orders, header "X-API-Key": a secret, put your own
-      // GET /api/v1/orders/{orderId}, header "X-API-Key"
-      // "apiKey" -> "",
-
       // TODO POST /api/v1/orders, body "sku": the specification has no value
       // "sku" -> "",
 

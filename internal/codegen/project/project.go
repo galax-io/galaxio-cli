@@ -3,6 +3,7 @@
 package project
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -110,6 +111,17 @@ func Write(ctx context.Context, spec *codegen.Spec, opts Options) (Summary, erro
 		template = rendered
 		warnings = append(warnings, scaffold.missingInputs(inputs, output)...)
 	}
+	warnings = append(warnings, addSettings(template, output.Settings)...)
+	stale, err := staleAuthActions(output, opts)
+	if err != nil {
+		return Summary{}, fmt.Errorf("write generated files: %w", err)
+	}
+	warnings = append(warnings, stale...)
+	stale, err = staleConfiguration(template, output, opts)
+	if err != nil {
+		return Summary{}, fmt.Errorf("write generated files: %w", err)
+	}
+	warnings = append(warnings, stale...)
 
 	files := layOut(template, output.Files, opts.Scaffold)
 	held, err := holdAllScenario(files, output, opts)
@@ -166,6 +178,120 @@ func (s *Scaffold) missingInputs(declared []string, output renderer.Output) []st
 
 	return []string{fmt.Sprintf("template %s has no inputs %s: its simulations do not run the generated %s",
 		s.Template, strings.Join(missing, ", "), output.Scenario)}
+}
+
+const (
+	// configurationFile is where a template keeps the settings of a run.
+	configurationFile = "src/test/resources/simulation.conf"
+	// authorizeDeclaration is what a scenario needs AuthActions to declare.
+	authorizeDeclaration = "val authorize"
+)
+
+// addSettings adds the settings of the authorization to the configuration of
+// the template, each read from the environment. Without a configuration to add
+// them to it returns the warning that names them.
+func addSettings(template []file, settings []string) []string {
+	if len(settings) == 0 {
+		return nil
+	}
+
+	lines := settingLines(settings)
+	index := slices.IndexFunc(template, func(candidate file) bool { return candidate.path == configurationFile })
+	if index < 0 {
+		return []string{"the authorization needs gatling-picatinny and these lines in simulation.conf: " + strings.Join(lines, "; ")}
+	}
+	kept := slices.Clip(bytes.TrimRight(template[index].content, "\n"))
+	template[index].content = fmt.Appendf(kept, "\n\n%s\n", strings.Join(lines, "\n"))
+
+	return nil
+}
+
+// settingLines returns the lines of simulation.conf that give the settings their
+// values, and the one that keeps the values out of the log of a run: picatinny
+// masks only the names it knows.
+func settingLines(settings []string) []string {
+	lines := make([]string, 0, len(settings)+1)
+	names := make([]string, 0, len(settings))
+	for _, setting := range settings {
+		lines = append(lines, setting+" = ${?"+codegen.EnvName(setting)+"}")
+		names = append(names, strconv.Quote(setting))
+	}
+	const masked = "picatinny.redaction.additionalSensitiveKeys"
+
+	return append(lines, masked+" = ${?"+masked+"} ["+strings.Join(names, ", ")+"]")
+}
+
+// staleConfiguration warns when the simulation.conf on disk stays and lacks a
+// line of the settings, so that a run would miss a value or log one.
+func staleConfiguration(template []file, output renderer.Output, opts Options) ([]string, error) {
+	kept := opts.IfExists == codegen.IfExistsSuffix || opts.IfExists == codegen.IfExistsSkip
+	templated := slices.ContainsFunc(template, func(candidate file) bool { return candidate.path == configurationFile })
+	if len(output.Settings) == 0 || !kept || !templated {
+		return nil, nil
+	}
+
+	existing, err := os.ReadFile(filepath.Join(opts.Destination, configurationFile))
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	lines := settingLines(output.Settings)
+	active := uncommented(string(existing))
+	missing := slices.DeleteFunc(slices.Clone(lines), func(line string) bool { return strings.Contains(active, line) })
+	if len(missing) == 0 {
+		return nil, nil
+	}
+
+	name := path.Base(configurationFile)
+	remedy := "add " + strings.Join(missing, "; ")
+	if opts.IfExists == codegen.IfExistsSuffix {
+		remedy = "take them from " + path.Base(codegen.GeneratedSiblingPath(configurationFile))
+	}
+
+	return []string{fmt.Sprintf("%s is kept and lacks settings of the authorization: %s", name, remedy)}, nil
+}
+
+// uncommented returns the lines of a configuration that are no comment.
+func uncommented(configuration string) string {
+	lines := slices.DeleteFunc(strings.Split(configuration, "\n"), func(line string) bool {
+		start := strings.TrimSpace(line)
+		return strings.HasPrefix(start, "#") || strings.HasPrefix(start, "//")
+	})
+
+	return strings.Join(lines, "\n")
+}
+
+// staleAuthActions warns when the AuthActions on disk stays and declares no
+// authorize for the scenarios, as one an earlier galaxio generated.
+func staleAuthActions(output renderer.Output, opts Options) ([]string, error) {
+	if len(output.Settings) == 0 || opts.IfExists != codegen.IfExistsSuffix && opts.IfExists != codegen.IfExistsSkip {
+		return nil, nil
+	}
+	index := slices.IndexFunc(output.Files, func(generated renderer.OutputFile) bool { return generated.Path == renderer.AuthActionsPath })
+	if index < 0 {
+		return nil, nil
+	}
+
+	existing, err := os.ReadFile(filepath.Join(opts.Destination, opts.Scaffold.place(output.Files[index])))
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	if strings.Contains(string(existing), authorizeDeclaration) {
+		return nil, nil
+	}
+
+	name := path.Base(renderer.AuthActionsPath)
+	remedy := "generate it with --if-exists " + codegen.IfExistsSuffix
+	if opts.IfExists == codegen.IfExistsSuffix {
+		remedy = "take it from " + path.Base(codegen.GeneratedSiblingPath(renderer.AuthActionsPath))
+	}
+
+	return []string{fmt.Sprintf("%s is kept and has no authorize: %s", name, remedy)}, nil
 }
 
 // chainDeclaration is what the scenario of all groups needs a scenario of a

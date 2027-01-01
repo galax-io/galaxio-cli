@@ -28,6 +28,9 @@ const (
 	KindSupport
 )
 
+// AuthActionsPath is the path of the file of the authorization.
+const AuthActionsPath = "cases/" + authObject + "Actions.scala"
+
 // OutputFile describes one generated file.
 type OutputFile struct {
 	Path    string
@@ -45,6 +48,9 @@ type Output struct {
 	Requests int
 	// Warnings name the parts of the specification that are not in Files.
 	Warnings []string
+	// Settings are the settings the run has to give the project, in the order of
+	// their first use.
+	Settings []string
 }
 
 // RenderOptions configures the generated source layout.
@@ -78,11 +84,12 @@ func (r *Renderer) Render(spec *codegen.Spec, opts RenderOptions) (Output, error
 
 	described := *spec
 	described.Groups = slices.DeleteFunc(slices.Clone(spec.Groups), func(group codegen.Group) bool { return len(group.Requests) == 0 })
-	groups := buildGroups(&described, opts.Scaffold)
+	plan := planAuthorization(described.Groups)
+	groups := buildGroups(&described, opts.Scaffold, plan)
 
-	output := Output{Warnings: slices.Clone(spec.Warnings)}
+	output := Output{Warnings: slices.Clone(spec.Warnings), Settings: plan.settings}
 	for _, group := range groups {
-		files, err := r.renderGroup(group, opts)
+		files, err := r.renderGroup(group, opts, plan)
 		if err != nil {
 			return Output{}, err
 		}
@@ -97,18 +104,17 @@ func (r *Renderer) Render(spec *codegen.Spec, opts RenderOptions) (Output, error
 		output.Scenario = groups[0].object + "Scenario"
 	default:
 		output.Scenario = allObject + "Scenario"
-		file, err := r.renderAllScenario(groups, opts)
+		file, err := r.renderAllScenario(groups, opts, plan)
 		if err != nil {
 			return Output{}, err
 		}
 		output.Files = append(output.Files, file)
 	}
 
-	if len(spec.AuthSchemes) > 0 {
-		file, err := r.renderFile(KindActions, path.Join("cases", authObject+"Actions.scala"), "auth_actions.scala.tmpl", authActionsTemplateData{
-			Package: opts.Package + ".cases",
-			Schemes: spec.AuthSchemes,
-		})
+	if len(spec.AuthSchemes) > 0 || !plan.empty() {
+		data := plan.authActions()
+		data.Package, data.Schemes = opts.Package+".cases", spec.AuthSchemes
+		file, err := r.renderFile(KindActions, AuthActionsPath, "auth_actions.scala.tmpl", data)
 		if err != nil {
 			return Output{}, err
 		}
@@ -130,16 +136,18 @@ type groupCode struct {
 
 // buildGroups reads the groups of a specification into code whose variables have
 // their final names.
-func buildGroups(spec *codegen.Spec, scaffold bool) []groupCode {
+func buildGroups(spec *codegen.Spec, scaffold bool, plan authorizationPlan) []groupCode {
 	names := nameProject(spec, scaffold)
-	collection := collectVariables(spec)
+	project := projectCode{basePath: spec.BasePath, collection: collectVariables(spec), plan: plan}
+	project.collection.settings = plan.standingFor(spec.CredentialVariables)
+	reserved := plan.reserved()
 
 	groups := make([]groupCode, 0, len(spec.Groups))
 	variables := make([]*groupVariables, 0, len(spec.Groups))
 	for i, group := range spec.Groups {
-		current := groupCode{groupNames: names[i], variables: newGroupVariables()}
+		current := groupCode{groupNames: names[i], variables: newGroupVariables(reserved)}
 		for j, request := range group.Requests {
-			current.requests = append(current.requests, buildRequest(spec, request, names[i].requests[j], current.variables, collection))
+			current.requests = append(current.requests, project.buildRequest(request, names[i].requests[j], current.variables))
 			current.comments = append(current.comments, request.Comments)
 		}
 		groups = append(groups, current)
@@ -150,7 +158,7 @@ func buildGroups(spec *codegen.Spec, scaffold bool) []groupCode {
 	return groups
 }
 
-func (r *Renderer) renderGroup(group groupCode, opts RenderOptions) ([]OutputFile, error) {
+func (r *Renderer) renderGroup(group groupCode, opts RenderOptions, plan authorizationPlan) ([]OutputFile, error) {
 	var files []OutputFile
 	add := func(kind Kind, name string, template string, data any) error {
 		file, err := r.renderFile(kind, name, template, data)
@@ -195,7 +203,8 @@ func (r *Renderer) renderGroup(group groupCode, opts RenderOptions) ([]OutputFil
 		})
 	}
 	scenario.Chain = formatChain("chain: ChainBuilder", steps[0], steps[1:]...)
-	scenario.Scenario = formatChain("scn: ScenarioBuilder", call("scenario", plain(scalaString(group.object+" Scenario"))), call("exec", plain("chain")))
+	scenario.Scenario = formatChain("scn: ScenarioBuilder", call("scenario", plain(scalaString(group.object+" Scenario"))),
+		append(plan.steps(), call("exec", plain("chain")))...)
 
 	if err := add(KindActions, path.Join("cases", actions.ObjectName+".scala"), "actions.scala.tmpl", actions); err != nil {
 		return nil, err
@@ -208,18 +217,20 @@ func (r *Renderer) renderGroup(group groupCode, opts RenderOptions) ([]OutputFil
 }
 
 // renderAllScenario returns the scenario that runs the groups one after another.
-func (r *Renderer) renderAllScenario(groups []groupCode, opts RenderOptions) (OutputFile, error) {
+func (r *Renderer) renderAllScenario(groups []groupCode, opts RenderOptions, plan authorizationPlan) (OutputFile, error) {
 	name := allObject + "Scenario"
-	steps := make([]expression, 0, len(groups))
+	data := allScenarioTemplateData{Package: opts.Package + ".scenarios", ObjectName: name}
+	if !plan.empty() {
+		data.CasesImport = opts.Package + ".cases._"
+	}
+	steps := plan.steps()
 	for _, group := range groups {
 		steps = append(steps, call("exec", plain("new "+group.object+"Scenario().chain")))
 	}
 
-	return r.renderFile(KindSupport, path.Join("scenarios", name+".scala"), "all_scenario.scala.tmpl", allScenarioTemplateData{
-		Package:    opts.Package + ".scenarios",
-		ObjectName: name,
-		Scenario:   formatChain("scn: ScenarioBuilder", call("scenario", plain(scalaString(allObject+" Scenario"))), steps...),
-	})
+	data.Scenario = formatChain("scn: ScenarioBuilder", call("scenario", plain(scalaString(allObject+" Scenario"))), steps...)
+
+	return r.renderFile(KindSupport, path.Join("scenarios", name+".scala"), "all_scenario.scala.tmpl", data)
 }
 
 // renderFile returns a file made of one of the templates of scala-sbt.

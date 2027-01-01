@@ -22,6 +22,14 @@ const (
 	postmanInput = "../../internal/codegen/testdata/sample-collection.json"
 )
 
+// sampleSettingsWarning is what a run without a configuration to write to says
+// about the authorization of postmanInput.
+var sampleSettingsWarning = settingsWarning("apiKey = ${?API_KEY}", "accessToken = ${?ACCESS_TOKEN}")
+
+// sampleWarnings is sampleSettingsWarning as the field of -o json.
+var sampleWarnings = fmt.Sprintf(`"warnings":[%q],`,
+	strings.TrimSuffix(strings.TrimPrefix(sampleSettingsWarning, "warning: "), "\n"))
+
 var errNetworkRefused = errors.New("the test allows no network")
 
 // refusingTransport fails every request and counts them.
@@ -90,6 +98,7 @@ type formatCase struct {
 	args   []string
 	text   string
 	json   string
+	stderr string
 	result bool
 }
 
@@ -105,6 +114,9 @@ func formatCases(t *testing.T) []formatCase {
 	registry, pack := "local:"+registryRoot, "local:"+packRoot
 	pendingRegistryRoot, pendingPackRoot := writeTemplateCatalogFixture(t)
 	project := t.TempDir()
+	postman := generateCase(t, "postman", postmanInput, "", 3, 2, 1, 8)
+	postman.stderr = sampleSettingsWarning
+	postman.json = strings.Replace(postman.json, `"init":`, sampleWarnings+`"init":`, 1)
 
 	return []formatCase{
 		{
@@ -151,7 +163,7 @@ func formatCases(t *testing.T) []formatCase {
 		},
 		generateCase(t, "swagger", swaggerInput, "", 4, 3, 1, 12),
 		generateCase(t, "har", harInput, `"includeStatic":false,`, 1, 1, 0, 2),
-		generateCase(t, "postman", postmanInput, "", 3, 2, 1, 9),
+		postman,
 	}
 }
 
@@ -198,7 +210,7 @@ func TestFormatCommandsPrintTheFormatAsked(t *testing.T) {
 		t.Run(mode.name, func(t *testing.T) {
 			isolateCLI(t)
 			for _, c := range formatCases(t) {
-				t.Run(c.name, invocation{args: append(c.args, mode.flags...), stdout: mode.want(c)}.check)
+				t.Run(c.name, invocation{args: append(c.args, mode.flags...), stdout: mode.want(c), stderr: c.stderr}.check)
 			}
 		})
 	}
@@ -209,7 +221,7 @@ func TestQuietSilencesStatusText(t *testing.T) {
 
 	for _, c := range formatCases(t) {
 		if !c.result {
-			t.Run(c.name, invocation{args: append(c.args, "--quiet")}.check)
+			t.Run(c.name, invocation{args: append(c.args, "--quiet"), stderr: c.stderr}.check)
 		}
 	}
 
@@ -221,7 +233,7 @@ func TestQuietKeepsResultText(t *testing.T) {
 
 	for _, c := range formatCases(t) {
 		if c.result {
-			t.Run(c.name, invocation{args: append(c.args, "--quiet"), stdout: c.text}.check)
+			t.Run(c.name, invocation{args: append(c.args, "--quiet"), stdout: c.text, stderr: c.stderr}.check)
 		}
 	}
 
@@ -241,7 +253,7 @@ func TestQuietKeepsJSON(t *testing.T) {
 	isolateCLI(t)
 
 	for _, c := range formatCases(t) {
-		t.Run(c.name, invocation{args: append(c.args, "--quiet", "-o", "json"), stdout: c.json}.check)
+		t.Run(c.name, invocation{args: append(c.args, "--quiet", "-o", "json"), stdout: c.json, stderr: c.stderr}.check)
 	}
 }
 

@@ -1,0 +1,310 @@
+{
+ "info": {
+  "name": "Authorizations",
+  "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+ },
+ "auth": {
+  "type": "bearer",
+  "bearer": [
+   {
+    "key": "token",
+    "value": "{{access_token}}",
+    "type": "string"
+   }
+  ]
+ },
+ "variable": [
+  {
+   "key": "baseUrl",
+   "value": "http://localhost"
+  }
+ ],
+ "item": [
+  {
+   "name": "orders",
+   "item": [
+    {
+     "name": "list",
+     "request": {
+      "method": "GET",
+      "header": [
+       {
+        "key": "Authorization",
+        "value": "Token abc"
+       }
+      ],
+      "url": "{{baseUrl}}/orders?token=page-1",
+      "auth": {
+       "type": "noauth"
+      }
+     }
+    },
+    {
+     "name": "inherited",
+     "request": {
+      "method": "GET",
+      "header": [],
+      "url": "{{baseUrl}}/orders/all"
+     }
+    },
+    {
+     "name": "create",
+     "request": {
+      "method": "POST",
+      "header": [],
+      "url": "{{baseUrl}}/orders",
+      "auth": {
+       "type": "basic",
+       "basic": [
+        {
+         "key": "username",
+         "value": "anna",
+         "type": "string"
+        },
+        {
+         "key": "password",
+         "value": "pass",
+         "type": "string"
+        }
+       ]
+      },
+      "body": {
+       "mode": "raw",
+       "raw": "{\"granted\": \"{{access_token}}\"}",
+       "options": {
+        "raw": {
+         "language": "json"
+        }
+       }
+      }
+     }
+    },
+    {
+     "name": "by key",
+     "request": {
+      "method": "GET",
+      "header": [
+       {
+        "key": "Cookie",
+        "value": "theme=dark"
+       }
+      ],
+      "url": "{{baseUrl}}/orders/key",
+      "auth": {
+       "type": "apikey",
+       "apikey": [
+        {
+         "key": "key",
+         "value": "X-Key",
+         "type": "string"
+        },
+        {
+         "key": "value",
+         "value": "{{jwt}}",
+         "type": "string"
+        }
+       ]
+      }
+     }
+    },
+    {
+     "name": "by query key",
+     "request": {
+      "method": "GET",
+      "header": [],
+      "url": "{{baseUrl}}/orders/query?page=2",
+      "auth": {
+       "type": "apikey",
+       "apikey": [
+        {
+         "key": "key",
+         "value": "api_key",
+         "type": "string"
+        },
+        {
+         "key": "value",
+         "value": "literal",
+         "type": "string"
+        },
+        {
+         "key": "in",
+         "value": "query",
+         "type": "string"
+        }
+       ]
+      }
+     }
+    }
+   ]
+  },
+  {
+   "name": "admin",
+   "item": [
+    {
+     "name": "signed",
+     "request": {
+      "method": "GET",
+      "header": [],
+      "url": "{{baseUrl}}/admin/signed",
+      "auth": {
+       "type": "jwt",
+       "jwt": [
+        {
+         "key": "algorithm",
+         "value": "HS256",
+         "type": "string"
+        },
+        {
+         "key": "secret",
+         "value": "{{exec}}",
+         "type": "string"
+        },
+        {
+         "key": "payload",
+         "value": "{\"sub\": \"{{userId}}\"}",
+         "type": "string"
+        }
+       ]
+      }
+     }
+    },
+    {
+     "name": "signed again",
+     "request": {
+      "method": "GET",
+      "header": [],
+      "url": "{{baseUrl}}/admin/again",
+      "auth": {
+       "type": "jwt",
+       "jwt": [
+        {
+         "key": "algorithm",
+         "value": "HS256",
+         "type": "string"
+        },
+        {
+         "key": "secret",
+         "value": "{{exec}}",
+         "type": "string"
+        },
+        {
+         "key": "payload",
+         "value": "{\"sub\": \"{{userId}}\"}",
+         "type": "string"
+        }
+       ]
+      }
+     }
+    },
+    {
+     "name": "rsa",
+     "request": {
+      "method": "GET",
+      "header": [],
+      "url": "{{baseUrl}}/admin/rsa",
+      "auth": {
+       "type": "jwt",
+       "jwt": [
+        {
+         "key": "algorithm",
+         "value": "RS256",
+         "type": "string"
+        },
+        {
+         "key": "privateKey",
+         "value": "{{key}}",
+         "type": "string"
+        },
+        {
+         "key": "payload",
+         "value": "{\"sub\": \"1\"}",
+         "type": "string"
+        },
+        {
+         "key": "header",
+         "value": "{\"kid\": \"one\"}",
+         "type": "string"
+        },
+        {
+         "key": "addTokenTo",
+         "value": "queryParam",
+         "type": "string"
+        }
+       ]
+      }
+     }
+    },
+    {
+     "name": "ec",
+     "request": {
+      "method": "GET",
+      "header": [],
+      "url": "{{baseUrl}}/admin/ec",
+      "auth": {
+       "type": "jwt",
+       "jwt": [
+        {
+         "key": "algorithm",
+         "value": "ES256",
+         "type": "string"
+        },
+        {
+         "key": "privateKey",
+         "value": "{{key}}",
+         "type": "string"
+        }
+       ]
+      }
+     }
+    },
+    {
+     "name": "typed",
+     "request": {
+      "method": "GET",
+      "header": [],
+      "url": "{{baseUrl}}/admin/typed",
+      "auth": {
+       "type": "bearer",
+       "bearer": [
+        {
+         "key": "token",
+         "value": "{{type}}",
+         "type": "string"
+        }
+       ]
+      }
+     }
+    },
+    {
+     "name": "reserved",
+     "request": {
+      "method": "GET",
+      "header": [],
+      "url": "{{baseUrl}}/admin/reserved",
+      "auth": {
+       "type": "bearer",
+       "bearer": [
+        {
+         "key": "token",
+         "value": "{{exec}}",
+         "type": "string"
+        }
+       ]
+      }
+     }
+    },
+    {
+     "name": "open",
+     "request": {
+      "method": "GET",
+      "header": [],
+      "url": "{{baseUrl}}/admin/open",
+      "auth": {
+       "type": "noauth"
+      }
+     }
+    }
+   ]
+  }
+ ]
+}

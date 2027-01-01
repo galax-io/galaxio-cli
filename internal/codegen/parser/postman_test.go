@@ -185,12 +185,13 @@ func TestPostmanParserParseLeavesOutWhatIsTurnedOff(t *testing.T) {
 	if !reflect.DeepEqual(request.Params, wantParams) {
 		t.Errorf("parameters = %+v, want %+v", request.Params, wantParams)
 	}
-	wantHeaders := []codegen.Header{
-		{Name: "X-Trace", Type: "string", Value: collected("trace-{{traceId}}")},
-		{Name: "Authorization", Type: "string", Value: collected("Bearer {{jwt}}"), Secret: true, Hint: "Bearer …"},
-	}
+	wantHeaders := []codegen.Header{{Name: "X-Trace", Type: "string", Value: collected("trace-{{traceId}}")}}
 	if !reflect.DeepEqual(request.Headers, wantHeaders) {
 		t.Errorf("headers = %+v, want %+v", request.Headers, wantHeaders)
+	}
+	want := &codegen.Authorization{Kind: codegen.AuthorizationHeader, Name: "Authorization", Prefix: "Bearer ", Settings: []string{"jwt"}}
+	if !reflect.DeepEqual(request.Authorization, want) {
+		t.Errorf("authorization = %+v, want %+v", request.Authorization, want)
 	}
 }
 
@@ -274,21 +275,24 @@ func TestPostmanParserParseReadsTheAuthorization(t *testing.T) {
 	shop := findGroup(t, spec, "shop")
 
 	basic := findRequest(t, shop, "withBasic")
-	if want := []codegen.Header{{Name: "Authorization", Type: "string", Secret: true, Hint: "Basic …"}}; !reflect.DeepEqual(basic.Headers, want) {
-		t.Errorf("basic = %+v, want %+v", basic.Headers, want)
+	wantBasic := &codegen.Authorization{Kind: codegen.AuthorizationBasic, Settings: []string{"basicUsername", "basicPassword"}}
+	if !reflect.DeepEqual(basic.Authorization, wantBasic) || len(basic.Headers) != 0 {
+		t.Errorf("basic = %+v and %+v, want %+v and no header", basic.Authorization, basic.Headers, wantBasic)
 	}
 	key := findRequest(t, shop, "withKey")
-	wantKey := []codegen.Param{
+	wantCookies := []codegen.Param{
 		{Name: "sid", In: "cookie", Type: "string", Secret: true},
 		{Name: "theme", In: "cookie", Type: "string", Secret: true},
-		{Name: "X-Custom", In: "query", Type: "string", Secret: true},
 	}
-	if !reflect.DeepEqual(key.Params, wantKey) || len(key.Headers) != 0 {
-		t.Errorf("api key = %+v and %+v, want %+v and no header", key.Params, key.Headers, wantKey)
+	if !reflect.DeepEqual(key.Params, wantCookies) || len(key.Headers) != 0 {
+		t.Errorf("api key = %+v and %+v, want %+v and no header", key.Params, key.Headers, wantCookies)
+	}
+	if want := codegen.AuthorizationQuery; key.Authorization == nil || key.Authorization.Kind != want || key.Authorization.Name != "X-Custom" {
+		t.Errorf("api key = %+v, want the query parameter X-Custom", key.Authorization)
 	}
 	for _, name := range []string{"open", "withDigest"} {
-		if request := findRequest(t, shop, name); len(request.Headers) != 0 {
-			t.Errorf("headers of %s = %+v, want none", name, request.Headers)
+		if request := findRequest(t, shop, name); len(request.Headers) != 0 || request.Authorization != nil {
+			t.Errorf("headers of %s = %+v and %+v, want none", name, request.Headers, request.Authorization)
 		}
 	}
 }

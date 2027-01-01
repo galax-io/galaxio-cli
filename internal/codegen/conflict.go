@@ -98,7 +98,7 @@ func WriteFileWithStrategy(targetPath string, content []byte, mode os.FileMode, 
 // WriteSibling writes content to the copy of targetPath and leaves targetPath as
 // it is. A copy that already holds content is skipped.
 func WriteSibling(targetPath string, content []byte, mode os.FileMode) (ConflictResult, error) {
-	generatedPath := generatedSiblingPath(targetPath)
+	generatedPath := GeneratedSiblingPath(targetPath)
 	if sibling, err := os.ReadFile(generatedPath); err == nil && bytes.Equal(sibling, content) {
 		return ConflictResult{Path: targetPath, WrittenPath: targetPath, Status: ConflictStatusSkipped}, nil
 	}
@@ -112,9 +112,9 @@ func WriteSibling(targetPath string, content []byte, mode os.FileMode) (Conflict
 	return ConflictResult{Path: targetPath, WrittenPath: generatedPath, Status: ConflictStatusWritten}, nil
 }
 
-// generatedSiblingPath returns the path of the copy of a file. The copy of a
+// GeneratedSiblingPath returns the path of the copy of a file. The copy of a
 // Scala file is no Scala file: the project would have the same class twice.
-func generatedSiblingPath(targetPath string) string {
+func GeneratedSiblingPath(targetPath string) string {
 	ext := filepath.Ext(targetPath)
 	base := strings.TrimSuffix(targetPath, ext)
 	if ext == "" || ext == ".scala" {

@@ -25,12 +25,12 @@ func TestGeneratePostmanWritesFilesAndPrintsSummary(t *testing.T) {
 	if code != exitOK {
 		t.Fatalf("expected exit code %d, got %d, stderr %q", exitOK, code, stderr)
 	}
-	if stderr != "" {
-		t.Fatalf("expected empty stderr, got %q", stderr)
+	if stderr != sampleSettingsWarning {
+		t.Fatalf("expected stderr %q, got %q", sampleSettingsWarning, stderr)
 	}
 	for _, want := range []string{
 		"Generated 3 action files, 2 scenario files, 1 body files",
-		"Files written: 9, skipped: 0, conflicts: 0, overwritten: 0",
+		"Files written: 8, skipped: 0, conflicts: 0, overwritten: 0",
 	} {
 		if !strings.Contains(stdout, want) {
 			t.Fatalf("expected summary output to contain %q, got %q", want, stdout)
@@ -94,8 +94,8 @@ func TestGeneratePostmanSupportsJSONOutput(t *testing.T) {
 	if code != exitOK {
 		t.Fatalf("expected exit code %d, got %d, stderr %q", exitOK, code, stderr)
 	}
-	if stderr != "" {
-		t.Fatalf("expected empty stderr, got %q", stderr)
+	if stderr != sampleSettingsWarning {
+		t.Fatalf("expected stderr %q, got %q", sampleSettingsWarning, stderr)
 	}
 
 	var result generateOutput
@@ -108,8 +108,8 @@ func TestGeneratePostmanSupportsJSONOutput(t *testing.T) {
 	if result.Actions != 3 || result.Scenarios != 2 || result.BodyFiles != 1 {
 		t.Fatalf("unexpected counts: %#v", result)
 	}
-	if result.FilesWritten != 9 {
-		t.Fatalf("expected 9 files written, got %d", result.FilesWritten)
+	if result.FilesWritten != 8 {
+		t.Fatalf("expected 8 files written, got %d", result.FilesWritten)
 	}
 }
 
@@ -150,7 +150,8 @@ func TestGeneratePostmanSupportsZitadelFixture(t *testing.T) {
 	if code != exitOK {
 		t.Fatalf("expected exit code %d, got %d, stderr %q", exitOK, code, stderr)
 	}
-	if want := "warning: GET {your_zitadel_domain}/oidc/v1/userinfo: the oauth2 authorization is not generated\n"; stderr != want {
+	want := settingsWarning("serviceUserPat = ${?SERVICE_USER_PAT}", "token = ${?TOKEN}", "accessToken = ${?ACCESS_TOKEN}")
+	if stderr != want {
 		t.Fatalf("expected stderr %q, got %q", want, stderr)
 	}
 	if !strings.Contains(stdout, "Generated") {

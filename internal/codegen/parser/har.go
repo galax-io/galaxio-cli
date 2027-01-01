@@ -50,6 +50,7 @@ func (p *HARParser) Parse(_ context.Context, data []byte) (*codegen.Spec, error)
 
 	requests := make([]codegen.Request, 0, len(doc.Log.Entries))
 	groupName, host := "", ""
+	taken := credentials{}
 	for _, entry := range doc.Log.Entries {
 		if !p.includeStatic && isStaticHAREntry(entry) {
 			continue
@@ -73,6 +74,7 @@ func (p *HARParser) Parse(_ context.Context, data []byte) (*codegen.Spec, error)
 		if codegen.IsForm(request.MediaType) && !slices.ContainsFunc(request.Params, isFormField) {
 			spec.Warnings = append(spec.Warnings, fmt.Sprintf("%s %s: the form has no fields and is not generated", request.Method, request.Path))
 		}
+		taken.apply(spec, &request, takeAuthorizationHeader(&request))
 		requests = append(requests, request)
 	}
 
