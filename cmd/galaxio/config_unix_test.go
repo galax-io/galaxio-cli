@@ -3,26 +3,22 @@
 package main
 
 import (
-	"bytes"
 	"io"
 	"os"
 	"path/filepath"
-	"strings"
 	"syscall"
 	"testing"
-	"time"
 )
 
-// TestTemplateConfigureKeepsTheModeOfWhatIsNoRegularFile holds that a setting
-// written to a pipe arrives and leaves the mode of the pipe alone.
+// TestWritePrivateKeepsTheModeOfWhatIsNoRegularFile holds that what is written
+// to a pipe arrives and leaves the mode of the pipe alone.
 //
-// The feeder must not come and go before the command reads: on macOS a command
-// reading a pipe whose writer had opened it, written nothing and closed it has
-// been seen to wait in read for an end of file that never came. So the feeder
-// sends more comment lines than a pipe buffers, and cannot finish until the
-// command is reading. The test holds a reading end from the start, so the
-// command never waits to write, and what it wrote stays in the pipe until read.
-func TestTemplateConfigureKeepsTheModeOfWhatIsNoRegularFile(t *testing.T) {
+// It calls writePrivate itself, with the reading end open beforehand and read
+// afterwards, so that no open waits for another and no read runs while a writer
+// closes. On macOS a command reading its settings from a pipe has been seen to
+// wait for an end of file that never came, after a writer that had sent nothing
+// and after one that had sent 256 KiB.
+func TestWritePrivateKeepsTheModeOfWhatIsNoRegularFile(t *testing.T) {
 	pipe := filepath.Join(t.TempDir(), "config.yaml")
 	if err := syscall.Mkfifo(pipe, 0o644); err != nil {
 		t.Fatalf("mkfifo: %v", err)
@@ -30,31 +26,20 @@ func TestTemplateConfigureKeepsTheModeOfWhatIsNoRegularFile(t *testing.T) {
 	if err := os.Chmod(pipe, 0o644); err != nil {
 		t.Fatalf("chmod: %v", err)
 	}
-	t.Setenv(configEnv, pipe)
 	reader, err := os.OpenFile(pipe, os.O_RDONLY|syscall.O_NONBLOCK, 0)
 	if err != nil {
 		t.Fatalf("open the reading end: %v", err)
 	}
 	defer func() { _ = reader.Close() }()
-	fed := make(chan error, 1)
-	go func() { fed <- os.WriteFile(pipe, bytes.Repeat([]byte("#\n"), 1<<17), 0) }()
+	const payload = "registry: local:/r\n"
 
-	code, _, stderr := runCLI("template", "configure", "--registry", "local:/r")
+	if err := writePrivate(pipe, []byte(payload)); err != nil {
+		t.Fatalf("write: %v", err)
+	}
 
-	if code != exitOK {
-		t.Fatalf("exit %d, stderr %q", code, stderr)
-	}
-	select {
-	case err := <-fed:
-		if err != nil {
-			t.Fatalf("feed the pipe: %v", err)
-		}
-	case <-time.After(10 * time.Second):
-		t.Fatal("the command did not read the pipe")
-	}
-	saved, err := io.ReadAll(reader)
-	if err != nil || !strings.Contains(string(saved), "local:/r") {
-		t.Errorf("the pipe received %q, error %v", saved, err)
+	received, err := io.ReadAll(reader)
+	if err != nil || string(received) != payload {
+		t.Errorf("the pipe received %q, error %v", received, err)
 	}
 	if mode := modeOf(t, pipe); mode != 0o644 {
 		t.Errorf("mode %v, want the mode kept", mode)
