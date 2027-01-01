@@ -49,7 +49,7 @@ type groupNames struct {
 // are names of files too. With scaffold the files are laid over a template.
 func nameProject(spec *codegen.Spec, scaffold bool) []groupNames {
 	var occupied, objects, requests []string
-	if len(spec.AuthSchemes) > 0 {
+	if len(spec.AuthSchemes) > 0 || !planAuthorization(spec.Groups).empty() {
 		occupied = append(occupied, authObject)
 	}
 	if scaffold {

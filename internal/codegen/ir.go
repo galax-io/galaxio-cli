@@ -14,6 +14,10 @@ type Spec struct {
 	Variables map[string]Value
 	// Warnings name the parts of the source that no request carries.
 	Warnings []string
+	// CredentialVariables are the variables of the source that an authorization
+	// takes values from, all secret, with the setting that stands for each by its
+	// name, empty for a variable that no setting stands for.
+	CredentialVariables map[string]string
 }
 
 // Origin tells where a value comes from. The zero Origin means that the source
@@ -60,6 +64,47 @@ type Request struct {
 	// application/json.
 	MediaType string
 	Responses []Response
+	// Authorization is what the request is sent with, nil for none.
+	Authorization *Authorization
+}
+
+// AuthorizationKind is the place an authorization takes in a request.
+type AuthorizationKind int
+
+const (
+	// AuthorizationHeader is a header with a value after an optional prefix.
+	AuthorizationHeader AuthorizationKind = iota + 1
+	// AuthorizationQuery is a query parameter with a value.
+	AuthorizationQuery
+	// AuthorizationBasic is the Basic authentication of HTTP.
+	AuthorizationBasic
+)
+
+// Authorization is how one request proves who sends it. It names settings of the
+// run and carries no credential of the source.
+type Authorization struct {
+	Kind AuthorizationKind
+	// Name is the name of the header or of the query parameter.
+	Name string
+	// Prefix is the text before the value, with its space.
+	Prefix string
+	// Settings name the values: one, or the user name and the password.
+	Settings []string
+	// Signature tells how the value is signed, nil for a ready value.
+	Signature *Signature
+}
+
+// Signature is a JWT that the run signs.
+type Signature struct {
+	Algorithm string
+	// Header and Payload are JSON with #{setting} where the source names a
+	// variable. Header is empty for the default one.
+	Header  string
+	Payload string
+	// Key is the setting with the secret or with the file of the private key.
+	Key string
+	// Settings are the settings Header and Payload name.
+	Settings []string
 }
 
 // BodySchema captures a recursive request body schema tree.

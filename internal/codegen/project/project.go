@@ -3,6 +3,7 @@
 package project
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -110,6 +111,12 @@ func Write(ctx context.Context, spec *codegen.Spec, opts Options) (Summary, erro
 		template = rendered
 		warnings = append(warnings, scaffold.missingInputs(inputs, output)...)
 	}
+	warnings = append(warnings, addSettings(template, output.Settings)...)
+	stale, err := staleAuthActions(output, opts)
+	if err != nil {
+		return Summary{}, fmt.Errorf("write generated files: %w", err)
+	}
+	warnings = append(warnings, stale...)
 
 	files := layOut(template, output.Files, opts.Scaffold)
 	held, err := holdAllScenario(files, output, opts)
@@ -166,6 +173,66 @@ func (s *Scaffold) missingInputs(declared []string, output renderer.Output) []st
 
 	return []string{fmt.Sprintf("template %s has no inputs %s: its simulations do not run the generated %s",
 		s.Template, strings.Join(missing, ", "), output.Scenario)}
+}
+
+const (
+	// configurationFile is where a template keeps the settings of a run.
+	configurationFile = "src/test/resources/simulation.conf"
+	// authorizeDeclaration is what a scenario needs AuthActions to declare.
+	authorizeDeclaration = "val authorize"
+)
+
+// addSettings adds the settings of the authorization to the configuration of
+// the template, each read from the environment. Without a configuration to add
+// them to it returns the warning that names them.
+func addSettings(template []file, settings []string) []string {
+	if len(settings) == 0 {
+		return nil
+	}
+
+	lines := make([]string, len(settings))
+	for i, setting := range settings {
+		lines[i] = setting + " = ${?" + codegen.EnvName(setting) + "}"
+	}
+	index := slices.IndexFunc(template, func(candidate file) bool { return candidate.path == configurationFile })
+	if index < 0 {
+		return []string{"the authorization needs gatling-picatinny and these lines in simulation.conf: " + strings.Join(lines, "; ")}
+	}
+	kept := slices.Clip(bytes.TrimRight(template[index].content, "\n"))
+	template[index].content = fmt.Appendf(kept, "\n\n%s\n", strings.Join(lines, "\n"))
+
+	return nil
+}
+
+// staleAuthActions warns when the AuthActions on disk stays and declares no
+// authorize for the scenarios, as one an earlier galaxio generated.
+func staleAuthActions(output renderer.Output, opts Options) ([]string, error) {
+	if len(output.Settings) == 0 || opts.IfExists != codegen.IfExistsSuffix && opts.IfExists != codegen.IfExistsSkip {
+		return nil, nil
+	}
+	index := slices.IndexFunc(output.Files, func(generated renderer.OutputFile) bool { return generated.Path == renderer.AuthActionsPath })
+	if index < 0 {
+		return nil, nil
+	}
+
+	existing, err := os.ReadFile(filepath.Join(opts.Destination, opts.Scaffold.place(output.Files[index])))
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	if strings.Contains(string(existing), authorizeDeclaration) {
+		return nil, nil
+	}
+
+	name := path.Base(renderer.AuthActionsPath)
+	remedy := "generate it with --if-exists " + codegen.IfExistsSuffix
+	if opts.IfExists == codegen.IfExistsSuffix {
+		remedy = "take it from " + name + ".generated"
+	}
+
+	return []string{fmt.Sprintf("%s is kept and has no authorize: %s", name, remedy)}, nil
 }
 
 // chainDeclaration is what the scenario of all groups needs a scenario of a

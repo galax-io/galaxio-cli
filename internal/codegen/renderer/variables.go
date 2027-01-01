@@ -264,14 +264,16 @@ func (v *variable) entry() []string {
 // groupVariables are the variables of one group in the order of their parts.
 type groupVariables struct {
 	variables []*variable
+	// reserved are the names the session already has, which no variable takes.
+	reserved map[string]struct{}
 	// byBase holds the variables by base, and names the names they have.
 	byBase   map[string][]*variable
 	names    map[string]struct{}
 	warnings []string
 }
 
-func newGroupVariables() *groupVariables {
-	return &groupVariables{byBase: make(map[string][]*variable), names: make(map[string]struct{})}
+func newGroupVariables(reserved map[string]struct{}) *groupVariables {
+	return &groupVariables{reserved: reserved, byBase: make(map[string][]*variable), names: make(map[string]struct{})}
 }
 
 // use returns the variable of p, which is a part of the request called request.
@@ -305,6 +307,9 @@ func (g *groupVariables) use(request string, p part) *variable {
 }
 
 func (g *groupVariables) has(name string) bool {
+	if _, found := g.reserved[name]; found {
+		return true
+	}
 	_, found := g.names[name]
 	return found
 }
@@ -373,6 +378,9 @@ type collection struct {
 	secrets map[string]struct{}
 	// expanded holds the variables expand has read.
 	expanded map[string]expansion
+	// settings are the variables that a setting of the run stands for, by their
+	// names.
+	settings map[string]string
 }
 
 // expansion is the text of a variable with its own variables replaced. It is
@@ -386,6 +394,9 @@ type expansion struct {
 // name, by one place where they are used, or by a variable made of them.
 func collectVariables(spec *codegen.Spec) collection {
 	result := collection{values: spec.Variables, secrets: make(map[string]struct{}), expanded: make(map[string]expansion)}
+	for name := range spec.CredentialVariables {
+		result.markSecret(name)
+	}
 	for name := range spec.Variables {
 		if isSecretName(name) {
 			result.markSecret(name)

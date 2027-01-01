@@ -1,6 +1,22 @@
 package {{ .Package }}
 
 import io.gatling.core.Predef._
+{{- if .Authorize }}
+import org.galaxio.gatling.config.SimulationConfig.getStringParam
+{{- if .Signs }}
+import org.galaxio.gatling.utils.jwt._
+{{- end }}
+
+object AuthActions {
+{{ range .Values }}
+  {{ . }}
+{{- end }}
+
+  // Put your own way of getting a token here.
+  val authorize = {{ .Authorize }}
+
+}
+{{- else }}
 
 object AuthActions {
   // TODO: replace this placeholder with project-specific authentication calls.
@@ -11,3 +27,4 @@ object AuthActions {
   // Example saveAs pattern:
   // exec(session => session.set("accessToken", "replace-me"))
 }
+{{- end }}

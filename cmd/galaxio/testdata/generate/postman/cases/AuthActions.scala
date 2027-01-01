@@ -1,12 +1,19 @@
 package com.example.perf.cases
 
 import io.gatling.core.Predef._
+import org.galaxio.gatling.config.SimulationConfig.getStringParam
 
 object AuthActions {
-  // TODO: replace this placeholder with project-specific authentication calls.
-  // Suggested schemes from the source spec:
-  // - collectionAuth (type=bearer, name=Authorization, in=header)
-  // - ordersAuth (type=apikey, name=X-API-Key, in=header)
-  // Example saveAs pattern:
-  // exec(session => session.set("accessToken", "replace-me"))
+
+  private val apiKey      = getStringParam("apiKey")
+  private val accessToken = getStringParam("accessToken")
+
+  // Put your own way of getting a token here.
+  val authorize = exec(
+    _.setAll(
+      "apiKey"      -> apiKey,
+      "accessToken" -> accessToken,
+    ),
+  )
+
 }

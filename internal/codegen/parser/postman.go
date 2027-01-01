@@ -60,6 +60,7 @@ func (p *PostmanParser) Parse(_ context.Context, data []byte) (*codegen.Spec, er
 	}
 
 	defaultScripts := extractPreRequestScripts(collection.Events)
+	taken := credentials{}
 	for _, item := range collection.Items {
 		if err := walkPostmanItem(item, postmanWalkContext{
 			groupName:       "default",
@@ -70,6 +71,7 @@ func (p *PostmanParser) Parse(_ context.Context, data []byte) (*codegen.Spec, er
 			ensureGroup:     ensureGroup,
 			authSeen:        authSeen,
 			authSchemes:     &authSchemes,
+			taken:           taken,
 		}); err != nil {
 			return nil, err
 		}
@@ -305,6 +307,7 @@ type postmanAuth struct {
 	APIKey []postmanAuthAttr `json:"apikey"`
 	OAuth2 []postmanAuthAttr `json:"oauth2"`
 	Basic  []postmanAuthAttr `json:"basic"`
+	JWT    []postmanAuthAttr `json:"jwt"`
 }
 
 type postmanAuthAttr struct {
@@ -321,6 +324,7 @@ type postmanWalkContext struct {
 	ensureGroup     func(string) *codegen.Group
 	authSeen        map[string]struct{}
 	authSchemes     *[]codegen.AuthScheme
+	taken           credentials
 }
 
 func walkPostmanItem(item postmanItem, ctx postmanWalkContext) error {
@@ -353,6 +357,7 @@ func walkPostmanItem(item postmanItem, ctx postmanWalkContext) error {
 				ensureGroup:     ctx.ensureGroup,
 				authSeen:        ctx.authSeen,
 				authSchemes:     ctx.authSchemes,
+				taken:           ctx.taken,
 			}); err != nil {
 				return err
 			}
@@ -364,7 +369,8 @@ func walkPostmanItem(item postmanItem, ctx postmanWalkContext) error {
 		return nil
 	}
 
-	request := buildPostmanRequest(item, currentAuth, currentEvents, ctx.spec)
+	request, found := buildPostmanRequest(item, currentAuth, currentEvents, ctx.spec)
+	ctx.taken.apply(ctx.spec, &request, found)
 	ctx.ensureGroup(ctx.groupName).Requests = append(ctx.ensureGroup(ctx.groupName).Requests, request)
 	if item.Request.Auth != nil {
 		scope := codegen.LowerCamel(item.Name)
@@ -376,7 +382,7 @@ func walkPostmanItem(item postmanItem, ctx postmanWalkContext) error {
 	return nil
 }
 
-func buildPostmanRequest(item postmanItem, inheritedAuth *postmanAuth, inheritedEvents []string, spec *codegen.Spec) codegen.Request {
+func buildPostmanRequest(item postmanItem, inheritedAuth *postmanAuth, inheritedEvents []string, spec *codegen.Spec) (codegen.Request, foundAuthorization) {
 	requestName := codegen.LowerCamel(item.Name)
 	if requestName == "" {
 		requestName = "request"
@@ -419,11 +425,11 @@ func buildPostmanRequest(item postmanItem, inheritedAuth *postmanAuth, inherited
 	if auth == nil {
 		auth = inheritedAuth
 	}
-	for _, part := range append(left, addPostmanAuth(&req, auth)...) {
+	for _, part := range left {
 		spec.Warnings = append(spec.Warnings, fmt.Sprintf("%s %s: the %s is not generated", req.Method, req.Path, part))
 	}
 
-	return req
+	return req, addPostmanAuth(&req, auth)
 }
 
 // addPostmanBody adds the body of a request and returns what it leaves out: the
@@ -678,59 +684,46 @@ func normalizePostmanAuth(key string, auth *postmanAuth) codegen.AuthScheme {
 	}
 }
 
-// addPostmanAuth adds the authorization of a request and returns what it leaves
-// out. Whatever stands there is a secret: only a variable is named, and any other
-// value is left out.
-func addPostmanAuth(request *codegen.Request, auth *postmanAuth) []string {
-	if auth == nil {
-		return nil
-	}
-
-	const authorization = "Authorization"
-	switch kind := strings.ToLower(strings.TrimSpace(auth.Type)); kind {
-	case "", "noauth":
-	case "bearer":
-		request.Headers = append(request.Headers, codegen.Header{
-			Name: authorization, Type: "string", Secret: true, Hint: "Bearer …",
-			Value: onlyVariable("Bearer ", findPostmanAuthValue(auth.Bearer, "token")),
-		})
-	case "basic":
-		request.Headers = append(request.Headers, codegen.Header{Name: authorization, Type: "string", Secret: true, Hint: "Basic …"})
-	case "apikey":
-		name := findPostmanAuthValue(auth.APIKey, "key")
-		if name == "" {
-			return []string{"apikey authorization without a name"}
+// addPostmanAuth applies the auth block of a request over its headers and query
+// parameters as Postman sends them, and returns the authorization. Without a
+// block the Authorization header of the request is the authorization.
+func addPostmanAuth(request *codegen.Request, auth *postmanAuth) foundAuthorization {
+	found := postmanAuthorization(auth)
+	if found.authorization == nil {
+		if found.unsupported != "" {
+			return found
 		}
-		value := onlyVariable("", findPostmanAuthValue(auth.APIKey, "value"))
-		if strings.EqualFold(findPostmanAuthValue(auth.APIKey, "in"), "query") {
-			request.Params = append(request.Params, codegen.Param{Name: name, In: "query", Type: "string", Value: value, Secret: true})
-			break
-		}
-		request.Headers = append(request.Headers, codegen.Header{Name: name, Type: "string", Value: value, Secret: true})
-	default:
-		return []string{kind + " authorization"}
+		return takeAuthorizationHeader(request)
+	}
+	if !strings.EqualFold(strings.TrimSpace(auth.Type), "apikey") {
+		request.Headers = slices.DeleteFunc(request.Headers, isAuthorizationHeader)
+		return found
 	}
 
-	return nil
-}
-
-// onlyVariable returns a secret with the word before it when it is one variable,
-// and no value otherwise.
-func onlyVariable(prefix string, secret string) codegen.Value {
-	if match := postmanReference.FindString(secret); match == "" || match != secret {
-		return codegen.Value{}
+	name := found.authorization.Name
+	if found.authorization.Kind == codegen.AuthorizationQuery {
+		request.Params = slices.DeleteFunc(request.Params, func(param codegen.Param) bool { return param.In == "query" && param.Name == name })
+		return found
 	}
+	request.Headers = slices.DeleteFunc(request.Headers, func(header codegen.Header) bool { return strings.EqualFold(header.Name, name) })
 
-	return codegen.Value{Text: prefix + secret, Origin: codegen.OriginVariable}
+	return found
 }
 
 func findPostmanAuthValue(attrs []postmanAuthAttr, key string) string {
+	value, _ := lookupPostmanAuthValue(attrs, key)
+	return value
+}
+
+// lookupPostmanAuthValue returns the value of an attribute, and whether the
+// block has one: null is none.
+func lookupPostmanAuthValue(attrs []postmanAuthAttr, key string) (string, bool) {
 	for _, attr := range attrs {
-		if strings.EqualFold(strings.TrimSpace(attr.Key), key) {
-			return strings.TrimSpace(postmanAuthRawValue(attr.Value))
+		if strings.EqualFold(strings.TrimSpace(attr.Key), key) && string(attr.Value) != "null" {
+			return strings.TrimSpace(postmanAuthRawValue(attr.Value)), true
 		}
 	}
-	return ""
+	return "", false
 }
 
 func postmanAuthRawValue(raw json.RawMessage) string {

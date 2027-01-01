@@ -216,7 +216,7 @@ examples/templates/
 | Generated artifact | Path | Condition |
 | --- | --- | --- |
 | Group actions | `cases/<Group>Actions.scala` | One per request group |
-| Auth placeholder | `cases/AuthActions.scala` | When spec defines security/auth schemes |
+| Authorization | `cases/AuthActions.scala` | With authorization in a HAR or a Postman collection, or security schemes in an OpenAPI description |
 | Group scenarios | `scenarios/<Group>Scenario.scala` | One per request group |
 | Scenario of all groups | `scenarios/AllScenario.scala` | With two or more groups; one user passes them in the order of the source |
 | Files of values | `feeders/<Group>Feeder.scala` | One per request group whose requests have variables |
@@ -238,8 +238,31 @@ examples/templates/
 
 - A request is named after its `operationId`, its name in the collection, or its method and path; a group after its tag or the first segment of its path, its folder, or its host. Every character but letters and digits separates words, and letters of any alphabet are kept.
 - A name that Scala or the generated code does not allow gets `Request`: `type` → `typeRequest`, `2fa` → `request2fa`.
-- A repeated name, compared without case, gets a number in the order of the source: `postPets`, `postPets2`. So does a group that would take a file of the project: `Auth` next to security schemes, `All` with several groups, and `Http`, `Kafka`, `Jdbc`, `Amqp` with `--init`.
+- A repeated name, compared without case, gets a number in the order of the source: `postPets`, `postPets2`. So does a group that would take a file of the project: `Auth` next to `AuthActions.scala`, `All` with several groups, and `Http`, `Kafka`, `Jdbc`, `Amqp` with `--init`.
 - Names with letters outside ASCII need a UTF-8 locale when `sbt` runs, for example `LC_ALL=C.UTF-8`.
+
+### Authorization of HAR and Postman
+
+`AuthActions` reads the settings with `getStringParam` of gatling-picatinny when the simulation starts, and `authorize` puts them into the session. Every group scenario and `AllScenario` run it once per virtual user before their requests. A request gets the authorization of the collection as Postman applies it, with inheritance from folders and `noauth`:
+
+| Source | Request | Settings without a variable |
+| --- | --- | --- |
+| Postman `bearer` | `Authorization: Bearer …` | `token` |
+| Postman `basic` | `.basicAuth` | `basicUsername`, `basicPassword` |
+| Postman `apikey` | A header or a query parameter with the name of the key | The name of the key, such as `xApiKey` |
+| Postman `oauth2` | `Authorization` with `headerPrefix` (no field: `Bearer`; empty: the token alone), or the query parameter `access_token` | `token` |
+| Postman `jwt` with `HS256`–`HS512` | A token signed by picatinny, as a header or a query parameter | `jwtSecret` |
+| Postman `jwt` with `RS…` or `ES…` | The same | `jwtPrivateKeyFile`: the path of the key |
+| A header `Authorization: Bearer x`, `Token x`, `JWT x` or `ApiKey x` | The same word before the value | `token` |
+| A header `Authorization: Basic x` | `.basicAuth` | `basicUsername`, `basicPassword` |
+| Any other header `Authorization` | The whole header | `authorization` |
+
+- A field that is one variable, such as `{{service_token}}`, names its setting: `serviceToken`, read from `SERVICE_TOKEN`. A name that the system, the JVM or the template already uses gets `auth` before it: `{{user}}` → `authUser`.
+- With `--init`, each setting is added to `src/test/resources/simulation.conf` as `<setting> = ${?<VARIABLE>}`, without a default. Without `--init`, or when the template has no such file, a warning lists these lines.
+- Values of the source are never copied, and a variable the authorization uses is not written to a file of values.
+- When another credential than before takes a setting, a warning names the request: all requests send the same value.
+- A JWT keeps the claims of the collection; `{{variable}}` in its header or claims becomes a setting.
+- With `--if-exists suffix` or `skip`, a warning says when the `AuthActions.scala` that stays declares no `authorize`.
 
 ### Files of values
 
@@ -301,7 +324,8 @@ Each of these is named in a warning with its request:
 - OpenAPI: an object in a form field; an object in a parameter, which gets a `TODO`; a form without fields; a body that has neither a schema nor an example; a value longer than 65,535 bytes.
 - OpenAPI and Swagger: a body with more than 50,000 fields, elements and values once its references are followed, and the value of a parameter with as many. A document may have 2,000,000 of them in all; past that, no later body or parameter value is generated.
 - HAR: a form without fields. A request to another host than the first is generated and goes to `baseUrl`; the warning names the host.
-- Postman: `graphql` and `file` bodies, a `raw` form body whose fields cannot be read, and every authorization but `bearer`, `basic`, and an `apikey` with a name.
+- Postman: `graphql` and `file` bodies and a `raw` form body whose fields cannot be read.
+- HAR and Postman authorization: Digest, Hawk, AWS, NTLM, Negotiate, OAuth 1.0 and other schemes; an OAuth 2.0 token of type `mac`. A JWT that cannot be signed, with `PS…`, a base64 secret, a dynamic variable, a header or claims that are no JSON, a secret written in a claim or `#{`, sends `Bearer #{token}` instead.
 
 These get no warning: the security schemes of an OpenAPI description, for which `AuthActions.scala` has a placeholder; the parts of `allOf` and `oneOf`, which are one `TODO`; and values that pass from the response of one request to the next.
 

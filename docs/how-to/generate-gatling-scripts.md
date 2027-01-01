@@ -72,9 +72,56 @@ Every variable of a request, written `#{name}`, takes its value from the file of
 2. Write each value and remove the `//` before it. For the file of an upload, write its path; for a field without a type that is an object, write a `Map`.
 3. Replace the values that are `made up from the type`: they have the right type, and your service may still refuse them.
 
-Do not commit a secret with the project: read it from the environment instead, for example `"xApiKey" -> sys.env("API_KEY"),`.
+Do not commit a secret with the project. Read it from the environment instead, with `getStringParam` of [gatling-picatinny](https://github.com/galax-io/gatling-picatinny), which a project of `--init` has:
+
+```scala
+import org.galaxio.gatling.config.SimulationConfig.getStringParam
+
+"password" -> getStringParam("password"),
+```
+
+Add the line `password = ${?PASSWORD}` to `simulation.conf`.
 
 For the order in which `galaxio` looks for a value, and for the names it takes for secrets, see [Files of values](../reference/templates-and-configuration.md#files-of-values).
+
+## Give the authorization
+
+A project from a HAR recording or a Postman collection sends the authorization of its source, but none of its values. `cases/AuthActions.scala` reads each of them with `getStringParam` of gatling-picatinny, and every scenario starts with `AuthActions.authorize`, once per virtual user.
+
+With `--init` the settings are in `src/test/resources/simulation.conf`, each read from an environment variable:
+
+```hocon
+token = ${?TOKEN}
+basicUsername = ${?BASIC_USERNAME}
+basicPassword = ${?BASIC_PASSWORD}
+```
+
+Set the variables of your project and run:
+
+```sh
+TOKEN=... BASIC_USERNAME=... BASIC_PASSWORD=... sbt "Gatling/testOnly *Debug"
+```
+
+Without a value the run stops before its first request and names the setting: `Missing required simulation config value: token`.
+
+Without `--init`, add gatling-picatinny to your project and the lines of the warning to your `simulation.conf`.
+
+A JWT of a Postman collection is signed for every virtual user with the algorithm, header and claims of the collection. Give its secret, or the path of the file of its private key.
+
+To get a token yourself, for example with a login request, write the request into `AuthActions` and run it in `authorize`, so that it saves the attribute the requests send:
+
+```scala
+private val login = http("login")
+  .post("/oauth/token")
+  .formParam("grant_type", "client_credentials")
+  .check(jsonPath("$.access_token").saveAs("token"))
+
+val authorize = exec(login)
+```
+
+Remove the `getStringParam` line of a value you no longer give, and import `io.gatling.http.Predef._`.
+
+Chrome leaves `Authorization` and cookies out of a HAR by default. To record them, turn on **Allow to generate HAR with sensitive data** under **Preferences > Network** in the DevTools settings, and export the HAR with sensitive data. Such a file holds your secrets: do not commit it.
 
 ## Check the requests with `Debug`
 

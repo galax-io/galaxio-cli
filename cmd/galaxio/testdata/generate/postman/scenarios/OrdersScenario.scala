@@ -16,6 +16,7 @@ class OrdersScenario {
     .exec(OrdersActions.getOrder)
 
   val scn: ScenarioBuilder = scenario("Orders Scenario")
+    .exec(AuthActions.authorize)
     .exec(chain)
 
 }
