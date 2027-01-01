@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -73,7 +74,25 @@ func assertLacks(t *testing.T, name string, content string, unwanted ...string) 
 }
 
 func settingsWarning(lines ...string) string {
-	return "warning: the authorization needs gatling-picatinny and these lines in simulation.conf: " + strings.Join(lines, "; ") + "\n"
+	names := make([]string, 0, len(lines))
+	for _, line := range lines {
+		name, _, _ := strings.Cut(line, " = ")
+		names = append(names, name)
+	}
+	all := append(slices.Clone(lines), maskingLine(names...))
+
+	return "warning: the authorization needs gatling-picatinny and these lines in simulation.conf: " + strings.Join(all, "; ") + "\n"
+}
+
+// maskingLine is the line that keeps the values of settings out of the log.
+func maskingLine(settings ...string) string {
+	quoted := make([]string, 0, len(settings))
+	for _, setting := range settings {
+		quoted = append(quoted, strconv.Quote(setting))
+	}
+	const key = "picatinny.redaction.additionalSensitiveKeys"
+
+	return key + " = ${?" + key + "} [" + strings.Join(quoted, ", ") + "]"
 }
 
 func TestGeneratePostmanLeavesAPlaceForABearerToken(t *testing.T) {
@@ -445,7 +464,7 @@ func TestGenerateInitWritesTheSettingsIntoTheConfiguration(t *testing.T) {
 		t.Fatalf("generate exited %d and reported %q", code, stderr)
 	}
 	if got, want := readGenerated(t, destination, "src/test/resources/simulation.conf"),
-		"baseUrl = \"http://localhost\"\n\ntoken = ${?TOKEN}\n"; got != want {
+		"baseUrl = \"http://localhost\"\n\ntoken = ${?TOKEN}\n"+maskingLine("token")+"\n"; got != want {
 		t.Errorf("simulation.conf = %q, want %q", got, want)
 	}
 	assertLacks(t, "stderr", stderr, "simulation.conf")

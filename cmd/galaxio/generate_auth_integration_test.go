@@ -65,6 +65,11 @@ func TestGeneratedProjectSendsTheAuthorizationOfTheRun(t *testing.T) {
 	var mu sync.Mutex
 	var accepted []string
 	var received int
+	seen := func() ([]string, int) {
+		mu.Lock()
+		defer mu.Unlock()
+		return slices.Sorted(slices.Values(accepted)), received
+	}
 	service := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		mu.Lock()
 		defer mu.Unlock()
@@ -106,19 +111,18 @@ func TestGeneratedProjectSendsTheAuthorizationOfTheRun(t *testing.T) {
 	if err != nil {
 		t.Fatalf("sbt: %v\n%s", err, console)
 	}
-	slices.Sort(accepted)
-	if want := []string{"/basic", "/bearer", "/jwt", "/key"}; !slices.Equal(accepted, want) {
-		t.Errorf("accepted requests = %v, want %v\n%s", accepted, want, console)
+	got, before := seen()
+	if want := []string{"/basic", "/bearer", "/jwt", "/key"}; !slices.Equal(got, want) {
+		t.Errorf("accepted requests = %v, want %v\n%s", got, want, console)
 	}
 
-	received = 0
 	delete(settings, "TOKEN")
 	console, err = runAcceptance(ctx, project, settings)
 	if err == nil || !strings.Contains(console, "Missing required simulation config value: token") {
 		t.Errorf("sbt without TOKEN = %v, want the missing value named\n%s", err, console)
 	}
-	if received != 0 {
-		t.Errorf("requests without TOKEN = %d, want none", received)
+	if _, after := seen(); after != before {
+		t.Errorf("requests without TOKEN = %d, want none", after-before)
 	}
 }
 

@@ -46,6 +46,7 @@ func (p *PostmanParser) Parse(_ context.Context, data []byte) (*codegen.Spec, er
 	authSchemes := make([]codegen.AuthScheme, 0)
 	authSeen := make(map[string]struct{})
 	collectPostmanAuth(authSeen, &authSchemes, "collectionAuth", collection.Auth)
+	markPostmanAuth(spec, collection.Auth)
 
 	groupOrder := make([]string, 0)
 	groups := make(map[string]*codegen.Group)
@@ -308,6 +309,20 @@ type postmanAuth struct {
 	OAuth2 []postmanAuthAttr `json:"oauth2"`
 	Basic  []postmanAuthAttr `json:"basic"`
 	JWT    []postmanAuthAttr `json:"jwt"`
+	// The blocks of the kinds no request carries hold credentials too.
+	Digest   []postmanAuthAttr `json:"digest"`
+	AWSv4    []postmanAuthAttr `json:"awsv4"`
+	Hawk     []postmanAuthAttr `json:"hawk"`
+	NTLM     []postmanAuthAttr `json:"ntlm"`
+	OAuth1   []postmanAuthAttr `json:"oauth1"`
+	EdgeGrid []postmanAuthAttr `json:"edgegrid"`
+	ASAP     []postmanAuthAttr `json:"asap"`
+}
+
+// applies tells whether a block says how a request is sent. Postman inherits
+// over one without a type.
+func (a *postmanAuth) applies() bool {
+	return a != nil && strings.TrimSpace(a.Type) != ""
 }
 
 type postmanAuthAttr struct {
@@ -330,7 +345,8 @@ type postmanWalkContext struct {
 func walkPostmanItem(item postmanItem, ctx postmanWalkContext) error {
 	currentAuth := ctx.inheritedAuth
 	currentScope := ctx.authScopeName
-	if item.Auth != nil {
+	markPostmanAuth(ctx.spec, item.Auth)
+	if item.Auth.applies() {
 		currentAuth = item.Auth
 		currentScope = codegen.LowerCamel(item.Name)
 		if currentScope == "" {
@@ -369,6 +385,7 @@ func walkPostmanItem(item postmanItem, ctx postmanWalkContext) error {
 		return nil
 	}
 
+	markPostmanAuth(ctx.spec, item.Request.Auth)
 	request, found := buildPostmanRequest(item, currentAuth, currentEvents, ctx.spec)
 	ctx.taken.apply(ctx.spec, &request, found)
 	ctx.ensureGroup(ctx.groupName).Requests = append(ctx.ensureGroup(ctx.groupName).Requests, request)
@@ -406,6 +423,9 @@ func buildPostmanRequest(item postmanItem, inheritedAuth *postmanAuth, inherited
 
 	for _, header := range item.Request.Header {
 		key := strings.TrimSpace(header.Key)
+		if header.Disabled && strings.EqualFold(key, authorizationHeader) {
+			markCredentials(spec, takenValue{value: header.Value})
+		}
 		if key == "" || header.Disabled {
 			continue
 		}
@@ -422,7 +442,7 @@ func buildPostmanRequest(item postmanItem, inheritedAuth *postmanAuth, inherited
 
 	left := addPostmanBody(&req, item.Request.Body)
 	auth := item.Request.Auth
-	if auth == nil {
+	if !auth.applies() {
 		auth = inheritedAuth
 	}
 	for _, part := range left {
@@ -695,19 +715,27 @@ func addPostmanAuth(request *codegen.Request, auth *postmanAuth) foundAuthorizat
 		}
 		return takeAuthorizationHeader(request)
 	}
-	if !strings.EqualFold(strings.TrimSpace(auth.Type), "apikey") {
-		request.Headers = slices.DeleteFunc(request.Headers, isAuthorizationHeader)
-		return found
-	}
-
-	name := found.authorization.Name
-	if found.authorization.Kind == codegen.AuthorizationQuery {
-		request.Params = slices.DeleteFunc(request.Params, func(param codegen.Param) bool { return param.In == "query" && param.Name == name })
-		return found
-	}
-	request.Headers = slices.DeleteFunc(request.Headers, func(header codegen.Header) bool { return strings.EqualFold(header.Name, name) })
+	found.taken = append(found.taken, clearPlaceOf(request, auth.Type, *found.authorization)...)
 
 	return found
+}
+
+// clearPlaceOf removes what Postman replaces with the authorization of a block:
+// for OAuth 2.0 the Authorization header and the access_token parameter, for any
+// other the header or the parameter it is sent in.
+func clearPlaceOf(request *codegen.Request, kind string, authorization codegen.Authorization) []takenValue {
+	if strings.EqualFold(strings.TrimSpace(kind), "oauth2") {
+		return append(dropHeaders(request, authorizationHeader), dropQuery(request, "access_token")...)
+	}
+
+	switch authorization.Kind {
+	case codegen.AuthorizationQuery:
+		return dropQuery(request, authorization.Name)
+	case codegen.AuthorizationBasic:
+		return dropHeaders(request, authorizationHeader)
+	default:
+		return dropHeaders(request, authorization.Name)
+	}
 }
 
 func findPostmanAuthValue(attrs []postmanAuthAttr, key string) string {
@@ -719,7 +747,7 @@ func findPostmanAuthValue(attrs []postmanAuthAttr, key string) string {
 // block has one: null is none.
 func lookupPostmanAuthValue(attrs []postmanAuthAttr, key string) (string, bool) {
 	for _, attr := range attrs {
-		if strings.EqualFold(strings.TrimSpace(attr.Key), key) && string(attr.Value) != "null" {
+		if strings.EqualFold(strings.TrimSpace(attr.Key), key) && len(attr.Value) > 0 && string(attr.Value) != "null" {
 			return strings.TrimSpace(postmanAuthRawValue(attr.Value)), true
 		}
 	}

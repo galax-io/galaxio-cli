@@ -243,7 +243,7 @@ examples/templates/
 
 ### Authorization of HAR and Postman
 
-`AuthActions` reads the settings with `getStringParam` of gatling-picatinny when the simulation starts, and `authorize` puts them into the session. Every group scenario and `AllScenario` run it once per virtual user before their requests. A request gets the authorization of the collection as Postman applies it, with inheritance from folders and `noauth`:
+`AuthActions` reads the settings with `getStringParam` of gatling-picatinny when the simulation starts, and `authorize` puts them into the session. Every group scenario and `AllScenario` run it once per virtual user before their requests. A request gets the authorization of the collection as Postman applies it, with inheritance from folders, over a block without a type, and with `noauth`. As Postman does, it takes the place of the header or the query parameter it is sent in, and OAuth 2.0 takes both the `Authorization` header and `access_token`.
 
 | Source | Request | Settings without a variable |
 | --- | --- | --- |
@@ -258,11 +258,12 @@ examples/templates/
 | Any other header `Authorization` | The whole header | `authorization` |
 
 - A field that is one variable, such as `{{service_token}}`, names its setting: `serviceToken`, read from `SERVICE_TOKEN`. A name that the system, the JVM or the template already uses gets `auth` before it: `{{user}}` → `authUser`.
-- With `--init`, each setting is added to `src/test/resources/simulation.conf` as `<setting> = ${?<VARIABLE>}`, without a default. Without `--init`, or when the template has no such file, a warning lists these lines.
-- Values of the source are never copied, and a variable the authorization uses is not written to a file of values.
+- With `--init`, each setting is added to `src/test/resources/simulation.conf` as `<setting> = ${?<VARIABLE>}`, without a default, with one line that adds the settings to `picatinny.redaction.additionalSensitiveKeys`, so that a run logs none of their values. Without `--init`, or when the template has no such file, a warning lists these lines.
+- The credentials of the source are never copied: tokens, passwords, keys and secrets of every `auth` block and `Authorization` header, sent or not. A variable that holds one is not written to a file of values.
+- An authorization with a variable in its name or prefix, such as `{{headerName}}`, is not generated, and a warning names the request.
 - When another credential than before takes a setting, a warning names the request: all requests send the same value.
-- A JWT keeps the claims of the collection; `{{variable}}` in its header or claims becomes a setting.
-- With `--if-exists suffix` or `skip`, a warning says when the `AuthActions.scala` that stays declares no `authorize`.
+- A JWT keeps the claims of the collection; `{{variable}}` in its header or claims becomes a setting. It is not signed, and the request sends `Bearer #{token}` with a warning, when a claim named as a secret (such as `password`, `api_key` or `access_token`) has a value of its own, when the header or the claims are no JSON object or hold `#{`, a backslash before a variable or a `{{$dynamic}}` variable, and with a base64 secret or another algorithm than those above.
+- With `--if-exists suffix` or `skip`, a warning says when the `AuthActions.scala` that stays declares no `authorize`, or the `simulation.conf` that stays lacks a line of the settings.
 
 ### Files of values
 

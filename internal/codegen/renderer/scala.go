@@ -366,7 +366,7 @@ func (r *requestCode) textIn(p part, value codegen.Value) fragments {
 	}
 
 	around := strings.ToLower(strings.TrimSpace(referencePattern.ReplaceAllString(value.Text, "")))
-	if _, known := authorizationSchemes[around]; !known && (p.secret || isSecretName(p.key)) {
+	if _, known := authorizationSchemes[around]; !known && (p.secret || codegen.IsSecretName(p.key)) {
 		p.secret, p.value = true, codegen.Value{}
 		return fragments{{variable: r.variables.use(r.name, p)}}
 	}

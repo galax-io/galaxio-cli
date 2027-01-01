@@ -88,8 +88,8 @@ func TestWriteGivesTheSettingsOfAnAuthorization(t *testing.T) {
 	t.Setenv("GALAXIO_CACHE_DIR", t.TempDir())
 
 	const (
-		added   = "intensity = 1\n\ntoken = ${?TOKEN}\n"
-		missing = "the authorization needs gatling-picatinny and these lines in simulation.conf: token = ${?TOKEN}"
+		added   = "intensity = 1\n\ntoken = ${?TOKEN}\n" + maskLine + "\n"
+		missing = "the authorization needs gatling-picatinny and these lines in simulation.conf: token = ${?TOKEN}; " + maskLine
 	)
 
 	for _, tt := range []struct {
@@ -140,7 +140,7 @@ func TestWriteWarnsAboutAnAuthActionsThatStays(t *testing.T) {
 	const (
 		earlier = "object AuthActions {}\n"
 		current = "object AuthActions {\n  val authorize = exec()\n}\n"
-		needs   = "the authorization needs gatling-picatinny and these lines in simulation.conf: token = ${?TOKEN}"
+		needs   = "the authorization needs gatling-picatinny and these lines in simulation.conf: token = ${?TOKEN}; " + maskLine
 	)
 
 	for _, tt := range []struct {
@@ -180,6 +180,62 @@ func TestWriteWarnsAboutAnAuthActionsThatStays(t *testing.T) {
 		})
 	}
 }
+
+func TestWriteWarnsAboutAConfigurationThatStays(t *testing.T) {
+	t.Setenv("GALAXIO_CACHE_DIR", t.TempDir())
+
+	const (
+		earlier = "intensity = 2\n"
+		current = "token = ${?TOKEN}\n" + maskLine + "\n"
+	)
+
+	for _, tt := range []struct {
+		name     string
+		existing string
+		ifExists string
+		warning  string
+	}{
+		{
+			name: "kept beside the new one", existing: earlier, ifExists: codegen.IfExistsSuffix,
+			warning: "simulation.conf is kept and lacks settings of the authorization: take them from simulation.conf.generated",
+		},
+		{
+			name: "kept alone", existing: earlier, ifExists: codegen.IfExistsSkip,
+			warning: "simulation.conf is kept and lacks settings of the authorization: add token = ${?TOKEN}; " + maskLine,
+		},
+		{name: "replaced", existing: earlier, ifExists: codegen.IfExistsOverwrite},
+		{name: "one with the settings", existing: current, ifExists: codegen.IfExistsSuffix},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			destination := t.TempDir()
+			writeTestFile(t, destination, configurationFile, tt.existing)
+			scaffold := &Scaffold{
+				Registry: writeRegistry(t, configurationFile),
+				Template: "gatling/scala-sbt",
+				Values:   map[string]string{"NameWord": "orders", "PackagePath": "org/example"},
+			}
+
+			summary, err := Write(context.Background(), tokenSpec(), Options{
+				Destination: destination, Package: "org.example", IfExists: tt.ifExists, Scaffold: scaffold,
+			})
+
+			if err != nil {
+				t.Fatalf("Write() error = %v", err)
+			}
+			got := slices.DeleteFunc(summary.Warnings, func(warning string) bool { return strings.HasPrefix(warning, "warning: skipped ") })
+			var want []string
+			if tt.warning != "" {
+				want = []string{tt.warning}
+			}
+			if !slices.Equal(got, want) {
+				t.Errorf("warnings = %q, want %q", got, want)
+			}
+		})
+	}
+}
+
+// maskLine is what keeps the value of the token out of the log of a run.
+const maskLine = `picatinny.redaction.additionalSensitiveKeys = ${?picatinny.redaction.additionalSensitiveKeys} ["token"]`
 
 // tokenSpec describes one request that is sent with a token.
 func tokenSpec() *codegen.Spec {

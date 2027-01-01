@@ -94,7 +94,10 @@ With `--init` the settings are in `src/test/resources/simulation.conf`, each rea
 token = ${?TOKEN}
 basicUsername = ${?BASIC_USERNAME}
 basicPassword = ${?BASIC_PASSWORD}
+picatinny.redaction.additionalSensitiveKeys = ${?picatinny.redaction.additionalSensitiveKeys} ["token", "basicUsername", "basicPassword"]
 ```
+
+The last line keeps the values out of the log of a run: on its own, picatinny masks only the names it knows.
 
 Set the variables of your project and run:
 

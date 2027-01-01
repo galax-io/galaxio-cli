@@ -98,7 +98,7 @@ var originNotes = map[codegen.Origin]string{
 // choose returns the value of p. A secret of a description is published with it;
 // a recorded one is not repeated.
 func (p part) choose() choice {
-	secret := p.secret || p.format == "password" || isSecretName(p.key)
+	secret := p.secret || p.format == "password" || codegen.IsSecretName(p.key)
 	if p.value.Origin != "" && (!secret || !p.isRecorded()) {
 		literal, ok := scalaLiteral(p.typ, p.value.Text)
 		if !ok {
@@ -168,38 +168,6 @@ func (p part) madeUpNumber(value float64, up func(float64) float64, down func(fl
 	literal, _ := scalaLiteral(p.typ, strconv.FormatFloat(value, 'f', -1, 64))
 
 	return literal
-}
-
-var (
-	secretWords = setOf(
-		"authorization", "auth", "token", "jwt", "secret", "password", "passwd", "pwd", "session", "sid",
-		"credential", "credentials", "apikey", "csrf", "xsrf",
-	)
-	secretPairs    = setOf("api key", "subscription key", "private key", "access key")
-	secretSuffixes = []string{"token", "password", "secret", "sessionid", "sessid", "apikey"}
-)
-
-// isSecretName tells whether a name is one of a secret.
-func isSecretName(name string) bool {
-	words := codegen.SplitWords(name)
-	for i := range words {
-		words[i] = strings.ToLower(words[i])
-	}
-	for i, word := range words {
-		if _, found := secretWords[word]; found {
-			return true
-		}
-		if i > 0 {
-			if _, found := secretPairs[words[i-1]+" "+word]; found {
-				return true
-			}
-		}
-		if slices.ContainsFunc(secretSuffixes, func(suffix string) bool { return strings.HasSuffix(word, suffix) }) {
-			return true
-		}
-	}
-
-	return false
 }
 
 // variable is a value the parts of one group share.
@@ -398,19 +366,19 @@ func collectVariables(spec *codegen.Spec) collection {
 		result.markSecret(name)
 	}
 	for name := range spec.Variables {
-		if isSecretName(name) {
+		if codegen.IsSecretName(name) {
 			result.markSecret(name)
 		}
 	}
 	for _, group := range spec.Groups {
 		for _, request := range group.Requests {
 			for _, param := range request.Params {
-				if param.Secret || isSecretName(param.Name) {
+				if param.Secret || codegen.IsSecretName(param.Name) {
 					result.markReferences(param.Value)
 				}
 			}
 			for _, header := range request.Headers {
-				if header.Secret || isSecretName(header.Name) {
+				if header.Secret || codegen.IsSecretName(header.Name) {
 					result.markReferences(header.Value)
 				}
 			}
@@ -460,7 +428,7 @@ func (c collection) resolve(name string) (codegen.Value, bool) {
 // leadsToSecret tells whether a variable is a secret or is made of one. The
 // variables in visited were asked before.
 func (c collection) leadsToSecret(name string, visited map[string]struct{}) bool {
-	if _, secret := c.secrets[name]; secret || isSecretName(name) {
+	if _, secret := c.secrets[name]; secret || codegen.IsSecretName(name) {
 		return true
 	}
 	if _, found := visited[name]; found {

@@ -320,7 +320,7 @@ func (w *jsonWalk) value(path bodyPath, secret bool) {
 			w.writeString(path, key, false)
 			w.space()
 			w.take(1)
-			w.value(path.field(name), secret || isSecretName(name))
+			w.value(path.field(name), secret || codegen.IsSecretName(name))
 		})
 	case '[':
 		w.items(']', func() { w.value(path.element(), secret) })

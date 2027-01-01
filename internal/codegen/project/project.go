@@ -117,6 +117,11 @@ func Write(ctx context.Context, spec *codegen.Spec, opts Options) (Summary, erro
 		return Summary{}, fmt.Errorf("write generated files: %w", err)
 	}
 	warnings = append(warnings, stale...)
+	stale, err = staleConfiguration(template, output, opts)
+	if err != nil {
+		return Summary{}, fmt.Errorf("write generated files: %w", err)
+	}
+	warnings = append(warnings, stale...)
 
 	files := layOut(template, output.Files, opts.Scaffold)
 	held, err := holdAllScenario(files, output, opts)
@@ -190,10 +195,7 @@ func addSettings(template []file, settings []string) []string {
 		return nil
 	}
 
-	lines := make([]string, len(settings))
-	for i, setting := range settings {
-		lines[i] = setting + " = ${?" + codegen.EnvName(setting) + "}"
-	}
+	lines := settingLines(settings)
 	index := slices.IndexFunc(template, func(candidate file) bool { return candidate.path == configurationFile })
 	if index < 0 {
 		return []string{"the authorization needs gatling-picatinny and these lines in simulation.conf: " + strings.Join(lines, "; ")}
@@ -202,6 +204,52 @@ func addSettings(template []file, settings []string) []string {
 	template[index].content = fmt.Appendf(kept, "\n\n%s\n", strings.Join(lines, "\n"))
 
 	return nil
+}
+
+// settingLines returns the lines of simulation.conf that give the settings their
+// values, and the one that keeps the values out of the log of a run: picatinny
+// masks only the names it knows.
+func settingLines(settings []string) []string {
+	lines := make([]string, 0, len(settings)+1)
+	names := make([]string, 0, len(settings))
+	for _, setting := range settings {
+		lines = append(lines, setting+" = ${?"+codegen.EnvName(setting)+"}")
+		names = append(names, strconv.Quote(setting))
+	}
+	const masked = "picatinny.redaction.additionalSensitiveKeys"
+
+	return append(lines, masked+" = ${?"+masked+"} ["+strings.Join(names, ", ")+"]")
+}
+
+// staleConfiguration warns when the simulation.conf on disk stays and lacks a
+// line of the settings, so that a run would miss a value or log one.
+func staleConfiguration(template []file, output renderer.Output, opts Options) ([]string, error) {
+	kept := opts.IfExists == codegen.IfExistsSuffix || opts.IfExists == codegen.IfExistsSkip
+	templated := slices.ContainsFunc(template, func(candidate file) bool { return candidate.path == configurationFile })
+	if len(output.Settings) == 0 || !kept || !templated {
+		return nil, nil
+	}
+
+	existing, err := os.ReadFile(filepath.Join(opts.Destination, configurationFile))
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	lines := settingLines(output.Settings)
+	missing := slices.DeleteFunc(slices.Clone(lines), func(line string) bool { return strings.Contains(string(existing), line) })
+	if len(missing) == 0 {
+		return nil, nil
+	}
+
+	name := path.Base(configurationFile)
+	remedy := "add " + strings.Join(missing, "; ")
+	if opts.IfExists == codegen.IfExistsSuffix {
+		remedy = "take them from " + name + ".generated"
+	}
+
+	return []string{fmt.Sprintf("%s is kept and lacks settings of the authorization: %s", name, remedy)}, nil
 }
 
 // staleAuthActions warns when the AuthActions on disk stays and declares no
