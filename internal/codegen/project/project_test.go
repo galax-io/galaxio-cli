@@ -205,6 +205,10 @@ func TestWriteWarnsAboutAConfigurationThatStays(t *testing.T) {
 		},
 		{name: "replaced", existing: earlier, ifExists: codegen.IfExistsOverwrite},
 		{name: "one with the settings", existing: current, ifExists: codegen.IfExistsSuffix},
+		{
+			name: "one with the settings commented out", existing: "# token = ${?TOKEN}\n  // " + maskLine + "\n", ifExists: codegen.IfExistsSkip,
+			warning: "simulation.conf is kept and lacks settings of the authorization: add token = ${?TOKEN}; " + maskLine,
+		},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			destination := t.TempDir()

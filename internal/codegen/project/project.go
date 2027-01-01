@@ -238,7 +238,8 @@ func staleConfiguration(template []file, output renderer.Output, opts Options) (
 		return nil, err
 	}
 	lines := settingLines(output.Settings)
-	missing := slices.DeleteFunc(slices.Clone(lines), func(line string) bool { return strings.Contains(string(existing), line) })
+	active := uncommented(string(existing))
+	missing := slices.DeleteFunc(slices.Clone(lines), func(line string) bool { return strings.Contains(active, line) })
 	if len(missing) == 0 {
 		return nil, nil
 	}
@@ -250,6 +251,16 @@ func staleConfiguration(template []file, output renderer.Output, opts Options) (
 	}
 
 	return []string{fmt.Sprintf("%s is kept and lacks settings of the authorization: %s", name, remedy)}, nil
+}
+
+// uncommented returns the lines of a configuration that are no comment.
+func uncommented(configuration string) string {
+	lines := slices.DeleteFunc(strings.Split(configuration, "\n"), func(line string) bool {
+		start := strings.TrimSpace(line)
+		return strings.HasPrefix(start, "#") || strings.HasPrefix(start, "//")
+	})
+
+	return strings.Join(lines, "\n")
 }
 
 // staleAuthActions warns when the AuthActions on disk stays and declares no
