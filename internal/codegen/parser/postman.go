@@ -730,7 +730,8 @@ func normalizePostmanAuth(key string, auth *postmanAuth) codegen.AuthScheme {
 
 // addPostmanAuth applies the auth block of a request over its headers and query
 // parameters as Postman sends them, and returns the authorization. Without a
-// block the Authorization header of the request is the authorization.
+// block, or with one that has nothing to sign with, the Authorization header of
+// the request is the authorization.
 func addPostmanAuth(request *codegen.Request, auth *postmanAuth) foundAuthorization {
 	found := postmanAuthorization(auth)
 	if found.authorization == nil {
@@ -739,9 +740,33 @@ func addPostmanAuth(request *codegen.Request, auth *postmanAuth) foundAuthorizat
 		}
 		return takeAuthorizationHeader(request)
 	}
+	if hasNothingToSign(auth) {
+		if own := takeAuthorizationHeader(request); own.authorization != nil || own.unsupported != "" {
+			return own
+		}
+	}
 	found.taken = append(found.taken, clearPlaceOf(request, auth.Type, *found.authorization)...)
 
 	return found
+}
+
+// hasNothingToSign reports whether a block lacks the token or the key that
+// Postman needs: it then sends the request as written, without the block.
+func hasNothingToSign(auth *postmanAuth) bool {
+	switch strings.ToLower(strings.TrimSpace(auth.Type)) {
+	case "bearer":
+		return findPostmanAuthValue(auth.Bearer, "token") == ""
+	case "oauth2":
+		return findPostmanAuthValue(auth.OAuth2, "accessToken") == ""
+	case "jwt":
+		key := "privateKey"
+		if algorithm := findPostmanAuthValue(auth.JWT, "algorithm"); algorithm == "" || strings.HasPrefix(algorithm, "HS") {
+			key = "secret"
+		}
+		return findPostmanAuthValue(auth.JWT, key) == ""
+	default:
+		return false
+	}
 }
 
 // clearPlaceOf removes what Postman replaces with the authorization of a block:

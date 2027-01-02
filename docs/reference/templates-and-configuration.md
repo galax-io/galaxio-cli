@@ -246,7 +246,7 @@ examples/templates/
 
 ### Authorization of HAR and Postman
 
-`AuthActions` reads the settings with `getStringParam` of gatling-picatinny when the simulation starts, and `authorize` puts them into the session. Every group scenario and `AllScenario` run it once per virtual user before their requests. A request gets the authorization of the collection as Postman applies it, with inheritance from folders, over a block without a type, and with `noauth`. As Postman does, it takes the place of the header or the query parameter it is sent in, and OAuth 2.0 takes both the `Authorization` header and `access_token`.
+`AuthActions` reads the settings with `getStringParam` of gatling-picatinny when the simulation starts, and `authorize` puts them into the session. Every group scenario and `AllScenario` run it once per virtual user before their requests. A request gets the authorization of the collection as Postman applies it, with inheritance from folders, over a block without a type, and with `noauth`. As Postman does, it takes the place of the header or the query parameter it is sent in, and OAuth 2.0 takes both the `Authorization` header and `access_token`. A `bearer` or OAuth 2.0 block without a token and a `jwt` block without a key do not replace the `Authorization` header of a request that has one: that header is its authorization.
 
 | Source | Request | Settings without a variable |
 | --- | --- | --- |
