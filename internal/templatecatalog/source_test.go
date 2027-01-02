@@ -449,6 +449,30 @@ func TestExtractZipDropsTheSpecialBitsOfAnEntry(t *testing.T) {
 	}
 }
 
+func TestLoadRegistryRefusesAGitHubSourceWithAQueryWithoutSendingIt(t *testing.T) {
+	t.Parallel()
+	sources := map[string]string{
+		"after the repository": "github:owner/repo?access_token=s3c",
+		"after the ref":        "github:owner/repo#main?access_token=s3c",
+	}
+
+	for name, source := range sources {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			fetcher := SourceFetcher{HTTPClient: &http.Client{Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
+				t.Errorf("sent %s; want no request", r.URL)
+				return nil, errors.New("no request expected")
+			})}}
+
+			_, err := fetcher.LoadRegistry(t.Context(), source)
+
+			if err == nil || !strings.Contains(err.Error(), "takes no query string") || strings.Contains(err.Error(), "s3c") {
+				t.Errorf("error %v; want the source refused without its secret", err)
+			}
+		})
+	}
+}
+
 func TestLoadRegistryRefusesAnAddressWithAPasswordInsteadOfReadingItAsAPath(t *testing.T) {
 	t.Parallel()
 	tests := []struct {
