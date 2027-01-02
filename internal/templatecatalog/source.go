@@ -156,6 +156,9 @@ func parseGitHubSource(written string) (githubSource, error) {
 	decoded := unescaped(location)
 	named := unescaped(ref)
 	segments := strings.FieldsFunc(decoded+"/"+named, func(r rune) bool { return r == '/' || r == '\\' })
+	if _, query, _ := strings.Cut(decoded+named, "?"); strings.Contains(query, "=") {
+		return githubSource{}, errors.New("github source takes no query string")
+	}
 	if slices.Contains(segments, ".") || slices.Contains(segments, "..") {
 		return githubSource{}, fmt.Errorf(`github source must not contain "." or ".." segments, got %q`, "github:"+written)
 	}

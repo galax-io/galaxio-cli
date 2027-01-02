@@ -5,9 +5,12 @@ import (
 	"fmt"
 	"net/url"
 	"os"
+	"path/filepath"
 	"regexp"
 	"strconv"
 	"strings"
+
+	"gitlab.com/gitlab-org/labkit/mask"
 )
 
 // hidden stands for a value that is not repeated.
@@ -24,17 +27,27 @@ const HowToWriteAnAddress = `a value with "@" is an "http://" or "https://" addr
 // name and password.
 var repository = regexp.MustCompile(`^github:/*[\w.-]+/[\w.-]+(/[^:#]*)?(#[^:]*)?$`)
 
+// unknownSecret matches a parameter of a query that holds a secret under a name
+// mask.URL does not know: the signature of an Azure link, and a name that ends
+// as a credential or a password written short.
+var unknownSecret = regexp.MustCompile(`(?i)([?&](?:sig|[^=&#?]*(?:auth|passwd|pwd|credentials?))=)[^&#]+`)
+
 // WithoutCredentials gives value as a message names it: an address without its
-// user and password, and "(not shown)" for what is not repeated.
+// user and password and with "[FILTERED]" for each secret of its query, and
+// "(not shown)" for what is not repeated.
 func WithoutCredentials(value string) string {
-	return shown(value, "")
+	return withoutSecretParameters(shown(value, ""))
 }
 
 // Mask gives value as a command shows it: the user and password of an address
-// read "***@", so that a reader sees that there are some.
+// read "***@", so that a reader sees that there are some, and each secret of its
+// query "[FILTERED]".
 func Mask(value string) string {
-	return shown(value, "***@")
+	return withoutSecretParameters(shown(value, "***@"))
 }
+
+// HasPassword reports a value with a user or a password of an address in it.
+func HasPassword(value string) bool { return shown(value, "") != value }
 
 // IsShown reports a value that may be repeated and read.
 func IsShown(value string) bool {
@@ -42,15 +55,19 @@ func IsShown(value string) bool {
 }
 
 // Redact gives message with every repetition of value, as typed or quoted,
-// written as WithoutCredentials names it.
+// written as WithoutCredentials names it. The secrets of a query are masked in
+// value read as the path of a file too, which is cleaned and may lack "local:".
 func Redact(message, value string) string {
-	named := WithoutCredentials(value)
-	if named == value {
-		return message
+	if named := WithoutCredentials(value); named != value {
+		quoted := strconv.Quote(value)
+		message = strings.ReplaceAll(strings.ReplaceAll(message, value, named), quoted[1:len(quoted)-1], named)
 	}
-	quoted := strconv.Quote(value)
+	cleaned := filepath.Clean(strings.TrimPrefix(value, "local:"))
+	if masked := withoutSecretParameters(cleaned); masked != cleaned {
+		message = strings.ReplaceAll(message, cleaned, masked)
+	}
 
-	return strings.ReplaceAll(strings.ReplaceAll(message, value, named), quoted[1:len(quoted)-1], named)
+	return message
 }
 
 // MayHoldPassword reports a document that may quote a password: one with an
@@ -77,6 +94,21 @@ func shown(value, user string) string {
 	}
 
 	return hidden
+}
+
+// withoutSecretParameters gives value with each secret of a query replaced.
+// mask.URL is given what follows a "?" only, up to the next "#": it would
+// rewrite a user and a fragment, and refuse a host it cannot parse.
+func withoutSecretParameters(value string) string {
+	parts := strings.Split(value, "#")
+	for i, part := range parts {
+		if start := strings.IndexByte(part, '?'); start >= 0 {
+			query := unknownSecret.ReplaceAllString(part[start:], "${1}"+mask.RedactionString)
+			parts[i] = part[:start] + mask.URL(query)
+		}
+	}
+
+	return strings.Join(parts, "#")
 }
 
 // hasAt reports an "@", also percent-encoded.

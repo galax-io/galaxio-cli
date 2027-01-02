@@ -13,6 +13,9 @@ import (
 
 const matrixSecret = "Zq9xSecret"
 
+// minimalSpec is the smallest API specification a project is generated from.
+const minimalSpec = "openapi: 3.0.0\ninfo:\n  title: t\n  version: \"1\"\npaths:\n  /a:\n    get:\n      responses:\n        \"200\":\n          description: ok\n"
+
 // passwordForms are the ways an address with a password can be written on a
 // command line.
 var passwordForms = map[string]string{
@@ -151,7 +154,6 @@ func TestNoStoredOrListedAddressShowsAPassword(t *testing.T) {
 		{"template", "configure", "--show"},
 		{"generate", "swagger", "--from", "openapi.yaml", "--dest", "out", "--init"},
 	}
-	spec := "openapi: 3.0.0\ninfo:\n  title: t\n  version: \"1\"\npaths:\n  /a:\n    get:\n      responses:\n        \"200\":\n          description: ok\n"
 
 	for name, value := range passwordForms {
 		quoted := strconv.Quote(value)
@@ -166,7 +168,7 @@ func TestNoStoredOrListedAddressShowsAPassword(t *testing.T) {
 				t.Chdir(dir)
 				t.Setenv(configEnv, filepath.Join(dir, "config.yaml"))
 				writeTestFile(t, dir, "config.yaml", content)
-				writeTestFile(t, dir, "openapi.yaml", spec)
+				writeTestFile(t, dir, "openapi.yaml", minimalSpec)
 				writeTestFile(t, dir, "registry/galaxio-registry.yaml",
 					"apiVersion: galaxio.io/v1\nkind: TemplateRegistry\npacks:\n  - name: a\n    source: "+quoted+"\n")
 

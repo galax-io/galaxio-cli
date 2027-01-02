@@ -53,8 +53,8 @@ func (e timeoutError) Error() string {
 func (e timeoutError) Unwrap() error { return e.err }
 
 // Get returns the body of the request, whole or not at all. A nil client is
-// http.DefaultClient. A user and password written in the address are sent and
-// never named in an error.
+// http.DefaultClient. A user, a password and a secret of the query written in
+// the address are sent and never named in an error.
 func Get(ctx context.Context, client *http.Client, request Request) ([]byte, error) {
 	return get(ctx, client, request, MaxBytes)
 }
@@ -72,11 +72,15 @@ func get(ctx context.Context, client *http.Client, request Request, limit int64)
 	}
 	req, err := http.NewRequestWithContext(limited, http.MethodGet, request.URL, nil)
 	if err != nil {
+		var failed *url.Error
+		if errors.As(err, &failed) {
+			failed.URL = WithoutCredentials(failed.URL)
+		}
 		return nil, err
 	}
 	maps.Copy(req.Header, request.Header)
 	req.Header.Set("User-Agent", "galaxio-cli")
-	hasUser := named != request.URL
+	hasUser := HasPassword(request.URL)
 	request.URL = named
 
 	resp, err := client.Do(req)
