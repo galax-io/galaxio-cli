@@ -33,9 +33,9 @@ Two observable behaviors follow from that contract. First, flag values such as `
 Log parsing and run reporting cross a repository and license boundary:
 
 - **`github.com/galax-io/parsec`** (`MIT` license) owns the low-level Gatling `simulation.log` readers (text and binary codecs), format detection, version policy, and canonical primitives such as sample outcomes, request positions, and run bounds.
-- **`galaxio-cli`** (`GPL-2.0-only` license) owns all statistical aggregation, formatting, terminal behavior, and legacy JSON exports (`stats.json` and `global_stats.json`).
+- **`galaxio-cli`** (`GPL-2.0-or-later` license) owns all statistical aggregation, formatting, terminal behavior, and legacy JSON exports (`stats.json` and `global_stats.json`).
 
-Keeping aggregate arithmetic out of `parsec` prevents library consumers from inheriting CLI-specific policies such as percentile estimation choices, rounding rules, or exit-code conventions. At the same time, licensing `parsec` under `MIT` (which the FSF classifies as GPLv2-compatible) lets the `GPL-2.0-only` CLI depend on it without relicensing either project. That same `GPL-2.0-only` constraint governs dependency selection across the codebase: libraries under licences incompatible with GPLv2 (such as `Apache-2.0`) are avoided, and the static build (`CGO_ENABLED=0`) keeps the distroless container free of C runtime libraries.
+Keeping aggregate arithmetic out of `parsec` prevents library consumers from inheriting CLI-specific policies such as percentile estimation choices, rounding rules, or exit-code conventions. At the same time, licensing `parsec` under `MIT` lets closed-source consumers use it as well as the CLI. The CLI's "or later" keeps it copyleft and lets it depend on `Apache-2.0` libraries, a build that includes them being distributed under version 3 of the GNU GPL. The static build (`CGO_ENABLED=0`) keeps the distroless container free of C runtime libraries.
 
 ## How code generation and templates fit together
 

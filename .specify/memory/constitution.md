@@ -142,10 +142,10 @@ were exactly the class of defect a golden test catches and a unit test does not.
   explains why the standard library or an existing dependency is insufficient, and records
   the decision in `research.md`. Direct dependencies at ratification: `spf13/cobra`,
   `pb33f/libopenapi`, `gopkg.in/yaml.v3`.
-- Licence compatibility is part of the decision. This repository is GPL-2.0-only; a module
-  under a licence the FSF treats as incompatible with it (Apache-2.0 among them) MUST NOT be
-  imported until the licence question is settled. `parsec` (MIT) is compatible. The
-  relicensing decision is galaxio-cli#48 and is recorded there, not here.
+- Licence compatibility is part of the decision. This repository is GPL-2.0-or-later, moved
+  from GPL-2.0-only by the maintainer on 2027-01-02: copyleft stays, and an Apache-2.0 module
+  may be imported, a build that includes it being distributed under version 3. A module under a
+  licence the FSF treats as incompatible with GPL version 3 MUST NOT be imported.
 - The binary is static (`CGO_ENABLED=0`) and ships in a distroless image; a dependency that
   needs cgo or a runtime library is out unless the plan shows how the image still works.
 
@@ -225,4 +225,4 @@ Rationale: users find every utility in one place and at one version, on a laptop
   added or materially expanded; PATCH — wording with no change of meaning.
 - A plan's Constitution Check names only the principles the change touches.
 
-**Version**: 4.2.0 | **Ratified**: 2026-09-02 | **Last Amended**: 2026-12-25
+**Version**: 4.3.0 | **Ratified**: 2026-09-02 | **Last Amended**: 2027-01-02
