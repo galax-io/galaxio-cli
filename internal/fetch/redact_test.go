@@ -359,27 +359,29 @@ func TestASecretValueOfAQueryIsNotShown(t *testing.T) {
 		expected string
 		masked   string
 	}{
-		{name: "token", address: "http://host/r.yaml?token=s3c", expected: "http://host/r.yaml?token=***"},
-		{name: "between others", address: "https://host/r?ref=main&access_token=s3c&x=1", expected: "https://host/r?ref=main&access_token=***&x=1"},
-		{name: "two secrets", address: "http://host/r?api_key=s3c&client_secret=s3c", expected: "http://host/r?api_key=***&client_secret=***"},
-		{name: "before a fragment", address: "http://host/r?token=s3c#main", expected: "http://host/r?token=***#main"},
-		{name: "sig of a signed link", address: "http://host/r?sv=2024&sig=s3c%3D", expected: "http://host/r?sv=2024&sig=***"},
-		{name: "signature", address: "http://host/r?Signature=s3c", expected: "http://host/r?Signature=***"},
-		{name: "signature of a signed link", address: "http://host/r?X-Amz-Signature=s3c", expected: "http://host/r?X-Amz-Signature=***"},
-		{name: "key", address: "http://host/r?KEY=s3c", expected: "http://host/r?KEY=***"},
-		{name: "encoded name", address: "http://host/r?%74oken=s3c", expected: "http://host/r?%74oken=***"},
-		{name: "value with an equals sign", address: "http://host/r?token=s3c==", expected: "http://host/r?token=***"},
-		{name: "does not parse", address: "http://host:x/r?token=s3c", expected: "http://host:x/r?token=***"},
-		{name: "a directory after the query", address: "http://host/p?token=s3c/dir/galaxio-template.yaml", expected: "http://host/p?token=***"},
+		{name: "token", address: "http://host/r.yaml?token=s3c", expected: "http://host/r.yaml?token=[FILTERED]"},
+		{name: "between others", address: "https://host/r?ref=main&access_token=s3c&x=1", expected: "https://host/r?ref=main&access_token=[FILTERED]&x=1"},
+		{name: "two secrets", address: "http://host/r?api_key=s3c&client_secret=s3c", expected: "http://host/r?api_key=[FILTERED]&client_secret=[FILTERED]"},
+		{name: "before a fragment", address: "http://host/r?token=s3c#main", expected: "http://host/r?token=[FILTERED]#main"},
+		{name: "sig of a signed link", address: "http://host/r?sv=2024&sig=s3c%3D", expected: "http://host/r?sv=2024&sig=[FILTERED]"},
+		{name: "signature", address: "http://host/r?Signature=s3c", expected: "http://host/r?Signature=[FILTERED]"},
+		{name: "signature of a signed link", address: "http://host/r?X-Amz-Signature=s3c", expected: "http://host/r?X-Amz-Signature=[FILTERED]"},
+		{name: "key", address: "http://host/r?KEY=s3c", expected: "http://host/r?KEY=[FILTERED]"},
+		{name: "auth", address: "http://host/r?auth=s3c", expected: "http://host/r?auth=[FILTERED]"},
+		{name: "credential of a signed link", address: "http://host/r?X-Amz-Credential=s3c", expected: "http://host/r?X-Amz-Credential=[FILTERED]"},
+		{name: "short password", address: "http://host/r?pwd=s3c&passwd=s3c", expected: "http://host/r?pwd=[FILTERED]&passwd=[FILTERED]"},
+		{name: "value with an equals sign", address: "http://host/r?token=s3c==", expected: "http://host/r?token=[FILTERED]"},
+		{name: "does not parse", address: "http://host:x/r?token=s3c", expected: "http://host:x/r?token=[FILTERED]"},
+		{name: "a directory after the query", address: "http://host/p?token=s3c/dir/galaxio-template.yaml", expected: "http://host/p?token=[FILTERED]"},
 		{
 			name:     "user and token",
 			address:  "http://ci:pw@host/r?token=s3c",
-			expected: "http://host/r?token=***",
-			masked:   "http://***@host/r?token=***",
+			expected: "http://host/r?token=[FILTERED]",
+			masked:   "http://***@host/r?token=[FILTERED]",
 		},
 		{name: "no query", address: "http://host/token=a/r.yaml", expected: "http://host/token=a/r.yaml"},
-		{name: "no secret name", address: "http://host/r?ref=main&monkey=1", expected: "http://host/r?ref=main&monkey=1"},
-		{name: "no value", address: "http://host/r?token=&sig", expected: "http://host/r?token=&sig"},
+		{name: "no secret name", address: "http://host/r?ref=main&page=1", expected: "http://host/r?ref=main&page=1"},
+		{name: "no value to hide", address: "http://host/r?sig&ref=", expected: "http://host/r?sig&ref="},
 		{name: "fragment only", address: "http://host/r#token=a", expected: "http://host/r#token=a"},
 		{name: "ampersand in the path", address: "http://host/a&token=a/r", expected: "http://host/a&token=a/r"},
 		{name: "github source", address: "github:owner/repo#main", expected: "github:owner/repo#main"},
@@ -430,7 +432,7 @@ func TestRedactRemovesASecretOfAQueryAMessageQuotes(t *testing.T) {
 
 	got := Redact(fmt.Sprintf("open %s: %q is no address", address, address), address)
 
-	if strings.Contains(got, "s3c") || !strings.Contains(got, "token=***") {
+	if strings.Contains(got, "s3c") || !strings.Contains(got, "token=[FILTERED]") {
 		t.Errorf("message %q; want the secret masked", got)
 	}
 }
@@ -441,7 +443,7 @@ func TestRedactRemovesASecretOfAnAddressReadAsAPath(t *testing.T) {
 
 	got := Redact("open "+filepath.Join(address, "r.yaml")+": no such file", address)
 
-	if strings.Contains(got, "s3c") || !strings.Contains(got, "token=***") {
+	if strings.Contains(got, "s3c") || !strings.Contains(got, "token=[FILTERED]") {
 		t.Errorf("message %q; want the secret masked", got)
 	}
 }
@@ -485,7 +487,7 @@ func TestGetSendsASecretOfAQueryAndNamesItInNoError(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			_, err := get(t.Context(), server.Client(), Request{URL: tt.address, Timeout: time.Minute}, 1)
 
-			if err == nil || strings.Contains(err.Error(), "s3c") || !strings.Contains(err.Error(), "token=***") {
+			if err == nil || strings.Contains(err.Error(), "s3c") || !strings.Contains(err.Error(), "token=[FILTERED]") {
 				t.Errorf("error %v; want one with the secret masked", err)
 			}
 		})

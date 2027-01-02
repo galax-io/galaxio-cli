@@ -7,11 +7,10 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
-	"slices"
 	"strconv"
 	"strings"
 
-	"github.com/galax-io/galaxio-cli/internal/codegen"
+	"gitlab.com/gitlab-org/labkit/mask"
 )
 
 // hidden stands for a value that is not repeated.
@@ -28,11 +27,13 @@ const HowToWriteAnAddress = `a value with "@" is an "http://" or "https://" addr
 // name and password.
 var repository = regexp.MustCompile(`^github:/*[\w.-]+/[\w.-]+(/[^:#]*)?(#[^:]*)?$`)
 
-// queryParameter is a parameter of a query that has a value.
-var queryParameter = regexp.MustCompile(`[?&][^=&#?]+=[^&#]+`)
+// unknownSecret matches a parameter of a query that holds a secret under a name
+// mask.URL does not know: the signature of an Azure link, a credential or a
+// password written short.
+var unknownSecret = regexp.MustCompile(`(?i)([?&](?:sig|auth|passwd|pwd|[^=&#?]*credentials?)=)[^&#]+`)
 
 // WithoutCredentials gives value as a message names it: an address without its
-// user and password and with "***" for each secret of its query, and
+// user and password and with "[FILTERED]" for each secret of its query, and
 // "(not shown)" for what is not repeated.
 func WithoutCredentials(value string) string {
 	return withoutSecretParameters(shown(value, ""))
@@ -40,7 +41,7 @@ func WithoutCredentials(value string) string {
 
 // Mask gives value as a command shows it: the user and password of an address
 // read "***@", so that a reader sees that there are some, and each secret of its
-// query "***".
+// query "[FILTERED]".
 func Mask(value string) string {
 	return withoutSecretParameters(shown(value, "***@"))
 }
@@ -95,39 +96,17 @@ func shown(value, user string) string {
 	return hidden
 }
 
-// withoutSecretParameters gives value with "***" in place of the value of each
-// parameter of its query that is named as a secret, and the rest as it is.
+// withoutSecretParameters gives value with each secret of its query replaced,
+// and what comes before the query as it is: mask.URL is given the query only,
+// as it would rewrite a user and refuse a host it cannot parse.
 func withoutSecretParameters(value string) string {
 	start := strings.IndexByte(value, '?')
 	if start < 0 {
 		return value
 	}
+	query := unknownSecret.ReplaceAllString(value[start:], "${1}"+mask.RedactionString)
 
-	return value[:start] + queryParameter.ReplaceAllStringFunc(value[start:], maskedParameter)
-}
-
-// maskedParameter is withoutSecretParameters for one parameter, written with the
-// "?" or "&" before it.
-func maskedParameter(parameter string) string {
-	name, _, _ := strings.Cut(parameter[1:], "=")
-	decoded, err := url.QueryUnescape(name)
-	if err != nil {
-		decoded = name
-	}
-	if !isSecretParameter(decoded) {
-		return parameter
-	}
-
-	return parameter[:1] + name + "=***"
-}
-
-// isSecretParameter reports the name of a query parameter that holds a secret:
-// a name of a secret, "key", or one of the signature of a signed link.
-func isSecretParameter(name string) bool {
-	return codegen.IsSecretName(name) || strings.EqualFold(name, "key") ||
-		slices.ContainsFunc(codegen.SplitWords(name), func(word string) bool {
-			return strings.EqualFold(word, "sig") || strings.EqualFold(word, "signature")
-		})
+	return value[:start] + mask.URL(query)
 }
 
 // hasAt reports an "@", also percent-encoded.

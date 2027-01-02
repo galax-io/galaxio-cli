@@ -579,8 +579,8 @@ func tokenRegistry(t *testing.T) (registry string, pack string, host string) {
 
 func TestASuccessfulCommandMasksTheTokenOfASource(t *testing.T) {
 	registry, pack, host := tokenRegistry(t)
-	maskedRegistry := "http://" + host + "/galaxio-registry.yaml?access_token=***"
-	maskedPack := "http://" + host + "/galaxio-pack.yaml?access_token=***"
+	maskedRegistry := "http://" + host + "/galaxio-registry.yaml?access_token=[FILTERED]"
+	maskedPack := "http://" + host + "/galaxio-pack.yaml?access_token=[FILTERED]"
 	tests := []struct {
 		name  string
 		args  []string
@@ -614,7 +614,7 @@ func TestASuccessfulCommandMasksTheTokenOfASource(t *testing.T) {
 
 func TestTemplateConfigureKeepsTheTokenAndShowsItMasked(t *testing.T) {
 	registry, _, host := tokenRegistry(t)
-	masked := "http://" + host + "/galaxio-registry.yaml?access_token=***"
+	masked := "http://" + host + "/galaxio-registry.yaml?access_token=[FILTERED]"
 	configFile := filepath.Join(t.TempDir(), "config.yaml")
 	t.Setenv(configEnv, configFile)
 
@@ -737,8 +737,8 @@ func TestATokenOfAnAddressRefusesNoCommandLine(t *testing.T) {
 		args []string
 		says string
 	}{
-		{name: "as an argument", args: []string{"template", "configure", address}, says: "token=***"},
-		{name: "as a flag", args: []string{"doctor", "-o", address}, says: "token=***"},
+		{name: "as an argument", args: []string{"template", "configure", address}, says: "token=[FILTERED]"},
+		{name: "as a flag", args: []string{"doctor", "-o", address}, says: "token=[FILTERED]"},
 		{name: "unknown command", args: []string{"template", "lst", address}, says: `unknown command "lst"`},
 	}
 
