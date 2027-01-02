@@ -1,14 +1,17 @@
 package fetch
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
 	"io"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -345,5 +348,149 @@ func TestADocumentInUTF16MayHoldAPassword(t *testing.T) {
 
 	if !MayHoldPassword([]byte{0xff, 0xfe, 'a', 0, ':', 0}) {
 		t.Error("MayHoldPassword() = false, want a document whose bytes cannot be searched taken for one that may")
+	}
+}
+
+func TestASecretValueOfAQueryIsNotShown(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name     string
+		address  string
+		expected string
+		masked   string
+	}{
+		{name: "token", address: "http://host/r.yaml?token=s3c", expected: "http://host/r.yaml?token=***"},
+		{name: "between others", address: "https://host/r?ref=main&access_token=s3c&x=1", expected: "https://host/r?ref=main&access_token=***&x=1"},
+		{name: "two secrets", address: "http://host/r?api_key=s3c&client_secret=s3c", expected: "http://host/r?api_key=***&client_secret=***"},
+		{name: "before a fragment", address: "http://host/r?token=s3c#main", expected: "http://host/r?token=***#main"},
+		{name: "sig of a signed link", address: "http://host/r?sv=2024&sig=s3c%3D", expected: "http://host/r?sv=2024&sig=***"},
+		{name: "signature", address: "http://host/r?Signature=s3c", expected: "http://host/r?Signature=***"},
+		{name: "signature of a signed link", address: "http://host/r?X-Amz-Signature=s3c", expected: "http://host/r?X-Amz-Signature=***"},
+		{name: "key", address: "http://host/r?KEY=s3c", expected: "http://host/r?KEY=***"},
+		{name: "encoded name", address: "http://host/r?%74oken=s3c", expected: "http://host/r?%74oken=***"},
+		{name: "value with an equals sign", address: "http://host/r?token=s3c==", expected: "http://host/r?token=***"},
+		{name: "does not parse", address: "http://host:x/r?token=s3c", expected: "http://host:x/r?token=***"},
+		{name: "a directory after the query", address: "http://host/p?token=s3c/dir/galaxio-template.yaml", expected: "http://host/p?token=***"},
+		{
+			name:     "user and token",
+			address:  "http://ci:pw@host/r?token=s3c",
+			expected: "http://host/r?token=***",
+			masked:   "http://***@host/r?token=***",
+		},
+		{name: "no query", address: "http://host/token=a/r.yaml", expected: "http://host/token=a/r.yaml"},
+		{name: "no secret name", address: "http://host/r?ref=main&monkey=1", expected: "http://host/r?ref=main&monkey=1"},
+		{name: "no value", address: "http://host/r?token=&sig", expected: "http://host/r?token=&sig"},
+		{name: "fragment only", address: "http://host/r#token=a", expected: "http://host/r#token=a"},
+		{name: "ampersand in the path", address: "http://host/a&token=a/r", expected: "http://host/a&token=a/r"},
+		{name: "github source", address: "github:owner/repo#main", expected: "github:owner/repo#main"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			masked := cmp.Or(tt.masked, tt.expected)
+
+			if got := WithoutCredentials(tt.address); got != tt.expected {
+				t.Errorf("WithoutCredentials(%q) = %q, want %q", tt.address, got, tt.expected)
+			}
+			if got := Mask(tt.address); got != masked {
+				t.Errorf("Mask(%q) = %q, want %q", tt.address, got, masked)
+			}
+		})
+	}
+}
+
+func TestHasPassword(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name     string
+		value    string
+		expected bool
+	}{
+		{name: "user and password", value: "http://ci:s3c@host/r", expected: true},
+		{name: "a password that ends the host", value: "http://ci:s3c/ret@host/r", expected: true},
+		{name: "a secret in the query only", value: "http://host/r?token=s3c", expected: false},
+		{name: "plain", value: "http://host/r", expected: false},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			if got := HasPassword(tt.value); got != tt.expected {
+				t.Errorf("HasPassword(%q) = %t, want %t", tt.value, got, tt.expected)
+			}
+		})
+	}
+}
+
+func TestRedactRemovesASecretOfAQueryAMessageQuotes(t *testing.T) {
+	t.Parallel()
+	address := `http://host/r?token=a"s3c`
+
+	got := Redact(fmt.Sprintf("open %s: %q is no address", address, address), address)
+
+	if strings.Contains(got, "s3c") || !strings.Contains(got, "token=***") {
+		t.Errorf("message %q; want the secret masked", got)
+	}
+}
+
+func TestRedactRemovesASecretOfAnAddressReadAsAPath(t *testing.T) {
+	t.Parallel()
+	address := " http://host/r?token=s3c"
+
+	got := Redact("open "+filepath.Join(address, "r.yaml")+": no such file", address)
+
+	if strings.Contains(got, "s3c") || !strings.Contains(got, "token=***") {
+		t.Errorf("message %q; want the secret masked", got)
+	}
+}
+
+func TestRedactKeepsAMessageAboutAPathThatCleansAway(t *testing.T) {
+	t.Parallel()
+	message := "open r.yaml: no such file"
+
+	if got := Redact(message, "x?token=s3c/.."); got != message {
+		t.Errorf("message %q, want %q", got, message)
+	}
+}
+
+func TestGetSendsASecretOfAQueryAndNamesItInNoError(t *testing.T) {
+	t.Parallel()
+	var sent atomic.Value
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/moved":
+			http.Redirect(w, r, "http://127.0.0.1:1/r?access_token=s3c", http.StatusFound)
+		case "/large":
+			_, _ = io.WriteString(w, strings.Repeat("a", 2))
+		default:
+			sent.Store(r.URL.RawQuery)
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	t.Cleanup(server.Close)
+	tests := []struct {
+		name    string
+		address string
+	}{
+		{name: "status", address: server.URL + "/r?token=s3c"},
+		{name: "redirected and refused", address: server.URL + "/moved?token=s3c"},
+		{name: "too large", address: server.URL + "/large?token=s3c"},
+		{name: "refused", address: "http://127.0.0.1:1/r?token=s3c"},
+		{name: "does not parse", address: "http://127.0.0.1:x/r?token=s3c#main"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			_, err := get(t.Context(), server.Client(), Request{URL: tt.address, Timeout: time.Minute}, 1)
+
+			if err == nil || strings.Contains(err.Error(), "s3c") || !strings.Contains(err.Error(), "token=***") {
+				t.Errorf("error %v; want one with the secret masked", err)
+			}
+		})
+	}
+	if sent.Load() != "token=s3c" {
+		t.Errorf("sent query %v; want the secret sent as written", sent.Load())
 	}
 }

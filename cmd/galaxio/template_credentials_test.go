@@ -2,6 +2,7 @@ package main
 
 import (
 	"cmp"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -9,6 +10,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/spf13/cobra"
 
 	"github.com/galax-io/galaxio-cli/internal/fetch"
 )
@@ -544,5 +547,211 @@ func TestAnErrorKeepsTheQueryOfAnAddressGivenWithAFlag(t *testing.T) {
 		if got := redactArgs(message, args); got != message {
 			t.Errorf("redactArgs(%q) = %q, want the message as it is", args, got)
 		}
+	}
+}
+
+const querySecret = "Zq9xQuery"
+
+// tokenRegistry serves a registry and its pack to requests that carry the token
+// and gives their addresses with it, and the host they are on.
+func tokenRegistry(t *testing.T) (registry string, pack string, host string) {
+	t.Helper()
+	server := httptest.NewUnstartedServer(nil)
+	host = server.Listener.Addr().String()
+	registry = "http://" + host + "/galaxio-registry.yaml?access_token=" + querySecret
+	pack = "http://" + host + "/galaxio-pack.yaml?access_token=" + querySecret
+	manifests := map[string]string{
+		"/galaxio-registry.yaml": "apiVersion: galaxio.io/v1\nkind: TemplateRegistry\npacks:\n  - name: soon\n    source: " + pack + "\n",
+		"/galaxio-pack.yaml":     "apiVersion: galaxio.io/v1\nkind: TemplatePack\nname: soon\nversion: \"1.0.0\"\ntemplates:\n  - name: service\n",
+	}
+	server.Config.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Query().Get("access_token") != querySecret {
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+		_, _ = io.WriteString(w, manifests[r.URL.Path])
+	})
+	server.Start()
+	t.Cleanup(server.Close)
+
+	return registry, pack, host
+}
+
+func TestASuccessfulCommandMasksTheTokenOfASource(t *testing.T) {
+	registry, pack, host := tokenRegistry(t)
+	maskedRegistry := "http://" + host + "/galaxio-registry.yaml?access_token=***"
+	maskedPack := "http://" + host + "/galaxio-pack.yaml?access_token=***"
+	tests := []struct {
+		name  string
+		args  []string
+		shown string
+	}{
+		{name: "doctor", args: []string{"doctor", "--registry", registry}, shown: "OK template registry: " + maskedRegistry + "\n"},
+		{name: "doctor json", args: []string{"doctor", "--registry", registry, "-o", "json"}, shown: `"registry":"` + maskedRegistry + `"`},
+		{name: "configure", args: []string{"template", "configure", "--registry", registry}, shown: "registry: " + maskedRegistry + "\n"},
+		{name: "list", args: []string{"template", "list", "--registry", registry}, shown: "Source: " + maskedPack + "\n"},
+		{name: "list json", args: []string{"template", "list", "--registry", registry, "-o", "json"}, shown: `"source":"` + maskedPack + `"`},
+		{name: "init json", args: []string{"template", "init", "soon/service", "--registry", registry, "-o", "json"}, shown: `"source":"` + maskedPack + `"`},
+		{name: "validate", args: []string{"template", "validate", pack}, shown: "Template pack " + maskedPack + " is valid\n"},
+		{name: "validate json", args: []string{"template", "validate", pack, "-o", "json"}, shown: `"source":"` + maskedPack + `"`},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Setenv(configEnv, filepath.Join(t.TempDir(), "config.yaml"))
+
+			code, stdout, stderr := runCLI(append(tt.args, "--verbose")...)
+
+			if code != exitOK || !strings.Contains(stdout, tt.shown) {
+				t.Errorf("exit %d, stdout %q, stderr %q; want %q", code, stdout, stderr, tt.shown)
+			}
+			if strings.Contains(stdout+stderr, querySecret) {
+				t.Errorf("stdout %q, stderr %q; want no token", stdout, stderr)
+			}
+		})
+	}
+}
+
+func TestTemplateConfigureKeepsTheTokenAndShowsItMasked(t *testing.T) {
+	registry, _, host := tokenRegistry(t)
+	masked := "http://" + host + "/galaxio-registry.yaml?access_token=***"
+	configFile := filepath.Join(t.TempDir(), "config.yaml")
+	t.Setenv(configEnv, configFile)
+
+	if code, _, stderr := runCLI("template", "configure", "--registry", registry); code != exitOK {
+		t.Fatalf("configure: exit %d, stderr %q", code, stderr)
+	}
+	saved, err := os.ReadFile(configFile)
+	if err != nil || !strings.Contains(string(saved), registry) {
+		t.Fatalf("saved %q, error %v; want the whole address", saved, err)
+	}
+	for _, args := range [][]string{{"template", "configure", "--show"}, {"doctor"}} {
+		code, stdout, stderr := runCLI(args...)
+
+		if code != exitOK || !strings.Contains(stdout, masked) || strings.Contains(stdout+stderr, querySecret) {
+			t.Errorf("%v: exit %d, stdout %q, stderr %q; want %q and no token", args, code, stdout, stderr, masked)
+		}
+	}
+}
+
+func TestNoFailedCommandNamesTheTokenOfASource(t *testing.T) {
+	server := httptest.NewServer(http.NotFoundHandler())
+	t.Cleanup(server.Close)
+	base := server.URL + "/galaxio-registry.yaml"
+	sources := map[string]string{
+		"not found":        base + "?access_token=" + querySecret,
+		"second parameter": base + "?ref=main&token=" + querySecret,
+		"fragment":         base + "?token=" + querySecret + "#main",
+		"signed link":      base + "?sv=2024&sig=" + querySecret,
+		"upper case":       base + "?Token=" + querySecret,
+		"quote and slash":  base + `?token=a"` + querySecret + `\b`,
+		"space":            base + "?token=a " + querySecret,
+		"leading space":    " " + base + "?token=" + querySecret,
+		"does not parse":   "http://127.0.0.1:x/r.yaml?token=" + querySecret,
+		"nothing listens":  "http://127.0.0.1:1/r.yaml?token=" + querySecret + "#main",
+	}
+	commands := map[string]func(string) []string{
+		"doctor":          func(source string) []string { return []string{"doctor", "--registry", source} },
+		"list":            func(source string) []string { return []string{"template", "list", "--registry=" + source} },
+		"list json":       func(source string) []string { return []string{"template", "list", "--registry", source, "-o", "json"} },
+		"init":            func(source string) []string { return []string{"template", "init", "a/b", "--registry", source} },
+		"validate":        func(source string) []string { return []string{"template", "validate", source} },
+		"unknown command": func(source string) []string { return []string{"template", "lst", "--registry", source} },
+		"unknown flag":    func(source string) []string { return []string{"template", "list", "--registry", source, "--nope"} },
+		"as an argument":  func(source string) []string { return []string{"doctor", source} },
+		"as the command":  func(source string) []string { return []string{source} },
+		"as a format":     func(source string) []string { return []string{"doctor", "-o", source} },
+		"completion": func(source string) []string {
+			return []string{cobra.ShellCompRequestCmd, "template", "list", "--registry", source, ""}
+		},
+		"generate": func(source string) []string {
+			return []string{"generate", "swagger", "--from", "openapi.yaml", "--dest", "out", "--init", "--registry", source}
+		},
+	}
+
+	for name, source := range sources {
+		for command, args := range commands {
+			t.Run(name+"/"+command, func(t *testing.T) {
+				dir := t.TempDir()
+				t.Chdir(dir)
+				t.Setenv(configEnv, filepath.Join(dir, "config.yaml"))
+				writeTestFile(t, dir, "openapi.yaml", minimalSpec)
+				debug := filepath.Join(dir, "completion.log")
+				t.Setenv("BASH_COMP_DEBUG_FILE", debug)
+
+				_, stdout, stderr := runCLI(append([]string{"--verbose"}, args(source)...)...)
+
+				written, err := os.ReadFile(debug)
+				if err != nil && !errors.Is(err, os.ErrNotExist) {
+					t.Fatal(err)
+				}
+				if output := stdout + stderr + string(written); strings.Contains(output, querySecret) {
+					t.Errorf("output %q; want no token", output)
+				}
+			})
+		}
+	}
+}
+
+func TestNoStoredOrListedAddressNamesItsToken(t *testing.T) {
+	commands := [][]string{
+		{"doctor"},
+		{"doctor", "-o", "json"},
+		{"template", "list"},
+		{"template", "list", "-o", "json"},
+		{"template", "init", "a/b"},
+		{"template", "configure", "--show"},
+		{"generate", "swagger", "--from", "openapi.yaml", "--dest", "out", "--init"},
+	}
+	address := "http://127.0.0.1:1/r.yaml?token=" + querySecret
+	configs := map[string]string{
+		"configured registry": "template:\n  registry: " + address + "\n",
+		"configured text":     "template: " + address + "\n",
+		"pack source":         "template:\n  registry: registry\n",
+	}
+
+	for place, content := range configs {
+		t.Run(place, func(t *testing.T) {
+			dir := t.TempDir()
+			t.Chdir(dir)
+			t.Setenv(configEnv, filepath.Join(dir, "config.yaml"))
+			writeTestFile(t, dir, "config.yaml", content)
+			writeTestFile(t, dir, "openapi.yaml", minimalSpec)
+			writeTestFile(t, dir, "registry/galaxio-registry.yaml",
+				"apiVersion: galaxio.io/v1\nkind: TemplateRegistry\npacks:\n  - name: a\n    source: "+address+"\n")
+
+			for _, command := range commands {
+				_, stdout, stderr := runCLI(append(command, "--verbose")...)
+				if output := stdout + stderr; strings.Contains(output, querySecret) {
+					t.Errorf("galaxio %q shows the token:\n%s", command, output)
+				}
+			}
+		})
+	}
+}
+
+func TestATokenOfAnAddressRefusesNoCommandLine(t *testing.T) {
+	address := "http://127.0.0.1:1/r.yaml?token=" + querySecret
+	tests := []struct {
+		name string
+		args []string
+		says string
+	}{
+		{name: "as an argument", args: []string{"template", "configure", address}, says: "token=***"},
+		{name: "as a flag", args: []string{"doctor", "-o", address}, says: "token=***"},
+		{name: "unknown command", args: []string{"template", "lst", address}, says: `unknown command "lst"`},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			code, _, stderr := runCLI(tt.args...)
+
+			if code != exitUsage || !strings.Contains(stderr, tt.says) {
+				t.Errorf("exit %d, stderr %q; want %q", code, stderr, tt.says)
+			}
+			if strings.Contains(stderr, "password") || strings.Contains(stderr, querySecret) {
+				t.Errorf("stderr %q; want the line repeated without the token", stderr)
+			}
+		})
 	}
 }

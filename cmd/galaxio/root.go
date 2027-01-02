@@ -189,8 +189,8 @@ func executeContext(ctx context.Context, args []string, stdout io.Writer, stderr
 	return exitCode(err)
 }
 
-// redactArgs gives message without the user and password of any address among
-// args: an error of a command may repeat one as typed.
+// redactArgs gives message without the user, password and query secrets of any
+// address among args: an error of a command may repeat one as typed.
 func redactArgs(message string, args []string) string {
 	for _, arg := range args {
 		for _, value := range typedValues(arg) {
@@ -229,6 +229,11 @@ func isHidden(arg string) bool {
 	})
 }
 
+// holdsPassword reports an argument with a user or a password of an address.
+func holdsPassword(arg string) bool {
+	return slices.ContainsFunc(typedValues(arg), fetch.HasPassword)
+}
+
 // refuseMisplacedPassword refuses a parsed command line with a password
 // anywhere but where one is taken: the value of --registry, a --set Key=Value
 // and the source of "template validate". It names the place and never what was
@@ -243,7 +248,7 @@ func refuseMisplacedPassword(cmd *cobra.Command, args []string) error {
 		case takesSource && !fetch.IsShown(arg):
 			return UsageError{Err: fmt.Errorf("the source is not an http(s) address, a github: source or a directory; %s",
 				fetch.HowToWriteAnAddress)}
-		case !takesSource && fetch.WithoutCredentials(arg) != arg:
+		case !takesSource && fetch.HasPassword(arg):
 			return refusedPassword("an argument")
 		}
 	}
@@ -276,7 +281,7 @@ func refusedFlag(flag *pflag.Flag) error {
 		}
 	case "set":
 	default:
-		if strings.Contains(value, "://") && fetch.WithoutCredentials(value) != value {
+		if strings.Contains(value, "://") && fetch.HasPassword(value) {
 			return refusedPassword("--" + flag.Name)
 		}
 	}
@@ -306,7 +311,7 @@ func runCommand(ctx context.Context, args []string, stdout io.Writer, stderr io.
 	cmd.SetErr(stderr)
 
 	err := cmd.ExecuteContext(ctx)
-	if err != nil && !opts.isChecked && slices.ContainsFunc(args, isHidden) {
+	if err != nil && !opts.isChecked && slices.ContainsFunc(args, holdsPassword) {
 		return UsageError{Err: errors.New("the command line is not valid; " +
 			"it holds an address with a password, so it is not repeated")}
 	}

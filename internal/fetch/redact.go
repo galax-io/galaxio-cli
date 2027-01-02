@@ -5,9 +5,13 @@ import (
 	"fmt"
 	"net/url"
 	"os"
+	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
+
+	"github.com/galax-io/galaxio-cli/internal/codegen"
 )
 
 // hidden stands for a value that is not repeated.
@@ -24,33 +28,45 @@ const HowToWriteAnAddress = `a value with "@" is an "http://" or "https://" addr
 // name and password.
 var repository = regexp.MustCompile(`^github:/*[\w.-]+/[\w.-]+(/[^:#]*)?(#[^:]*)?$`)
 
+// queryParameter is a parameter of a query that has a value.
+var queryParameter = regexp.MustCompile(`[?&][^=&#?]+=[^&#]+`)
+
 // WithoutCredentials gives value as a message names it: an address without its
-// user and password, and "(not shown)" for what is not repeated.
+// user and password and with "***" for each secret of its query, and
+// "(not shown)" for what is not repeated.
 func WithoutCredentials(value string) string {
-	return shown(value, "")
+	return withoutSecretParameters(shown(value, ""))
 }
 
 // Mask gives value as a command shows it: the user and password of an address
-// read "***@", so that a reader sees that there are some.
+// read "***@", so that a reader sees that there are some, and each secret of its
+// query "***".
 func Mask(value string) string {
-	return shown(value, "***@")
+	return withoutSecretParameters(shown(value, "***@"))
 }
+
+// HasPassword reports a value with a user or a password of an address in it.
+func HasPassword(value string) bool { return shown(value, "") != value }
 
 // IsShown reports a value that may be repeated and read.
 func IsShown(value string) bool {
 	return WithoutCredentials(value) != hidden
 }
 
-// Redact gives message with every repetition of value, as typed or quoted,
-// written as WithoutCredentials names it.
+// Redact gives message with every repetition of value, as typed, quoted or
+// cleaned as the path of a file, written as WithoutCredentials names it.
 func Redact(message, value string) string {
 	named := WithoutCredentials(value)
 	if named == value {
 		return message
 	}
 	quoted := strconv.Quote(value)
+	message = strings.ReplaceAll(strings.ReplaceAll(message, value, named), quoted[1:len(quoted)-1], named)
+	if cleaned := filepath.Clean(value); strings.ContainsAny(cleaned, "?@") {
+		message = strings.ReplaceAll(message, cleaned, named)
+	}
 
-	return strings.ReplaceAll(strings.ReplaceAll(message, value, named), quoted[1:len(quoted)-1], named)
+	return message
 }
 
 // MayHoldPassword reports a document that may quote a password: one with an
@@ -77,6 +93,41 @@ func shown(value, user string) string {
 	}
 
 	return hidden
+}
+
+// withoutSecretParameters gives value with "***" in place of the value of each
+// parameter of its query that is named as a secret, and the rest as it is.
+func withoutSecretParameters(value string) string {
+	start := strings.IndexByte(value, '?')
+	if start < 0 {
+		return value
+	}
+
+	return value[:start] + queryParameter.ReplaceAllStringFunc(value[start:], maskedParameter)
+}
+
+// maskedParameter is withoutSecretParameters for one parameter, written with the
+// "?" or "&" before it.
+func maskedParameter(parameter string) string {
+	name, _, _ := strings.Cut(parameter[1:], "=")
+	decoded, err := url.QueryUnescape(name)
+	if err != nil {
+		decoded = name
+	}
+	if !isSecretParameter(decoded) {
+		return parameter
+	}
+
+	return parameter[:1] + name + "=***"
+}
+
+// isSecretParameter reports the name of a query parameter that holds a secret:
+// a name of a secret, "key", or one of the signature of a signed link.
+func isSecretParameter(name string) bool {
+	return codegen.IsSecretName(name) || strings.EqualFold(name, "key") ||
+		slices.ContainsFunc(codegen.SplitWords(name), func(word string) bool {
+			return strings.EqualFold(word, "sig") || strings.EqualFold(word, "signature")
+		})
 }
 
 // hasAt reports an "@", also percent-encoded.
