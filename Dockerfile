@@ -33,7 +33,7 @@ FROM gcr.io/distroless/static-debian12:nonroot
 LABEL org.opencontainers.image.title="galaxio-cli"
 LABEL org.opencontainers.image.description="CLI for Gatling performance testing workflows."
 LABEL org.opencontainers.image.source="https://github.com/galax-io/galaxio-cli"
-LABEL org.opencontainers.image.licenses="GPL-2.0-only"
+LABEL org.opencontainers.image.licenses="GPL-2.0-or-later"
 
 COPY --from=build /out/galaxio /usr/local/bin/galaxio
 

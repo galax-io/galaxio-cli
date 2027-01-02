@@ -97,6 +97,6 @@ Release notes are published on [GitHub Releases](https://github.com/galax-io/gal
 
 ## License
 
-`galaxio-cli` is licensed under the GNU General Public License, version 2 only (`GPL-2.0-only`); see [LICENSE](LICENSE).
+`galaxio-cli` is licensed under the GNU General Public License, version 2 or later (`GPL-2.0-or-later`); see [LICENSE](LICENSE). A build that includes Apache-2.0 libraries, the released binaries and image among them, is distributed under version 3.
 
-The [`parsec`](https://github.com/galax-io/parsec) result-primitives library is separately licensed under `MIT`, which is compatible with `GPL-2.0-only`.
+The [`parsec`](https://github.com/galax-io/parsec) result-primitives library is separately licensed under `MIT`, which is compatible with `GPL-2.0-or-later`.

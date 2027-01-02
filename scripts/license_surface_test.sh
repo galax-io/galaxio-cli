@@ -26,10 +26,10 @@ check() {
 
 check 'LICENSE is the canonical GNU GPL Version 2 text' \
   test "$actual_license_sha256" = "$EXPECTED_LICENSE_SHA256"
-check 'README declares GPL-2.0-only' \
-  grep -Fq '`GPL-2.0-only`' "$ROOT/README.md"
-check 'Docker image declares GPL-2.0-only' \
-  grep -Fq 'org.opencontainers.image.licenses="GPL-2.0-only"' "$ROOT/Dockerfile"
+check 'README declares GPL-2.0-or-later' \
+  grep -Fq '`GPL-2.0-or-later`' "$ROOT/README.md"
+check 'Docker image declares GPL-2.0-or-later' \
+  grep -Fq 'org.opencontainers.image.licenses="GPL-2.0-or-later"' "$ROOT/Dockerfile"
 
 printf '%s licence-surface checks failed\n' "$failures"
 test "$failures" -eq 0
