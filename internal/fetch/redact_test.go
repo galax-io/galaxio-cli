@@ -379,6 +379,10 @@ func TestASecretValueOfAQueryIsNotShown(t *testing.T) {
 			expected: "http://host/r?token=[FILTERED]",
 			masked:   "http://***@host/r?token=[FILTERED]",
 		},
+		{name: "names that end as a secret", address: "http://host/r?basic_auth=s3c&db_pwd=s3c&user_passwd=s3c", expected: "http://host/r?basic_auth=[FILTERED]&db_pwd=[FILTERED]&user_passwd=[FILTERED]"},
+		{name: "space in the fragment", address: "http://host/r?token=s3c#my branch", expected: "http://host/r?token=[FILTERED]#my branch"},
+		{name: "bad escape in the fragment", address: "http://host/r?ref=main#100%", expected: "http://host/r?ref=main#100%"},
+		{name: "a query after the fragment", address: "http://host/r#main?token=s3c", expected: "http://host/r#main?token=[FILTERED]"},
 		{name: "no query", address: "http://host/token=a/r.yaml", expected: "http://host/token=a/r.yaml"},
 		{name: "no secret name", address: "http://host/r?ref=main&page=1", expected: "http://host/r?ref=main&page=1"},
 		{name: "no value to hide", address: "http://host/r?sig&ref=", expected: "http://host/r?sig&ref="},
@@ -448,6 +452,28 @@ func TestRedactRemovesASecretOfAnAddressReadAsAPath(t *testing.T) {
 	}
 }
 
+func TestRedactRemovesASecretOfALocalPathNamedWithoutItsPrefix(t *testing.T) {
+	t.Parallel()
+	const address = "http://host/r?token=s3c"
+
+	got := Redact("open "+filepath.Join(address, "r.yaml")+": no such file", "local:"+address)
+
+	if strings.Contains(got, "s3c") || !strings.Contains(got, "token=[FILTERED]") {
+		t.Errorf("message %q; want the secret masked", got)
+	}
+}
+
+func TestRedactKeepsTheAtSignsOfAMessageAboutAPath(t *testing.T) {
+	t.Parallel()
+	message := `"a@b/../@" holds no "@" that is read`
+
+	got := Redact(message, "a@b/../@")
+
+	if expected := `"(not shown)" holds no "@" that is read`; got != expected {
+		t.Errorf("message %q; want %q", got, expected)
+	}
+}
+
 func TestRedactKeepsAMessageAboutAPathThatCleansAway(t *testing.T) {
 	t.Parallel()
 	message := "open r.yaml: no such file"
@@ -475,9 +501,10 @@ func TestGetSendsASecretOfAQueryAndNamesItInNoError(t *testing.T) {
 	tests := []struct {
 		name    string
 		address string
+		says    string
 	}{
 		{name: "status", address: server.URL + "/r?token=s3c"},
-		{name: "redirected and refused", address: server.URL + "/moved?token=s3c"},
+		{name: "redirected and refused", address: server.URL + "/moved?token=s3c", says: "127.0.0.1:1/r?access_token=[FILTERED]"},
 		{name: "too large", address: server.URL + "/large?token=s3c"},
 		{name: "refused", address: "http://127.0.0.1:1/r?token=s3c"},
 		{name: "does not parse", address: "http://127.0.0.1:x/r?token=s3c#main"},
@@ -487,7 +514,8 @@ func TestGetSendsASecretOfAQueryAndNamesItInNoError(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			_, err := get(t.Context(), server.Client(), Request{URL: tt.address, Timeout: time.Minute}, 1)
 
-			if err == nil || strings.Contains(err.Error(), "s3c") || !strings.Contains(err.Error(), "token=[FILTERED]") {
+			says := cmp.Or(tt.says, "token=[FILTERED]")
+			if err == nil || strings.Contains(err.Error(), "s3c") || !strings.Contains(err.Error(), says) {
 				t.Errorf("error %v; want one with the secret masked", err)
 			}
 		})

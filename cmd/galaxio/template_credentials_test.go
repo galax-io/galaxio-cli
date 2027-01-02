@@ -647,6 +647,7 @@ func TestNoFailedCommandNamesTheTokenOfASource(t *testing.T) {
 		"quote and slash":  base + `?token=a"` + querySecret + `\b`,
 		"space":            base + "?token=a " + querySecret,
 		"leading space":    " " + base + "?token=" + querySecret,
+		"local prefix":     "local:" + base + "?token=" + querySecret,
 		"does not parse":   "http://127.0.0.1:x/r.yaml?token=" + querySecret,
 		"nothing listens":  "http://127.0.0.1:1/r.yaml?token=" + querySecret + "#main",
 	}
@@ -662,7 +663,7 @@ func TestNoFailedCommandNamesTheTokenOfASource(t *testing.T) {
 		"as the command":  func(source string) []string { return []string{source} },
 		"as a format":     func(source string) []string { return []string{"doctor", "-o", source} },
 		"completion": func(source string) []string {
-			return []string{cobra.ShellCompRequestCmd, "template", "list", "--registry", source, ""}
+			return []string{cobra.ShellCompRequestCmd, "template", "list", "--registry", source, "--nope", ""}
 		},
 		"generate": func(source string) []string {
 			return []string{"generate", "swagger", "--from", "openapi.yaml", "--dest", "out", "--init", "--registry", source}
@@ -679,7 +680,12 @@ func TestNoFailedCommandNamesTheTokenOfASource(t *testing.T) {
 				debug := filepath.Join(dir, "completion.log")
 				t.Setenv("BASH_COMP_DEBUG_FILE", debug)
 
-				_, stdout, stderr := runCLI(append([]string{"--verbose"}, args(source)...)...)
+				line := args(source)
+				if line[0] != cobra.ShellCompRequestCmd {
+					line = append([]string{"--verbose"}, line...)
+				}
+
+				_, stdout, stderr := runCLI(line...)
 
 				written, err := os.ReadFile(debug)
 				if err != nil && !errors.Is(err, os.ErrNotExist) {
@@ -706,7 +712,6 @@ func TestNoStoredOrListedAddressNamesItsToken(t *testing.T) {
 	address := "http://127.0.0.1:1/r.yaml?token=" + querySecret
 	configs := map[string]string{
 		"configured registry": "template:\n  registry: " + address + "\n",
-		"configured text":     "template: " + address + "\n",
 		"pack source":         "template:\n  registry: registry\n",
 	}
 

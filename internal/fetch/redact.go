@@ -28,9 +28,9 @@ const HowToWriteAnAddress = `a value with "@" is an "http://" or "https://" addr
 var repository = regexp.MustCompile(`^github:/*[\w.-]+/[\w.-]+(/[^:#]*)?(#[^:]*)?$`)
 
 // unknownSecret matches a parameter of a query that holds a secret under a name
-// mask.URL does not know: the signature of an Azure link, a credential or a
-// password written short.
-var unknownSecret = regexp.MustCompile(`(?i)([?&](?:sig|auth|passwd|pwd|[^=&#?]*credentials?)=)[^&#]+`)
+// mask.URL does not know: the signature of an Azure link, and a name that ends
+// as a credential or a password written short.
+var unknownSecret = regexp.MustCompile(`(?i)([?&](?:sig|[^=&#?]*(?:auth|passwd|pwd|credentials?))=)[^&#]+`)
 
 // WithoutCredentials gives value as a message names it: an address without its
 // user and password and with "[FILTERED]" for each secret of its query, and
@@ -54,17 +54,17 @@ func IsShown(value string) bool {
 	return WithoutCredentials(value) != hidden
 }
 
-// Redact gives message with every repetition of value, as typed, quoted or
-// cleaned as the path of a file, written as WithoutCredentials names it.
+// Redact gives message with every repetition of value, as typed or quoted,
+// written as WithoutCredentials names it. The secrets of a query are masked in
+// value read as the path of a file too, which is cleaned and may lack "local:".
 func Redact(message, value string) string {
-	named := WithoutCredentials(value)
-	if named == value {
-		return message
+	if named := WithoutCredentials(value); named != value {
+		quoted := strconv.Quote(value)
+		message = strings.ReplaceAll(strings.ReplaceAll(message, value, named), quoted[1:len(quoted)-1], named)
 	}
-	quoted := strconv.Quote(value)
-	message = strings.ReplaceAll(strings.ReplaceAll(message, value, named), quoted[1:len(quoted)-1], named)
-	if cleaned := filepath.Clean(value); strings.ContainsAny(cleaned, "?@") {
-		message = strings.ReplaceAll(message, cleaned, named)
+	cleaned := filepath.Clean(strings.TrimPrefix(value, "local:"))
+	if masked := withoutSecretParameters(cleaned); masked != cleaned {
+		message = strings.ReplaceAll(message, cleaned, masked)
 	}
 
 	return message
@@ -96,17 +96,19 @@ func shown(value, user string) string {
 	return hidden
 }
 
-// withoutSecretParameters gives value with each secret of its query replaced,
-// and what comes before the query as it is: mask.URL is given the query only,
-// as it would rewrite a user and refuse a host it cannot parse.
+// withoutSecretParameters gives value with each secret of a query replaced.
+// mask.URL is given what follows a "?" only, up to the next "#": it would
+// rewrite a user and a fragment, and refuse a host it cannot parse.
 func withoutSecretParameters(value string) string {
-	start := strings.IndexByte(value, '?')
-	if start < 0 {
-		return value
+	parts := strings.Split(value, "#")
+	for i, part := range parts {
+		if start := strings.IndexByte(part, '?'); start >= 0 {
+			query := unknownSecret.ReplaceAllString(part[start:], "${1}"+mask.RedactionString)
+			parts[i] = part[:start] + mask.URL(query)
+		}
 	}
-	query := unknownSecret.ReplaceAllString(value[start:], "${1}"+mask.RedactionString)
 
-	return value[:start] + mask.URL(query)
+	return strings.Join(parts, "#")
 }
 
 // hasAt reports an "@", also percent-encoded.
