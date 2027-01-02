@@ -15,6 +15,8 @@ For step-by-step usage, see [How to scaffold and manage templates](../how-to/sca
 
 A user and password written in an `http://` or `https://` address are not printed: results show `***@` in their place, errors and `--verbose` leave them out. They are taken by `--registry`, by `template validate`, in the sources a registry lists and in a `--set Key=Value`.
 
+A secret in the query string of an address is printed as `***`: `https://host/registry.yaml?access_token=***&ref=main`. The request and the saved file keep the real value. A query parameter is taken for a secret when its name says so (`token`, `access_token`, `api_key`, `password`, `secret`, `auth`, `credential` and the like), when it is `key`, or when a word of it is `sig` or `signature`. A secret under any other name, in the path or after `#` is printed as written.
+
 A value with an `@` is repeated and read only if it is one of these, and is shown as `(not shown)` otherwise:
 
 - an `http://` or `https://` address. In a name or password write `@`, `/`, `?` and `#` as `%40`, `%2F`, `%3F` and `%23`, and after the host of an address with them write `@` as `%40`;
