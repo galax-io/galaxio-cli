@@ -20,6 +20,10 @@ const authActions = "cases/AuthActions.scala"
 // made up.
 const httpbinRecording = generateData + "httpbin.har"
 
+// vendorCollections holds Postman collections that their vendors publish, byte
+// for byte. Its README.md names the source, the commit and the licence of each.
+const vendorCollections = "testdata/collections/"
+
 var spaces = regexp.MustCompile(` +`)
 
 // squash collapses the spaces that align the generated code.
@@ -310,6 +314,130 @@ func TestGenerateHARLeavesAPlaceForTheAuthorizationOfARecording(t *testing.T) {
 	want := settingsWarning("token = ${?TOKEN}", "basicUsername = ${?BASIC_USERNAME}", "basicPassword = ${?BASIC_PASSWORD}")
 	if stderr != want {
 		t.Errorf("stderr = %q, want %q", stderr, want)
+	}
+}
+
+func TestGeneratePostmanLeavesAPlaceForTheAuthorizationOfAVendorCollection(t *testing.T) {
+	isolateCLI(t)
+
+	for _, tt := range []struct {
+		name       string
+		collection string
+		authorize  []string
+		requests   map[string]int
+		settings   []string
+		literal    string
+		unsigned   bool
+	}{
+		{
+			name:       "a bearer token",
+			collection: "sailpoint/sailpoint-api-nerm-v2025.json",
+			authorize:  []string{`private val accessToken = getStringParam("accessToken")`},
+			requests:   map[string]int{`.header("Authorization", "Bearer #{accessToken}")`: 5},
+			settings:   []string{"accessToken = ${?ACCESS_TOKEN}"},
+		},
+		{
+			name:       "an API key",
+			collection: "adyen/BalanceControlService-v2.json",
+			authorize:  []string{`private val xApiKey = getStringParam("xApiKey")`},
+			requests:   map[string]int{`.header("X-API-Key", "#{xApiKey}")`: 3},
+			settings:   []string{"xApiKey = ${?X_API_KEY}"},
+		},
+		{
+			name:       "OAuth 2.0, and basic on one request",
+			collection: "docusign/monitor-collection.json",
+			authorize: []string{
+				`private val token = getStringParam("token")`,
+				`private val integrationKey = getStringParam("integrationKey")`,
+				`private val clientSecret = getStringParam("clientSecret")`,
+			},
+			requests: map[string]int{
+				`.header("Authorization", "Bearer #{token}")`:        4,
+				`.basicAuth("#{integrationKey}", "#{clientSecret}")`: 1,
+			},
+			settings: []string{"token = ${?TOKEN}", "integrationKey = ${?INTEGRATION_KEY}", "clientSecret = ${?CLIENT_SECRET}"},
+		},
+		{
+			name:       "a JWT signed in a header",
+			collection: "codyfight/codyfight_bots.postman_collection.json",
+			authorize: []string{
+				`private val jwtToken = jwt("HS256", getStringParam("secret")).defaultHeader`,
+				`.payload("{}")`,
+				`val authorize = exec(_.setJwt(jwtToken, "jwt"))`,
+			},
+			requests: map[string]int{`.header("Authorization", "Bearer #{jwt}")`: 9},
+			settings: []string{"secret = ${?SECRET}"},
+		},
+		{
+			name:       "basic with a user name written out, and a JWT in the query",
+			collection: "shopgate/collection.json",
+			authorize: []string{
+				`private val basicUsername = getStringParam("basicUsername")`,
+				`private val swApiKey = getStringParam("swApiKey")`,
+				`private val jwtToken = jwt("HS256", getStringParam("sgApiKey")).defaultHeader`,
+				`.payload("{\"customer_id\":\"#{genCustomer1Num}\"}")`,
+			},
+			requests: map[string]int{
+				`.basicAuth("#{basicUsername}", "#{swApiKey}")`: 32,
+				`.queryParam("token", "#{jwt}")`:                2,
+			},
+			settings: []string{
+				"basicUsername = ${?BASIC_USERNAME}", "swApiKey = ${?SW_API_KEY}",
+				"genCustomer1Num = ${?GEN_CUSTOMER1_NUM}", "sgApiKey = ${?SG_API_KEY}",
+			},
+			literal: "demo",
+		},
+		{
+			name:       "a JWT block without a secret beside a header",
+			collection: "medplum/medplum.postman_collection.json",
+			authorize:  []string{`private val authorization = getStringParam("authorization")`},
+			requests:   map[string]int{`.header("Authorization", "#{authorization}")`: 18},
+			settings:   []string{"authorization = ${?AUTHORIZATION}"},
+			unsigned:   true,
+		},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			input := vendorCollections + tt.collection
+			destination := t.TempDir()
+
+			code, stdout, stderr := runCLI("generate", "postman", "--from", input, "--dest", destination)
+
+			if code != exitOK {
+				t.Fatalf("generate exited %d and reported %q", code, stderr)
+			}
+			texts := map[string]string{"stdout": stdout, "stderr": stderr}
+			var actions strings.Builder
+			for path := range renderedProject(t, destination) {
+				texts[path] = readGenerated(t, destination, path)
+				if strings.HasPrefix(path, "cases/") {
+					actions.WriteString(texts[path])
+				}
+			}
+			assertContains(t, "AuthActions", squash(texts[authActions]), tt.authorize...)
+			for line, want := range tt.requests {
+				if got := strings.Count(actions.String(), line); got != want {
+					t.Errorf("requests with %s = %d, want %d", line, got, want)
+				}
+			}
+			if want := settingsWarning(tt.settings...); stderr != want {
+				t.Errorf("stderr = %q, want %q", stderr, want)
+			}
+			if tt.literal != "" {
+				source, err := os.ReadFile(input)
+				if err != nil {
+					t.Fatalf("read the collection: %v", err)
+				}
+				assertContains(t, "collection", string(source), strconv.Quote(tt.literal))
+				for name, text := range texts {
+					assertLacks(t, name, text, tt.literal)
+				}
+			}
+			if tt.unsigned {
+				for name, text := range texts {
+					assertLacks(t, name, text, "jwt(", "setJwt", "#{jwt")
+				}
+			}
+		})
 	}
 }
 
