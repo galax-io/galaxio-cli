@@ -36,5 +36,6 @@ LABEL org.opencontainers.image.source="https://github.com/galax-io/galaxio-cli"
 LABEL org.opencontainers.image.licenses="GPL-2.0-or-later"
 
 COPY --from=build /out/galaxio /usr/local/bin/galaxio
+COPY LICENSE licenses/GPL-3.0.txt /usr/share/licenses/galaxio-cli/
 
 ENTRYPOINT ["/usr/local/bin/galaxio"]
