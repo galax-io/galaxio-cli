@@ -39,7 +39,7 @@ func TestNoErrorOrVerboseLineNamesThePasswordOfASource(t *testing.T) {
 		"space and a path":   " http://ci:s3cret@" + host + "/a/../repo@main/galaxio-registry.yaml",
 		"slashes in a path":  "HTTP://ci:s3c://ret@" + host + "/galaxio-registry.yaml",
 		"local prefix":       "local:http://ci:s3c/ret@" + host + "/galaxio-registry.yaml",
-		"github":           "github:owner/repo?access_token=" + querySecret,
+		"github":             "github:owner/repo?access_token=" + querySecret,
 		"space in scheme":    "http ://ci:s3cret@" + host + "/galaxio-registry.yaml",
 		"at sign then slash": "http://ci:p@s3c.invalid/x@" + host + "/galaxio-registry.yaml",
 		"at sign in path":    "http://ci:s3cret@" + host + "/org/repo@main/galaxio-registry.yaml",
