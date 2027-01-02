@@ -192,6 +192,74 @@ func TestPostmanParserParseReadsTheSignatureOfAToken(t *testing.T) {
 	}
 }
 
+func TestPostmanParserParseKeepsTheHeaderOfABlockWithNothingToSign(t *testing.T) {
+	t.Parallel()
+
+	const collection = `{"info":{"name":"Shop","schema":"v2.1.0"},"item":[{"name":"get","request":{"method":"GET",
+"url":"http://localhost/a","header":[%s],"auth":%s}}]}`
+	header := func(value string) string { return `{"key":"Authorization","value":"` + value + `"}` }
+
+	for _, tt := range []struct {
+		name    string
+		headers string
+		auth    string
+		prefix  string
+		setting string
+		signed  bool
+	}{
+		{
+			name: "a jwt block without a secret", headers: header("{{Authorization}}"),
+			auth: `{"type":"jwt","jwt":[{"key":"algorithm","value":"HS256"}]}`, setting: "authorization",
+		},
+		{
+			name: "a jwt block without a private key", headers: header("Token def"),
+			auth:   `{"type":"jwt","jwt":[{"key":"algorithm","value":"RS256"},{"key":"secret","value":"s"}]}`,
+			prefix: "Token ", setting: "token",
+		},
+		{
+			name: "a bearer block without a token", headers: header("Token def"),
+			auth: `{"type":"bearer","bearer":[{"key":"token","value":""}]}`, prefix: "Token ", setting: "token",
+		},
+		{
+			name: "an OAuth 2.0 block without a token", headers: header("Token def"),
+			auth: `{"type":"oauth2","oauth2":[]}`, prefix: "Token ", setting: "token",
+		},
+		{
+			name: "a jwt block with a secret", headers: header("Token def"),
+			auth: `{"type":"jwt","jwt":[{"key":"secret","value":"s"}]}`, prefix: "Bearer ", signed: true,
+		},
+		{
+			name: "a jwt block without a secret and without a header",
+			auth: `{"type":"jwt","jwt":[]}`, prefix: "Bearer ", signed: true,
+		},
+		{
+			name: "a bearer block with a token", headers: header("Token def"),
+			auth: `{"type":"bearer","bearer":[{"key":"token","value":"abc"}]}`, prefix: "Bearer ", setting: "token",
+		},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			spec, err := NewPostmanParser().Parse(context.Background(), []byte(fmt.Sprintf(collection, tt.headers, tt.auth)))
+
+			if err != nil {
+				t.Fatalf("Parse() error = %v", err)
+			}
+			request := spec.Groups[0].Requests[0]
+			got := request.Authorization
+			if got == nil || got.Prefix != tt.prefix || (got.Signature != nil) != tt.signed {
+				t.Fatalf("authorization = %+v, want prefix %q, signed %t", got, tt.prefix, tt.signed)
+			}
+			if !tt.signed && !slices.Equal(got.Settings, []string{tt.setting}) {
+				t.Errorf("settings = %q, want %q", got.Settings, tt.setting)
+			}
+			if len(request.Headers) != 0 {
+				t.Errorf("headers = %+v, want the authorization header taken", request.Headers)
+			}
+		})
+	}
+}
+
 func TestPostmanParserParseReadsTheAuthorizationBlock(t *testing.T) {
 	t.Parallel()
 
@@ -655,12 +723,12 @@ func TestPostmanParserParseSendsAnAuthorizationInItsPlaceAlone(t *testing.T) {
 	}{
 		{
 			name: "a signed token in the query keeps the header", headers: manual,
-			auth: `{"type":"jwt","jwt":[{"key":"addTokenTo","value":"queryParam"}]}`,
+			auth: `{"type":"jwt","jwt":[{"key":"addTokenTo","value":"queryParam"},{"key":"secret","value":"s"}]}`,
 			kind: codegen.AuthorizationQuery, query: []string{"access_token", "key", "page"}, left: []string{"Authorization"},
 		},
 		{
 			name: "OAuth 2.0 in the query takes the header", headers: manual,
-			auth: `{"type":"oauth2","oauth2":[{"key":"addTokenTo","value":"queryParams"}]}`,
+			auth: `{"type":"oauth2","oauth2":[{"key":"addTokenTo","value":"queryParams"},{"key":"accessToken","value":"t"}]}`,
 			kind: codegen.AuthorizationQuery, query: []string{"token", "key", "page"},
 		},
 		{

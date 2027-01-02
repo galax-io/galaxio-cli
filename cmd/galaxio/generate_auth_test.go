@@ -201,7 +201,7 @@ func TestGeneratePostmanInheritsAndCancelsAuthorization(t *testing.T) {
 	isolateCLI(t)
 
 	folder := `{"name": "admin", "auth": ` + postmanAuthOf("basic") + `, "item": [` + postmanGet("users") + `]}`
-	files, _ := generatePostman(t, postmanCollectionOf(postmanAuthOf("bearer"),
+	files, _ := generatePostman(t, postmanCollectionOf(postmanAuthOf("bearer", "token", "abc"),
 		postmanGet("orders"),
 		postmanGet("open", `"auth": {"type": "noauth"}`),
 		postmanGet("twice", `"header": [{"key": "authorization", "value": "Token literal-manual-value"}]`),
