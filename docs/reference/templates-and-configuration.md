@@ -15,7 +15,7 @@ For step-by-step usage, see [How to scaffold and manage templates](../how-to/sca
 
 A user and password written in an `http://` or `https://` address are not printed: results show `***@` in their place, errors and `--verbose` leave them out. They are taken by `--registry`, by `template validate`, in the sources a registry lists and in a `--set Key=Value`.
 
-A secret in the query string of an address is printed as `[FILTERED]`: `https://host/registry.yaml?access_token=[FILTERED]&ref=main`. The request and the saved file keep the real value. A query parameter is taken for a secret when its name ends in `token` or `key`, holds `password`, `secret` or `signature`, is `sig`, `auth`, `authorization`, `passwd`, `pwd` or `jwt`, or ends in `credential` or `credentials`. The masking is done by [GitLab LabKit](https://pkg.go.dev/gitlab.com/gitlab-org/labkit/mask), which also hides some names that are no secret here, such as `title`, `text` or `redirect`. A secret under any other name, under a percent-encoded name, in the path or after `#` is printed as written.
+A secret in the query string of an address is printed as `[FILTERED]`: `https://host/registry.yaml?access_token=[FILTERED]&ref=main`. The request and the saved file keep the real value. A query parameter is taken for a secret when its name ends in `token` or `key`, holds `password`, `secret` or `signature`, is `sig`, `authorization` or `jwt`, or ends in `auth`, `passwd`, `pwd`, `credential` or `credentials`. The masking is done by [GitLab LabKit](https://pkg.go.dev/gitlab.com/gitlab-org/labkit/mask), which also hides some names that are no secret here, such as `title`, `text` or `redirect`. A secret under any other name, under a percent-encoded name, in the path, or after `#` without a `?` of its own is printed as written.
 
 A value with an `@` is repeated and read only if it is one of these, and is shown as `(not shown)` otherwise:
 
@@ -77,6 +77,7 @@ Registry, pack, and validation commands accept the following source schemes:
 
 - `<ref>` is a branch, a tag or a commit and goes to GitHub as written. A source written percent-encoded is decoded once, so a literal `%` before two hex digits is written `%25`.
 - `<owner>`, `<repo>`, `<subpath>` and `<ref>` must not contain `.` or `..` segments.
+- A `github:` source takes no query string: one with `?name=value` is refused, and nothing is sent.
 - `raw.githubusercontent.com` may serve a file up to 5 minutes old, so what `template list`, `template validate` and `doctor` read from a branch can lag behind a push. `template init` and `generate --init` with `#<ref>` read the template manifest from the archive of the files, but still find the template through the pack manifest.
 
 ---
