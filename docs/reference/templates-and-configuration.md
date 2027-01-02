@@ -15,7 +15,7 @@ For step-by-step usage, see [How to scaffold and manage templates](../how-to/sca
 
 A user and password written in an `http://` or `https://` address are not printed: results show `***@` in their place, errors and `--verbose` leave them out. They are taken by `--registry`, by `template validate`, in the sources a registry lists and in a `--set Key=Value`.
 
-A secret in the query string of an address is printed as `***`: `https://host/registry.yaml?access_token=***&ref=main`. The request and the saved file keep the real value. A query parameter is taken for a secret when its name says so (`token`, `access_token`, `api_key`, `password`, `secret`, `auth`, `credential` and the like), when it is `key`, or when a word of it is `sig` or `signature`. A secret under any other name, in the path or after `#` is printed as written.
+A secret in the query string of an address is printed as `[FILTERED]`: `https://host/registry.yaml?access_token=[FILTERED]&ref=main`. The request and the saved file keep the real value. A query parameter is taken for a secret when its name ends in `token` or `key`, holds `password`, `secret` or `signature`, is `sig`, `auth`, `authorization`, `passwd`, `pwd` or `jwt`, or ends in `credential` or `credentials`. The masking is done by [GitLab LabKit](https://pkg.go.dev/gitlab.com/gitlab-org/labkit/mask), which also hides some names that are no secret here, such as `title`, `text` or `redirect`. A secret under any other name, under a percent-encoded name, in the path or after `#` is printed as written.
 
 A value with an `@` is repeated and read only if it is one of these, and is shown as `(not shown)` otherwise:
 
