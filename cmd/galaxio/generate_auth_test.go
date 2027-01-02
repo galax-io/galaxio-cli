@@ -405,7 +405,7 @@ func TestGeneratePostmanLeavesAPlaceForTheAuthorizationOfAVendorCollection(t *te
 			if code != exitOK {
 				t.Fatalf("generate exited %d and reported %q", code, stderr)
 			}
-			texts := map[string]string{"stdout": stdout, "stderr": stderr}
+			texts := map[string]string{"stdout": strings.ReplaceAll(stdout, destination, ""), "stderr": stderr}
 			var actions strings.Builder
 			for path := range renderedProject(t, destination) {
 				texts[path] = readGenerated(t, destination, path)
